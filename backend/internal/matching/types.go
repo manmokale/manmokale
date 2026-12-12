@@ -32,7 +32,10 @@ type Config struct {
 	TickInterval     time.Duration `yaml:"tick_interval"`
 	MaxWait          time.Duration `yaml:"max_wait"`
 	RecentPeerWindow int           `yaml:"recent_peer_window"`
-	RadiusSteps      []RadiusStep  `yaml:"radius_steps"`
+	// After both have waited this long with nobody else around, recent
+	// partners may be matched again (a fresh person still wins). 0 = never.
+	RecentPeerGrace time.Duration `yaml:"recent_peer_grace"`
+	RadiusSteps     []RadiusStep  `yaml:"radius_steps"`
 }
 
 // Ticket is one user waiting for a match. Everything except Want, Languages and

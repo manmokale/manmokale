@@ -52,7 +52,9 @@ its own copy of the profile (gender, location, blocks) plus those choices, then 
    closer people are simply preferred. "Nearby" searches start at 25 km and widen with wait time
    (`matching.radius_steps`) up to the user's cap (50 km). A user without a location can't satisfy
    a "Nearby" search but matches "Anywhere" searches right away.
-4. **Not blocked** in either direction, and **not recently paired** (last 10 calls).
+4. **Not blocked** in either direction (never). **Recent partners** (last 10 calls) are skipped so people
+   meet someone new, but once both have waited 15 s with nobody else available they can be matched
+   again; a fresh person always wins over a recent partner.
 
 Among compatible candidates the best score wins: more common languages, same preferred language,
 closer, and waited longer (fairness). The person who waited longer becomes the WebRTC caller.

@@ -64,7 +64,20 @@ class CallService extends ChangeNotifier {
   final _pendingCandidates = <RTCIceCandidate>[];
   bool _remoteSet = false;
 
+  bool get busy =>
+      phase == CallPhase.searching ||
+      phase == CallPhase.connecting ||
+      phase == CallPhase.inCall;
+
+  /// Starts a search. Ignored while already searching or in a call, so a
+  /// double tap can't send two requests (the second would come back as
+  /// "already_in_call" and break the call screen).
   void findMatch(MatchPrefs prefs) {
+    if (busy) return;
+    _startSearch(prefs);
+  }
+
+  void _startSearch(MatchPrefs prefs) {
     _prefs = prefs;
     _reset();
     phase = CallPhase.searching;
@@ -114,8 +127,13 @@ class CallService extends ChangeNotifier {
         if (phase == CallPhase.searching) _set(CallPhase.noMatch);
       case 'match.retry':
         // Our partner dropped before the call was set up: keep searching.
-        if (_prefs != null && phase != CallPhase.inCall) findMatch(_prefs!);
+        if (_prefs != null && phase != CallPhase.inCall) _startSearch(_prefs!);
       case 'match.error':
+        // A stray duplicate request while we're already connected: not an error for the user.
+        if (m['code'] == 'already_in_call' &&
+            (phase == CallPhase.connecting || phase == CallPhase.inCall)) {
+          return;
+        }
         errorCode = m['code'];
         _set(CallPhase.error);
       case 'signal':

@@ -35,7 +35,19 @@ class _HomeScreenState extends State<HomeScreen> {
     context.read<Session>().shareLocation();
   }
 
+  bool _opening = false; // guards against double taps opening two call screens
+
   Future<void> _find() async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await _openCall();
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openCall() async {
     final i18n = context.read<I18n>();
     final calls = context.read<CallService>();
     final nav = Navigator.of(context);

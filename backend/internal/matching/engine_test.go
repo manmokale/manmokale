@@ -19,6 +19,7 @@ func newTestEngine(t *testing.T) (*Engine, *clock, *[]Match, *[]string) {
 	e := NewEngine(Config{
 		MaxWait:          60 * time.Second,
 		RecentPeerWindow: 3,
+		RecentPeerGrace:  15 * time.Second,
 		RadiusSteps: []RadiusStep{
 			{After: 0, Km: 25},
 			{After: 10 * time.Second, Km: 500},
@@ -153,23 +154,52 @@ func TestPrefersCloserAndSameLanguage(t *testing.T) {
 	}
 }
 
-func TestBlockedAndRecentAreSkipped(t *testing.T) {
-	e, _, m, _ := newTestEngine(t)
+func TestBlockedIsNeverMatched(t *testing.T) {
+	e, c, m, _ := newTestEngine(t)
 	a := tk("a", Male, Any, &pune, "en")
 	a.Blocked = map[string]struct{}{"b": {}}
 	_ = e.Enqueue(a)
 	_ = e.Enqueue(tk("b", Female, Any, &pune, "en"))
+	c.add(50 * time.Second)
+	e.Tick()
 	if len(*m) != 0 {
 		t.Fatalf("blocked pair matched")
 	}
-	e.Cancel("a")
-	e.Cancel("b")
+}
 
+func TestRecentPartnerOnlyAfterGrace(t *testing.T) {
+	e, c, m, _ := newTestEngine(t)
 	e.RecordPair("c", "d")
 	_ = e.Enqueue(tk("c", Male, Any, &pune, "en"))
 	_ = e.Enqueue(tk("d", Female, Any, &pune, "en"))
 	if len(*m) != 0 {
-		t.Fatalf("recent pair matched")
+		t.Fatalf("recent pair matched immediately")
+	}
+	c.add(10 * time.Second)
+	e.Tick()
+	if len(*m) != 0 {
+		t.Fatalf("recent pair matched before grace")
+	}
+	c.add(6 * time.Second)
+	e.Tick()
+	if len(*m) != 1 {
+		t.Fatalf("recent pair should match after grace when nobody else is around")
+	}
+}
+
+func TestFreshPersonBeatsRecentPartner(t *testing.T) {
+	e, c, m, _ := newTestEngine(t)
+	e.RecordPair("c", "d")
+	_ = e.Enqueue(tk("c", Male, Female, &pune, "en"))
+	_ = e.Enqueue(tk("d", Female, Male, &pune, "en"))
+	c.add(20 * time.Second) // grace over for c and d
+	_ = e.Enqueue(tk("fresh", Female, Male, &mumbai, "en"))
+	if len(*m) != 1 {
+		t.Fatalf("expected one match, got %d", len(*m))
+	}
+	got := (*m)[0]
+	if !(got.A.UserID == "c" && got.B.UserID == "fresh") {
+		t.Fatalf("fresh person should win over a recent partner, got %s<->%s", got.A.UserID, got.B.UserID)
 	}
 }
 

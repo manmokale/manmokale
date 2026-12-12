@@ -166,7 +166,11 @@ func (e *Engine) matchLocked(t *Ticket) (Match, bool) {
 		if !ok {
 			continue
 		}
-		if s := score(t, c, common, now); s > bestScore {
+		s := score(t, c, common, now)
+		if e.recentlyPaired(t.UserID, c.UserID) {
+			s -= 1000 // only chosen when nobody fresh is compatible
+		}
+		if s > bestScore {
 			best, bestCommon, bestScore = c, common, s
 		}
 	}
@@ -192,7 +196,7 @@ func (e *Engine) compatible(a, b *Ticket, now time.Time) ([]string, bool) {
 	if _, x := b.Blocked[a.UserID]; x {
 		return nil, false
 	}
-	if e.recentlyPaired(a.UserID, b.UserID) {
+	if e.recentlyPaired(a.UserID, b.UserID) && !e.graceOver(a, b, now) {
 		return nil, false
 	}
 	common := commonLanguages(a.Languages, b.Languages)
@@ -208,6 +212,12 @@ func (e *Engine) compatible(a, b *Ticket, now time.Time) ([]string, bool) {
 		}
 	}
 	return common, true
+}
+
+// graceOver: both have waited RecentPeerGrace, so a recent partner beats no match.
+func (e *Engine) graceOver(a, b *Ticket, now time.Time) bool {
+	g := e.cfg.RecentPeerGrace
+	return g > 0 && now.Sub(a.EnqueuedAt) >= g && now.Sub(b.EnqueuedAt) >= g
 }
 
 func (e *Engine) recentlyPaired(a, b string) bool {
