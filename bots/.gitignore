@@ -1,0 +1,10 @@
+config.yaml
+accounts.yaml
+.tokens.json
+bin/
+config.prod.yaml
+accounts.prod.yaml
+.tokens.prod.json
+tts-server/.venv/
+__pycache__/
+*.log

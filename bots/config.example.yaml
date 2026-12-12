@@ -1,0 +1,41 @@
+# Manmokale AI companions: copy to config.yaml and adjust.
+server: http://localhost:8095        # or https://manmokale.zshala.com (env BOTS_SERVER overrides)
+accounts_file: accounts.yaml
+token_cache: .tokens.json
+
+# Speech to text: whisper.cpp server
+#   whisper-server -m ~/.cache/whisper-cpp/ggml-large-v3-turbo.bin --port 8178
+stt:
+  url: http://127.0.0.1:8178/inference
+
+# Replies: any OpenAI-compatible chat API
+#   llama-server -hf ggml-org/gemma-3-4b-it-GGUF --port 8179      (llama.cpp)
+#   or Ollama: url http://127.0.0.1:11434/v1, model llama3.2
+llm:
+  url: http://127.0.0.1:8179/v1
+  model: local
+  max_tokens: 120
+  temperature: 0.8
+  timeout: 30s
+
+# Voice. say = macOS built-in (dev). For a natural voice run a local server:
+#   openai: Kokoro-FastAPI / openedai-speech  (url http://127.0.0.1:8880/v1, model kokoro, voice af_heart)
+#   piper:  python -m piper.http_server -m hi_IN-voice.onnx  (url http://127.0.0.1:5000)
+tts:
+  provider: say
+  voices:            # talk language -> voice
+    en: Tara         # Indian English, female
+    hi: Lekha
+    mr: Lekha
+
+talk:
+  silence_ms: 700          # pause that ends the other person's turn
+  min_speech_ms: 350
+  vad_threshold: 500
+  max_call: 15m
+  idle_hangup: 45s
+  rest_between_calls: 5s
+  history_turns: 12
+  # Spoken first on every call; the bot always says it is an AI.
+  # disclosure:
+  #   en: "Hi, I'm {name}, an AI voice companion."
