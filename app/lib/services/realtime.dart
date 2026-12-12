@@ -13,7 +13,10 @@ class Realtime {
   Stream<Map<String, dynamic>> get messages => _messages.stream;
 
   WebSocketChannel? _ch;
+  bool _isOpen = false; // _ch has finished connecting
   String? _token;
+  Timer? _heartbeat;
+  DateTime _lastRx = DateTime.now();
   int _attempt = 0;
   Timer? _retry;
   final _pending = <String>[];
@@ -44,17 +47,37 @@ class Realtime {
   void disconnect() {
     _token = null;
     _retry?.cancel();
+    _heartbeat?.cancel();
     _ch?.sink.close();
     _ch = null;
   }
 
   void send(Map<String, dynamic> msg) {
     final text = jsonEncode(msg);
-    if (_ch == null) {
+    if (_ch == null || !_isOpen) {
       _pending.add(text);
       return;
     }
     _ch!.sink.add(text);
+  }
+
+  /// A socket can die without closing (phone asleep, network switch): writes
+  /// then vanish and nothing tells us. The server sends something at least
+  /// every few seconds (presence, pong), so silence means the link is dead:
+  /// drop it and reconnect. Queued messages (like a hang-up) go out then.
+  void _startHeartbeat(WebSocketChannel ch) {
+    _heartbeat?.cancel();
+    _lastRx = DateTime.now();
+    _heartbeat = Timer.periodic(const Duration(seconds: 10), (_) {
+      if (_ch != ch) return;
+      if (DateTime.now().difference(_lastRx) > const Duration(seconds: 25)) {
+        debugPrint('ws silent for 25s: reconnecting');
+        _onClosed(ch);
+        ch.sink.close();
+        return;
+      }
+      ch.sink.add('{"type":"ping"}');
+    });
   }
 
   void _open() {
@@ -63,9 +86,13 @@ class Realtime {
     // Works on Android and web. The server pings every 25s to keep it alive.
     final ch = WebSocketChannel.connect(AppConfig.ws('/v1/ws', token));
     _ch = ch;
+    _isOpen = false;
     ch.ready
         .then((_) {
+          if (_ch != ch) return;
           _attempt = 0;
+          _isOpen = true;
+          _startHeartbeat(ch);
           for (final p in _pending) {
             ch.sink.add(p);
           }
@@ -74,6 +101,7 @@ class Realtime {
         .catchError((_) {});
     ch.stream.listen(
       (data) {
+        _lastRx = DateTime.now();
         try {
           _messages.add(Map<String, dynamic>.from(jsonDecode(data as String)));
         } catch (e) {
@@ -89,6 +117,8 @@ class Realtime {
   void _onClosed(WebSocketChannel ch) {
     if (_ch != ch) return;
     _ch = null;
+    _isOpen = false;
+    _heartbeat?.cancel();
     if (_token == null) return;
     if (ch.closeCode == _closeReplaced) {
       _retry?.cancel();

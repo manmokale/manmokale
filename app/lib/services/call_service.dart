@@ -171,9 +171,36 @@ class CallService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ends the call here at once, then tells the server. Waiting for the
+  /// server's call.ended left the call running whenever the socket had
+  /// silently died (screen off, network switch): the audio is peer-to-peer
+  /// and kept flowing. The server's call.ended, when it arrives, only fills in
+  /// the official duration and gift totals.
   void hangUp() {
-    if (callId != null) _rt.send({'type': 'call.end', 'call_id': callId});
+    final id = callId;
+    if (id == null) return;
+    _rt.send({'type': 'call.end', 'call_id': id});
+    if (phase == CallPhase.connecting || phase == CallPhase.inCall) {
+      _endLocally();
+    }
   }
+
+  Future<void> _endLocally() async {
+    lastDuration = startedAt == null
+        ? 0
+        : DateTime.now().difference(startedAt!).inSeconds;
+    endedByMe = true;
+    lastGiftsEarned = lastGiftsReceived = lastGiftsSpent = lastGiftsSent = 0;
+    _disconnectedTimer?.cancel();
+    _set(CallPhase.ended);
+    await _collectStats();
+    _diag('ended_local');
+    await _closeMedia();
+  }
+
+  // Peer audio lost: end the call if it doesn't come back. Covers the other
+  // side hanging up while our signaling socket is down.
+  Timer? _disconnectedTimer;
 
   void backToIdle() {
     _reset();
@@ -242,22 +269,33 @@ class CallService extends ChangeNotifier {
         }
       case 'call.ended':
         if (m['call_id'] == callId) {
-          await _collectStats();
-          _diag('ended');
+          _disconnectedTimer?.cancel();
+          // Not live any more = we already ended it here with hangUp().
+          final wasLive =
+              phase == CallPhase.connecting || phase == CallPhase.inCall;
           lastDuration = (m['duration_seconds'] as num).toInt();
+          endedByMe = !wasLive || m['ended_by_me'] == true;
           int n(String k) => (m[k] as num?)?.toInt() ?? 0;
           lastGiftsEarned = n('gifts_earned');
           lastGiftsReceived = n('gifts_received');
           lastGiftsSpent = n('gifts_spent');
           lastGiftsSent = n('gifts_sent');
-          endedByMe = m['ended_by_me'] == true;
-          await _closeMedia();
+          // Phase first: closing the peer connection below fires its
+          // "closed" state, which must not look like a hang-up from us.
           _set(CallPhase.ended);
+          if (wasLive) {
+            await _collectStats();
+            _diag('ended');
+            await _closeMedia();
+          }
         }
       case 'call.resumed':
         // The server still has a live call for us. If this app instance doesn't
         // know it (app was closed/reloaded mid-call), hang it up so we can search again.
-        if (m['call_id'] != callId) {
+        // Also when we already hung up here but the call.end never reached
+        // the server (sent into a dead socket).
+        if (m['call_id'] != callId ||
+            (phase != CallPhase.connecting && phase != CallPhase.inCall)) {
           _rt.send({'type': 'call.end', 'call_id': m['call_id']});
         }
       case 'session.replaced':
@@ -350,8 +388,18 @@ class CallService extends ChangeNotifier {
             !_reportedConnected) {
           _reportedConnected = true;
           _rt.send({'type': 'call.connected', 'call_id': callId});
-        } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        } else if ((s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+                s == RTCPeerConnectionState.RTCPeerConnectionStateClosed) &&
+            (phase == CallPhase.connecting || phase == CallPhase.inCall)) {
           hangUp();
+        }
+        // "disconnected" often recovers by itself (network blip); if it
+        // doesn't within 10 s the other side is gone, e.g. they hung up.
+        _disconnectedTimer?.cancel();
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+          _disconnectedTimer = Timer(const Duration(seconds: 10), () {
+            if (phase == CallPhase.inCall) hangUp();
+          });
         }
       };
 
