@@ -6,3 +6,4 @@ uvicorn[standard]
 soundfile
 sentencepiece
 git+https://github.com/huggingface/parler-tts.git
+protobuf>=5.28

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../services/updater.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
+import '../services/presence.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
@@ -49,6 +50,25 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   bool _opening = false; // guards against double taps opening two call screens
+
+  /// Swipe down: load a newer app version if one is deployed, otherwise
+  /// refresh the profile, online count and app texts.
+  Future<void> _refresh() async {
+    final session = context.read<Session>();
+    final presence = context.read<Presence>();
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (await Updater.reloadIfStale()) return;
+    try {
+      await Future.wait([
+        session.refresh(),
+        presence.refresh(),
+        i18n.refresh(),
+      ]);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
 
   Future<void> _find() async {
     if (_opening) return;
@@ -112,94 +132,105 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 560),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-                children: [
-                  _header(i18n, me, text),
-                  const SizedBox(height: 16),
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: OnlineBadge(),
-                  ),
-                  const SizedBox(height: 16),
-                  _hero(i18n, text),
-                  const SizedBox(height: 22),
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SectionLabel(i18n.t('talk_to')),
-                        Row(
-                          children: [
-                            for (final (w, icon, grad) in [
-                              ('female', Icons.face_3_rounded, AppColors.brand),
-                              (
-                                'male',
-                                Icons.face_6_rounded,
-                                const LinearGradient(
-                                  colors: [AppColors.violet, Color(0xFF40C4FF)],
+              child: RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                  children: [
+                    _header(i18n, me, text),
+                    const SizedBox(height: 16),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: OnlineBadge(),
+                    ),
+                    const SizedBox(height: 16),
+                    _hero(i18n, text),
+                    const SizedBox(height: 22),
+                    GlassCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SectionLabel(i18n.t('talk_to')),
+                          Row(
+                            children: [
+                              for (final (w, icon, grad) in [
+                                (
+                                  'female',
+                                  Icons.face_3_rounded,
+                                  AppColors.brand,
                                 ),
-                              ),
-                              (
-                                'any',
-                                Icons.diversity_3_rounded,
-                                AppColors.warm,
-                              ),
-                            ]) ...[
-                              Expanded(
-                                child: ChoiceTile(
-                                  label: i18n.t('want_$w'),
-                                  icon: icon,
-                                  gradient: grad,
-                                  selected: _want == w,
-                                  onTap: () => setState(() => _want = w),
+                                (
+                                  'male',
+                                  Icons.face_6_rounded,
+                                  const LinearGradient(
+                                    colors: [
+                                      AppColors.violet,
+                                      Color(0xFF40C4FF),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              if (w != 'any') const SizedBox(width: 10),
+                                (
+                                  'any',
+                                  Icons.diversity_3_rounded,
+                                  AppColors.warm,
+                                ),
+                              ]) ...[
+                                Expanded(
+                                  child: ChoiceTile(
+                                    label: i18n.t('want_$w'),
+                                    icon: icon,
+                                    gradient: grad,
+                                    selected: _want == w,
+                                    onTap: () => setState(() => _want = w),
+                                  ),
+                                ),
+                                if (w != 'any') const SizedBox(width: 10),
+                              ],
                             ],
-                          ],
-                        ),
-                        const SizedBox(height: 22),
-                        SectionLabel(i18n.t('talk_in')),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final code in me.languages)
-                              FilterChip(
-                                label: Text(i18n.languageName(code)),
-                                selected: _langs.contains(code),
-                                onSelected: (on) => setState(() {
-                                  if (on) {
-                                    _langs.add(code);
-                                  } else if (_langs.length > 1) {
-                                    _langs.remove(code);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 22),
-                        SectionLabel(i18n.t('distance')),
-                        _DistanceToggle(
-                          nearby: _nearby,
-                          nearbyLabel: i18n.t('nearby'),
-                          anywhereLabel: i18n.t('anywhere'),
-                          onChanged: (v) => setState(() => _nearby = v),
-                        ),
-                      ],
+                          ),
+                          const SizedBox(height: 22),
+                          SectionLabel(i18n.t('talk_in')),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final code in me.languages)
+                                FilterChip(
+                                  label: Text(i18n.languageName(code)),
+                                  selected: _langs.contains(code),
+                                  onSelected: (on) => setState(() {
+                                    if (on) {
+                                      _langs.add(code);
+                                    } else if (_langs.length > 1) {
+                                      _langs.remove(code);
+                                    }
+                                  }),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 22),
+                          SectionLabel(i18n.t('distance')),
+                          _DistanceToggle(
+                            nearby: _nearby,
+                            nearbyLabel: i18n.t('nearby'),
+                            anywhereLabel: i18n.t('anywhere'),
+                            onChanged: (v) => setState(() => _nearby = v),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 28),
-                  _PulsingGlow(
-                    child: GradientButton(
-                      label: i18n.t('find_someone'),
-                      icon: Icons.call_rounded,
-                      height: 64,
-                      onPressed: _find,
+                    const SizedBox(height: 28),
+                    _PulsingGlow(
+                      child: GradientButton(
+                        label: i18n.t('find_someone'),
+                        icon: Icons.call_rounded,
+                        height: 64,
+                        onPressed: _find,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

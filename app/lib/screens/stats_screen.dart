@@ -51,50 +51,58 @@ class _StatsScreenState extends State<StatsScreen> {
                   final earner = d['earner'] as Map<String, dynamic>?;
                   final wallet = d['wallet'] as Map<String, dynamic>;
                   final total = (s['total_seconds'] as num).toInt();
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                    children: [
-                      _BigStat(
-                        label: i18n.t('total_talk'),
-                        value: formatDuration(total),
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _StatTile(
-                              icon: Icons.call_rounded,
-                              label: i18n.t('calls_count'),
-                              value: '${s['calls_count']}',
-                              colors: AppColors.forName('a'),
+                  return RefreshIndicator(
+                    onRefresh: () {
+                      final f = context.read<Session>().stats();
+                      setState(() => _future = f);
+                      return f;
+                    },
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                      children: [
+                        _BigStat(
+                          label: i18n.t('total_talk'),
+                          value: formatDuration(total),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.call_rounded,
+                                label: i18n.t('calls_count'),
+                                value: '${s['calls_count']}',
+                                colors: AppColors.forName('a'),
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: _StatTile(
-                              icon: Icons.star_rounded,
-                              label: i18n.t('long_calls'),
-                              value: '${s['long_calls_count']}',
-                              colors: AppColors.forName('b'),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.star_rounded,
+                                label: i18n.t('long_calls'),
+                                value: '${s['long_calls_count']}',
+                                colors: AppColors.forName('b'),
+                              ),
                             ),
+                          ],
+                        ),
+                        if (wallet['enabled'] == true) ...[
+                          const SizedBox(height: 14),
+                          _StatTile(
+                            icon: Icons.account_balance_wallet_rounded,
+                            label: i18n.t('wallet_balance'),
+                            value:
+                                '${wallet['currency']} ${((wallet['balance'] as num) / 100).toStringAsFixed(2)}',
+                            colors: AppColors.forName('c'),
                           ),
                         ],
-                      ),
-                      if (wallet['enabled'] == true) ...[
-                        const SizedBox(height: 14),
-                        _StatTile(
-                          icon: Icons.account_balance_wallet_rounded,
-                          label: i18n.t('wallet_balance'),
-                          value:
-                              '${wallet['currency']} ${((wallet['balance'] as num) / 100).toStringAsFixed(2)}',
-                          colors: AppColors.forName('c'),
-                        ),
+                        if (earner != null) ...[
+                          const SizedBox(height: 14),
+                          _EarnerCard(i18n: i18n, stats: s, earner: earner),
+                        ],
                       ],
-                      if (earner != null) ...[
-                        const SizedBox(height: 14),
-                        _EarnerCard(i18n: i18n, stats: s, earner: earner),
-                      ],
-                    ],
+                    ),
                   );
                 },
               ),

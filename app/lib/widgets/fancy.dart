@@ -256,24 +256,11 @@ class GradientAvatar extends StatelessWidget {
   final bool ring;
   final String? imageUrl; // profile photo; falls back to the initial
 
-  Widget _photoOr(Widget fallback) {
-    final url = imageUrl;
-    if (url == null || url.isEmpty) return fallback;
-    return Image.network(
-      url,
-      key: ValueKey(url),
-      width: size,
-      height: size,
-      fit: BoxFit.cover,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => fallback,
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final colors = AppColors.forName(name);
     final initial = name.isEmpty ? '?' : name.characters.first.toUpperCase();
+    final hasPhoto = imageUrl != null && imageUrl!.isNotEmpty;
     return Container(
       width: size,
       height: size,
@@ -300,22 +287,30 @@ class GradientAvatar extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
+          // The photo is painted as the circle's fill, so it is always cut to
+          // the circle and covers it fully whatever its aspect ratio.
+          image: hasPhoto
+              ? DecorationImage(
+                  image: NetworkImage(imageUrl!),
+                  fit: BoxFit.cover,
+                  onError: (_, _) {}, // keep the gradient if it can't load
+                )
+              : null,
           border: ring
               ? Border.all(color: Colors.white, width: size * 0.03)
               : null,
         ),
         alignment: Alignment.center,
-        clipBehavior: Clip.antiAlias,
-        child: _photoOr(
-          Text(
-            initial,
-            style: TextStyle(
-              fontSize: size * 0.42,
-              fontWeight: FontWeight.w700,
-              color: Colors.white,
-            ),
-          ),
-        ),
+        child: hasPhoto
+            ? null
+            : Text(
+                initial,
+                style: TextStyle(
+                  fontSize: size * 0.42,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
       ),
     );
   }

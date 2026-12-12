@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -6,6 +8,7 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import 'crop_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
@@ -99,16 +102,25 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await session.removeAvatar();
         return;
       }
-      // The picker shrinks the photo (works on web too) so uploads stay small.
+      // Big enough to zoom in on a face; the crop step outputs 512 px.
       final file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 640,
-        maxHeight: 640,
-        imageQuality: 85,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 90,
       );
       if (file == null) return;
+      final picked = await file.readAsBytes();
+      if (!mounted) return;
+      final cropped = await Navigator.of(context).push<Uint8List>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => CropScreen(bytes: picked),
+        ),
+      );
+      if (cropped == null) return;
       setState(() => _photoBusy = true);
-      await session.uploadAvatar(await file.readAsBytes(), file.name);
+      await session.uploadAvatar(cropped, 'avatar.png');
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('photo_updated'))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));

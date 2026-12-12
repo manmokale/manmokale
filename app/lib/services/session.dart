@@ -43,6 +43,12 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Re-reads the profile from the server (pull to refresh).
+  Future<void> refresh() async {
+    me = Me(await api.get('/v1/me'));
+    notifyListeners();
+  }
+
   /// Sets a new profile photo (already resized by the picker).
   Future<void> uploadAvatar(List<int> bytes, String filename) async {
     me = Me(await api.upload('/v1/me/avatar', bytes, filename));
