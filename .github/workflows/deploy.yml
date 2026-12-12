@@ -53,7 +53,9 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build web --release --dart-define=API_BASE_URL=${PUBLIC_URL}
+          BUILD_ID=$(git rev-parse --short=7 HEAD)
+          flutter build web --release --dart-define=API_BASE_URL=${PUBLIC_URL} --dart-define=BUILD_ID=${BUILD_ID}
+          echo "${BUILD_ID}" > build/web/build.txt
 
       - name: Build and push web
         uses: docker/build-push-action@v6

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../services/updater.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
@@ -33,6 +36,16 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _langs = List.of(context.read<Session>().me!.languages);
     context.read<Session>().shareLocation();
+    final calls = context.read<CallService>();
+    _updates = Updater.watch(() => mounted && !calls.busy && !_opening);
+  }
+
+  Timer? _updates;
+
+  @override
+  void dispose() {
+    _updates?.cancel();
+    super.dispose();
   }
 
   bool _opening = false; // guards against double taps opening two call screens
@@ -52,6 +65,8 @@ class _HomeScreenState extends State<HomeScreen> {
     final calls = context.read<CallService>();
     final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    // A tab left open across a deploy would call with old code: reload first.
+    if (await Updater.reloadIfStale()) return;
     // On web the browser asks for the mic itself when the call starts.
     if (!kIsWeb && !await Permission.microphone.request().isGranted) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('mic_permission'))));

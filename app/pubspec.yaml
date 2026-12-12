@@ -43,6 +43,7 @@ dependencies:
   permission_handler: ^13.1.1
   material_ui: ^1.13.0
   google_fonts: ^9.0.0
+  web: ^1.1.2
 
 dev_dependencies:
   flutter_test:
