@@ -20,9 +20,24 @@ class Realtime {
 
   bool get connected => _ch != null;
 
+  /// True when this tab/device was replaced by a newer connection for the same
+  /// account (server close code 4001). We stay disconnected until the user
+  /// chooses to use the app here again; reconnecting automatically would knock
+  /// the other tab off, which would reconnect and knock us off, forever.
+  final replaced = ValueNotifier<bool>(false);
+  static const _closeReplaced = 4001;
+
   void connect(String token) {
-    if (_token == token && _ch != null) return;
+    if (_token == token && (_ch != null || replaced.value)) return;
     _token = token;
+    _open();
+  }
+
+  /// "Use here": take the session back from the other tab/device.
+  void takeOver() {
+    replaced.value = false;
+    _attempt = 0;
+    _retry?.cancel();
     _open();
   }
 
@@ -75,6 +90,12 @@ class Realtime {
     if (_ch != ch) return;
     _ch = null;
     if (_token == null) return;
+    if (ch.closeCode == _closeReplaced) {
+      _retry?.cancel();
+      replaced.value = true;
+      _messages.add({'type': 'session.replaced'});
+      return;
+    }
     _messages.add({'type': 'ws.disconnected'});
     final delay = Duration(seconds: [1, 2, 4, 8, 15][_attempt.clamp(0, 4)]);
     _attempt++;

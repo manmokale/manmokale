@@ -9,6 +9,7 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../widgets/reactions.dart';
 
 String formatDuration(int seconds) {
   final h = seconds ~/ 3600, m = (seconds % 3600) ~/ 60, s = seconds % 60;
@@ -211,7 +212,7 @@ class _InCallState extends State<_InCall> {
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
     final langs = calls.commonLanguages.map(i18n.languageName).join(', ');
 
-    return Column(
+    final body = Column(
       children: [
         const SizedBox(height: 8),
         AnimatedContainer(
@@ -313,6 +314,10 @@ class _InCallState extends State<_InCall> {
           ),
         ],
         const Spacer(),
+        if (live) ...[
+          ReactionBar(onReact: calls.react),
+          const SizedBox(height: 14),
+        ],
         GlassCard(
           dark: true,
           padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
@@ -343,6 +348,12 @@ class _InCallState extends State<_InCall> {
             ],
           ),
         ),
+      ],
+    );
+    return Stack(
+      children: [
+        body,
+        Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
       ],
     );
   }

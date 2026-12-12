@@ -180,6 +180,18 @@ func TestMatchCallAndStats(t *testing.T) {
 	boy.send(t, map[string]any{"type": "call.connected", "call_id": callID})
 	boy.expect(t, "call.started")
 	girl.expect(t, "call.started")
+
+	// Emoji reactions reach the other person; anything off the list is dropped.
+	boy.send(t, map[string]any{"type": "call.react", "call_id": callID, "emoji": "❤️"})
+	if r := girl.expect(t, "call.react"); r["emoji"] != "❤️" || r["call_id"] != callID {
+		t.Fatalf("reaction not relayed: %v", r)
+	}
+	boy.send(t, map[string]any{"type": "call.react", "call_id": callID, "emoji": "call me at 98..."})
+	boy.send(t, map[string]any{"type": "call.react", "call_id": callID, "emoji": "😘"})
+	if r := girl.expect(t, "call.react"); r["emoji"] != "😘" {
+		t.Fatalf("free text relayed as a reaction: %v", r)
+	}
+
 	time.Sleep(2100 * time.Millisecond)
 	girl.send(t, map[string]any{"type": "call.end", "call_id": callID})
 	eb := boy.expect(t, "call.ended")

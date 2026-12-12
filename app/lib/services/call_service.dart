@@ -33,6 +33,16 @@ class MatchPrefs {
 
 /// Drives one call at a time: search -> WebRTC connect -> talk -> summary.
 /// The server owns the clock; this class only reports "audio connected".
+/// An emoji sent during a call, by me or by the other person.
+class Reaction {
+  const Reaction(this.emoji, {required this.mine});
+  final String emoji;
+  final bool mine;
+}
+
+/// Emojis that can be sent during a call (the server relays only these).
+const reactionEmojis = ['❤️', '😘', '😍', '😂', '🌹', '👏', '🔥', '😮'];
+
 class CallService extends ChangeNotifier {
   CallService(this._rt) {
     _sub = _rt.messages.listen(_onMessage);
@@ -55,6 +65,21 @@ class CallService extends ChangeNotifier {
 
   MatchPrefs? _prefs;
   MatchPrefs? get lastPrefs => _prefs;
+
+  final _reactions = StreamController<Reaction>.broadcast();
+  Stream<Reaction> get reactions => _reactions.stream;
+  DateTime _lastReact = DateTime(0);
+
+  /// Sends an emoji to the other person and shows it here too.
+  void react(String emoji) {
+    if (phase != CallPhase.inCall || callId == null) return;
+    final now = DateTime.now();
+    if (now.difference(_lastReact) < const Duration(milliseconds: 200)) return;
+    _lastReact = now;
+    _rt.send({'type': 'call.react', 'call_id': callId, 'emoji': emoji});
+    _reactions.add(Reaction(emoji, mine: true));
+  }
+
   RTCPeerConnection? _pc;
   MediaStream? _mic;
   // Plays the other person's audio. Browsers only play remote WebRTC audio
@@ -157,6 +182,10 @@ class CallService extends ChangeNotifier {
         if (m['call_id'] == callId) {
           await _onSignal(Map<String, dynamic>.from(m['data']));
         }
+      case 'call.react':
+        if (m['call_id'] == callId && reactionEmojis.contains(m['emoji'])) {
+          _reactions.add(Reaction(m['emoji'] as String, mine: false));
+        }
       case 'call.started':
         if (m['call_id'] == callId) {
           startedAt = DateTime.now();
@@ -177,6 +206,13 @@ class CallService extends ChangeNotifier {
         // know it (app was closed/reloaded mid-call), hang it up so we can search again.
         if (m['call_id'] != callId) {
           _rt.send({'type': 'call.end', 'call_id': m['call_id']});
+        }
+      case 'session.replaced':
+        // Another tab/device took over this account; anything here is over.
+        if (busy) {
+          await _closeMedia();
+          _reset();
+          _set(CallPhase.idle);
         }
       case 'ws.disconnected':
         if (phase == CallPhase.searching) _set(CallPhase.noMatch);
@@ -434,6 +470,7 @@ class CallService extends ChangeNotifier {
   @override
   void dispose() {
     _sub.cancel();
+    _reactions.close();
     _closeMedia();
     super.dispose();
   }

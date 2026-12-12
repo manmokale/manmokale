@@ -55,6 +55,15 @@ class ManmokaleApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       home: const RootGate(),
+      builder: (context, child) => ValueListenableBuilder<bool>(
+        valueListenable: context.read<Realtime>().replaced,
+        builder: (context, replaced, _) => Stack(
+          children: [
+            child!,
+            if (replaced) const Positioned.fill(child: _OpenElsewhere()),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -84,5 +93,50 @@ class RootGate extends StatelessWidget {
     if (!session.me!.profileComplete) return const ProfileScreen();
     rt.connect(session.api.token!);
     return const HomeScreen();
+  }
+}
+
+/// Shown when the same account was opened in another tab or device.
+class _OpenElsewhere extends StatelessWidget {
+  const _OpenElsewhere();
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final text = Theme.of(context).textTheme;
+    return Material(
+      child: AuroraBackground(
+        child: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(28),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: GlassCard(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.devices_rounded, size: 48),
+                      const SizedBox(height: 16),
+                      Text(
+                        i18n.t('session_replaced'),
+                        textAlign: TextAlign.center,
+                        style: text.titleMedium,
+                      ),
+                      const SizedBox(height: 24),
+                      GradientButton(
+                        label: i18n.t('use_here'),
+                        icon: Icons.login_rounded,
+                        onPressed: () => context.read<Realtime>().takeOver(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

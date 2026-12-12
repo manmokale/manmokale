@@ -96,6 +96,8 @@ strings:
     crop_photo: "Adjust photo"
     crop_hint: "Drag to move, pinch or scroll to zoom"
     use_photo: "Use photo"
+    session_replaced: "Manmokale is open in another tab or device. Only one can be used at a time."
+    use_here: "Use here"
   hi:
     app_name: "मनमोकळे"
     choose_language: "ऐप की भाषा चुनें"
@@ -175,6 +177,8 @@ strings:
     crop_photo: "फ़ोटो एडजस्ट करें"
     crop_hint: "खिसकाने के लिए खींचें, ज़ूम के लिए पिंच या स्क्रॉल करें"
     use_photo: "यह फ़ोटो लगाएं"
+    session_replaced: "मनमोकळे किसी दूसरे टैब या डिवाइस में खुला है। एक समय में एक ही जगह इस्तेमाल हो सकता है।"
+    use_here: "यहाँ इस्तेमाल करें"
   mr:
     app_name: "मनमोकळे"
     choose_language: "अ‍ॅपची भाषा निवडा"
@@ -254,3 +258,5 @@ strings:
     crop_photo: "फोटो जुळवा"
     crop_hint: "हलवण्यासाठी ओढा, झूमसाठी पिंच किंवा स्क्रोल करा"
     use_photo: "हा फोटो वापरा"
+    session_replaced: "मनमोकळे दुसऱ्या टॅबमध्ये किंवा डिव्हाइसवर उघडलं आहे. एका वेळी एकच ठिकाणी वापरता येतं."
+    use_here: "इथे वापरा"

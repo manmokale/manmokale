@@ -27,6 +27,8 @@ type inbound struct {
 	Want          string   `json:"want,omitempty"`
 	Languages     []string `json:"languages,omitempty"`
 	MaxDistanceKm float64  `json:"max_distance_km,omitempty"`
+	// call.react
+	Emoji string `json:"emoji,omitempty"`
 }
 
 type Handler struct {
@@ -66,6 +68,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		select {
 		case <-c.done:
+			if c.replaced.Load() {
+				slog.Info("ws replaced by a newer connection", "user", uid)
+				_ = conn.Close(StatusReplaced, "opened in another tab or device")
+			}
 		case <-ctx.Done():
 		}
 		cancel()
@@ -111,6 +117,9 @@ func (h *Handler) writeLoop(ctx context.Context, conn *websocket.Conn, c *client
 }
 
 func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string) {
+	// Reactions: a burst of reactBurst, then one per reactEvery.
+	const reactBurst, reactEvery = 8, 250 * time.Millisecond
+	reactTokens, reactAt := float64(reactBurst), time.Now()
 	for {
 		_, b, err := conn.Read(ctx)
 		if err != nil {
@@ -136,6 +145,16 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			h.Calls.Connected(uid, m.CallID)
 		case "call.end":
 			h.Calls.EndFor(uid, m.CallID, "hangup")
+		case "call.react":
+			now := time.Now()
+			reactTokens = min(reactBurst, reactTokens+float64(now.Sub(reactAt))/float64(reactEvery))
+			reactAt = now
+			if reactTokens < 1 {
+				continue
+			}
+			if h.Calls.React(uid, m.CallID, m.Emoji) {
+				reactTokens--
+			}
 		case "call.diag":
 			// Client-side WebRTC health (connection state, audio bytes in/out),
 			// so "no voice" reports can be diagnosed from the server logs.

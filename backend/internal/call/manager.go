@@ -173,6 +173,32 @@ func (m *Manager) Signal(uid, callID string, data json.RawMessage) {
 	}
 }
 
+// Reactions are the emojis people can send each other during a call. Only
+// these are relayed, so the channel can't carry free text between strangers.
+var Reactions = map[string]bool{
+	"❤️": true, "😘": true, "😍": true, "😂": true,
+	"🌹": true, "👏": true, "🔥": true, "😮": true,
+}
+
+// React relays an emoji reaction to the other person in the call.
+func (m *Manager) React(uid, callID, emoji string) bool {
+	if !Reactions[emoji] {
+		return false
+	}
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	m.mu.Unlock()
+	if !ok {
+		return false
+	}
+	peer, ok := s.peer(uid)
+	if !ok {
+		return false
+	}
+	m.notify.Send(peer.UserID, map[string]any{"type": "call.react", "call_id": callID, "emoji": emoji})
+	return true
+}
+
 // Connected is sent by a client once WebRTC audio is up. The first report starts the clock.
 func (m *Manager) Connected(uid, callID string) {
 	m.mu.Lock()

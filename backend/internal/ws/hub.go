@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 )
 
+// StatusReplaced closes a connection that another tab or device replaced.
+// Clients must not reconnect on it, or two tabs knock each other off forever.
+const StatusReplaced = 4001
+
 type client struct {
-	userID string
-	send   chan []byte
-	done   chan struct{}
-	once   sync.Once
+	userID   string
+	send     chan []byte
+	done     chan struct{}
+	once     sync.Once
+	replaced atomic.Bool
 }
 
 func (c *client) close() { c.once.Do(func() { close(c.done) }) }
@@ -30,6 +36,7 @@ func (h *Hub) register(c *client) {
 	h.conns[c.userID] = c
 	h.mu.Unlock()
 	if old != nil {
+		old.replaced.Store(true)
 		old.close()
 	}
 }
