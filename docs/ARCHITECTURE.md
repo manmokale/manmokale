@@ -119,6 +119,23 @@ All rules (who pays, who earns, rate, share, thresholds) are config, not code. S
 real money: a top-up flow (Google Play Billing for digital goods, or a payment gateway webhook that posts a `topup`
 ledger entry), earner KYC and UPI details, a payout request/approval flow over the `payouts` table, and an admin panel.
 
+## Wallet and gifts (`internal/wallet`, config `wallet:`)
+
+- **Add money** goes through a payment `Gateway` (Razorpay-shaped): `POST /v1/wallet/orders` creates an
+  order, the app opens the provider's checkout, the provider returns `payment_id` + an HMAC `signature`,
+  and `POST /v1/wallet/orders/{id}/verify` checks it before crediting. A provider webhook takes the same
+  path (`Service.Complete`); the ledger key `topup:<order>` makes the second one a no-op.
+- The built-in **dummy** provider (`payments.provider: dummy`) is for testing: no real money. Its
+  "user paid" step is `POST /v1/payments/dummy/charge`, routed only while dummy is configured; the app's
+  DummyPay screen stands in for the provider's checkout. A real provider implements `Gateway` and
+  replaces that screen; nothing else changes.
+- **Gifts**: catalog with prices in config (name = i18n key `gift_<id>`). WS `gift.send {call_id, gift_id}`
+  only during a connected call. The sender is charged at once (`gift_sent`, row in `gifts` status
+  pending); both sides get `gift.sent` / `gift.received` and the app animates it. When the call ends
+  the pending gifts are credited to the receiver minus `platform_cut_bps` (`gift_earning`), and the
+  totals ride on `call.ended`. Gifts left pending by a crash are settled at the next start.
+- No withdrawals yet: earnings stay in the wallet (payouts need KYC and a payout provider).
+
 ## Safety and compliance (do before public launch)
 
 - **18+ only**: a self-declared birth year is not enough at scale. Add stronger age checks, act fast on

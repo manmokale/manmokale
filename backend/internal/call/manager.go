@@ -33,6 +33,9 @@ type Options struct {
 	ConnectTimeout time.Duration
 	// How long a call survives its user's signaling socket dropping (media may still flow).
 	DisconnectGrace time.Duration
+	// OnEnded runs when a call ends, before call.ended is sent (gift settlement).
+	// What it returns per user is merged into that user's call.ended message.
+	OnEnded func(ctx context.Context, callID string) map[string]map[string]any
 }
 
 type session struct {
@@ -199,6 +202,18 @@ func (m *Manager) React(uid, callID, emoji string) bool {
 	return true
 }
 
+// LivePeer returns the other participant of uid's call once audio is up.
+func (m *Manager) LivePeer(uid, callID string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[callID]
+	if !ok || s.startedAt.IsZero() {
+		return "", false
+	}
+	p, ok := s.peer(uid)
+	return p.UserID, ok
+}
+
 // Connected is sent by a client once WebRTC audio is up. The first report starts the clock.
 func (m *Manager) Connected(uid, callID string) {
 	m.mu.Lock()
@@ -274,11 +289,19 @@ func (m *Manager) End(callID, by, reason string) {
 	}
 	m.pairs.RecordPair(s.a.UserID, s.b.UserID)
 
+	var extra map[string]map[string]any
+	if m.opt.OnEnded != nil {
+		extra = m.opt.OnEnded(ctx, callID)
+	}
 	for _, p := range []Participant{s.a, s.b} {
-		m.notify.Send(p.UserID, map[string]any{
+		msg := map[string]any{
 			"type": "call.ended", "call_id": callID, "reason": reason,
 			"duration_seconds": dur, "ended_by_me": by == p.UserID,
-		})
+		}
+		for k, v := range extra[p.UserID] {
+			msg[k] = v
+		}
+		m.notify.Send(p.UserID, msg)
 	}
 	slog.Info("call ended", "call", callID, "duration", dur, "reason", reason)
 }

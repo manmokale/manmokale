@@ -11,6 +11,7 @@ import 'services/i18n.dart';
 import 'services/presence.dart';
 import 'services/realtime.dart';
 import 'services/session.dart';
+import 'services/wallet.dart';
 import 'theme.dart';
 import 'widgets/fancy.dart';
 
@@ -36,6 +37,10 @@ Future<void> main() async {
         // server messages (like call.resumed) are lost.
         ChangeNotifierProvider(
           create: (_) => CallService(realtime),
+          lazy: false,
+        ),
+        ChangeNotifierProvider(
+          create: (_) => WalletService(api, realtime),
           lazy: false,
         ),
       ],

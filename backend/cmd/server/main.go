@@ -26,6 +26,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 	"github.com/pavanyewale/manmokale/backend/internal/ws"
 )
 
@@ -82,6 +83,13 @@ func run(cfgPath string) error {
 		slog.Warn("closed orphaned calls from previous run", "count", n)
 	}
 
+	wallets := wallet.New(cfg.Wallet, pool)
+	if n, err := wallets.SettleOrphans(ctx); err != nil {
+		return err
+	} else if n > 0 {
+		slog.Warn("settled gifts from calls of a previous run", "calls", n)
+	}
+
 	hub := ws.NewHub()
 	var calls *call.Manager
 	engine := matching.NewEngine(cfg.Matching,
@@ -94,6 +102,20 @@ func run(cfgPath string) error {
 	calls = call.NewManager(callRepo, users, hub, ledger, engine, call.Options{
 		LongCallSeconds: cfg.Calls.LongCallSeconds,
 		ICEServers:      cfg.Calls.ICEServers,
+		OnEnded: func(ctx context.Context, callID string) map[string]map[string]any {
+			totals, err := wallets.SettleCall(ctx, callID)
+			if err != nil {
+				// Left pending: the next restart's SettleOrphans retries.
+				slog.Error("settle gifts", "call", callID, "err", err)
+				return nil
+			}
+			out := map[string]map[string]any{}
+			for uid, t := range totals {
+				out[uid] = map[string]any{"gifts_received": t.Received, "gifts_earned": t.Earned,
+					"gifts_sent": t.Sent, "gifts_spent": t.Spent}
+			}
+			return out
+		},
 	})
 	go engine.Run(ctx)
 
@@ -112,7 +134,8 @@ func run(cfgPath string) error {
 	})
 	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
-		Catalog: catalog, Presence: presence}
+		Catalog: catalog, Presence: presence, Wallet: wallets}
+	walletH := &wallet.Handler{Svc: wallets, Ledger: ledger}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP, middleware.Recoverer, httpx.CORS(cfg.Server.CORSOrigins))
@@ -141,6 +164,11 @@ func run(cfgPath string) error {
 			r.Get("/me/stats", userH.GetStats)
 			r.Post("/me/avatar", userH.UploadAvatar)
 			r.Delete("/me/avatar", userH.DeleteAvatar)
+			r.Get("/wallet", walletH.Get)
+			r.Post("/wallet/orders", walletH.CreateOrder)
+			r.Post("/wallet/orders/{id}/verify", walletH.Verify)
+			r.Post("/wallet/orders/{id}/cancel", walletH.Cancel)
+			r.Post("/payments/dummy/charge", walletH.DummyCharge)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})

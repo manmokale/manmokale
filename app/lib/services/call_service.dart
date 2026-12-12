@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'realtime.dart';
+import 'wallet.dart';
 
 enum CallPhase { idle, searching, connecting, inCall, ended, noMatch, error }
 
@@ -35,9 +36,13 @@ class MatchPrefs {
 /// The server owns the clock; this class only reports "audio connected".
 /// An emoji sent during a call, by me or by the other person.
 class Reaction {
-  const Reaction(this.emoji, {required this.mine});
+  const Reaction(this.emoji, {required this.mine, this.gift, this.net = 0});
   final String emoji;
   final bool mine;
+
+  /// Set for a paid gift; net is what the receiver gets after the cut.
+  final GiftItem? gift;
+  final int net;
 }
 
 /// Emojis that can be sent during a call (the server relays only these).
@@ -67,6 +72,39 @@ class CallService extends ChangeNotifier {
   MatchPrefs? get lastPrefs => _prefs;
 
   final _reactions = StreamController<Reaction>.broadcast();
+  final _giftErrors = StreamController<String>.broadcast();
+  Stream<String> get giftErrors => _giftErrors.stream;
+  DateTime _lastGift = DateTime(0);
+
+  // Gift totals of the last call (from call.ended), for the summary screen.
+  int lastGiftsEarned = 0, lastGiftsReceived = 0;
+  int lastGiftsSpent = 0, lastGiftsSent = 0;
+
+  /// Sends a paid gift; the server charges the wallet and confirms with
+  /// gift.sent (or gift.error).
+  void sendGift(String giftId) {
+    if (phase != CallPhase.inCall || callId == null) return;
+    final now = DateTime.now();
+    if (now.difference(_lastGift) < const Duration(milliseconds: 600)) return;
+    _lastGift = now;
+    _rt.send({'type': 'gift.send', 'call_id': callId, 'gift_id': giftId});
+  }
+
+  Reaction _giftReaction(Map<String, dynamic> m, {required bool mine}) {
+    final g = Map<String, dynamic>.from(m['gift']);
+    final item = GiftItem(
+      g['gift_id'],
+      g['emoji'],
+      (g['price'] as num).toInt(),
+    );
+    return Reaction(
+      item.emoji,
+      mine: mine,
+      gift: item,
+      net: (g['net'] as num?)?.toInt() ?? 0,
+    );
+  }
+
   Stream<Reaction> get reactions => _reactions.stream;
   DateTime _lastReact = DateTime(0);
 
@@ -182,6 +220,16 @@ class CallService extends ChangeNotifier {
         if (m['call_id'] == callId) {
           await _onSignal(Map<String, dynamic>.from(m['data']));
         }
+      case 'gift.sent':
+        if (m['call_id'] == callId) {
+          _reactions.add(_giftReaction(m, mine: true));
+        }
+      case 'gift.received':
+        if (m['call_id'] == callId) {
+          _reactions.add(_giftReaction(m, mine: false));
+        }
+      case 'gift.error':
+        if (m['call_id'] == callId) _giftErrors.add(m['code'] ?? 'error');
       case 'call.react':
         if (m['call_id'] == callId && reactionEmojis.contains(m['emoji'])) {
           _reactions.add(Reaction(m['emoji'] as String, mine: false));
@@ -197,6 +245,11 @@ class CallService extends ChangeNotifier {
           await _collectStats();
           _diag('ended');
           lastDuration = (m['duration_seconds'] as num).toInt();
+          int n(String k) => (m[k] as num?)?.toInt() ?? 0;
+          lastGiftsEarned = n('gifts_earned');
+          lastGiftsReceived = n('gifts_received');
+          lastGiftsSpent = n('gifts_spent');
+          lastGiftsSent = n('gifts_sent');
           endedByMe = m['ended_by_me'] == true;
           await _closeMedia();
           _set(CallPhase.ended);
@@ -471,6 +524,7 @@ class CallService extends ChangeNotifier {
   void dispose() {
     _sub.cancel();
     _reactions.close();
+    _giftErrors.close();
     _closeMedia();
     super.dispose();
   }

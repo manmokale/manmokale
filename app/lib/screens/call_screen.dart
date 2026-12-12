@@ -9,7 +9,10 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../services/wallet.dart';
+import '../widgets/gift_sheet.dart';
 import '../widgets/reactions.dart';
+import 'wallet_screen.dart';
 
 String formatDuration(int seconds) {
   final h = seconds ~/ 3600, m = (seconds % 3600) ~/ 60, s = seconds % 60;
@@ -189,17 +192,139 @@ class _InCall extends StatefulWidget {
 
 class _InCallState extends State<_InCall> {
   Timer? _tick;
+  Timer? _bannerTimer;
+  Reaction? _banner; // the latest paid gift, shown at the top for a few seconds
+  final _subs = <StreamSubscription>[];
 
   @override
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+    _subs.add(
+      widget.calls.reactions.listen((r) {
+        if (r.gift == null) return;
+        _bannerTimer?.cancel();
+        setState(() => _banner = r);
+        _bannerTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted) setState(() => _banner = null);
+        });
+      }),
+    );
+    _subs.add(widget.calls.giftErrors.listen(_giftError));
   }
 
   @override
   void dispose() {
     _tick?.cancel();
+    _bannerTimer?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     super.dispose();
+  }
+
+  void _giftError(String code) {
+    final i18n = widget.i18n;
+    final low = code == 'insufficient_balance';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          low ? i18n.t('gift_insufficient_balance') : i18n.error(code),
+        ),
+        action: low
+            ? SnackBarAction(label: i18n.t('add_money'), onPressed: _openWallet)
+            : null,
+      ),
+    );
+  }
+
+  void _openWallet() =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const WalletScreen()));
+
+  Future<void> _pickGift() async {
+    final wallet = context.read<WalletService>();
+    final id = await showGiftSheet(context);
+    if (id == null || !mounted) return;
+    final g = wallet.gift(id);
+    if (g != null && wallet.balance < g.price) {
+      _giftError('insufficient_balance');
+      return;
+    }
+    widget.calls.sendGift(id);
+  }
+
+  Widget _giftBanner(Reaction r) {
+    final i18n = widget.i18n;
+    final wallet = context.read<WalletService>();
+    final g = r.gift!;
+    final giftName = '${i18n.t('gift_${g.id}')} ${g.emoji}';
+    final title = r.mine
+        ? i18n.t('gift_sent_banner', {'gift': giftName})
+        : i18n.t('gift_received_banner', {
+            'name': widget.calls.peer?.name ?? '',
+            'gift': giftName,
+          });
+    final sub = r.mine
+        ? wallet.format(g.price)
+        : i18n.t('gift_earn_note', {'amount': wallet.format(r.net)});
+    return Container(
+      key: ValueKey(r),
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.fromLTRB(10, 10, 18, 10),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xE6FF8A65), Color(0xE6FF5F8F), Color(0xE67C4DFF)],
+        ),
+        borderRadius: BorderRadius.circular(40),
+        boxShadow: [
+          BoxShadow(
+            color: giftGold.withValues(alpha: 0.35),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 48,
+            height: 48,
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              color: Colors.white24,
+              shape: BoxShape.circle,
+            ),
+            child: Text(g.emoji, style: const TextStyle(fontSize: 28)),
+          ),
+          const SizedBox(width: 12),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  sub,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -315,7 +440,15 @@ class _InCallState extends State<_InCall> {
         ],
         const Spacer(),
         if (live) ...[
-          ReactionBar(onReact: calls.react),
+          Row(
+            children: [
+              Expanded(child: ReactionBar(onReact: calls.react)),
+              if (context.watch<WalletService>().giftsEnabled) ...[
+                const SizedBox(width: 10),
+                GiftButton(onPressed: _pickGift),
+              ],
+            ],
+          ),
           const SizedBox(height: 14),
         ],
         GlassCard(
@@ -354,6 +487,31 @@ class _InCallState extends State<_InCall> {
       children: [
         body,
         Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
+        Positioned(
+          top: 52,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, -0.4),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: _banner == null
+                    ? const SizedBox.shrink()
+                    : _giftBanner(_banner!),
+              ),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -522,6 +680,7 @@ class _Ended extends StatelessWidget {
   Widget build(BuildContext context) {
     final name = calls.peer?.name ?? '';
     final text = Theme.of(context).textTheme;
+    final wallet = context.read<WalletService>();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -565,6 +724,42 @@ class _Ended extends StatelessWidget {
             ),
           ),
         ),
+        if (calls.lastGiftsEarned > 0 || calls.lastGiftsSent > 0) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: giftGold.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: giftGold.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.card_giftcard_rounded, color: giftGold),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      calls.lastGiftsEarned > 0
+                          ? i18n.t('gifts_earned_summary', {
+                              'amount': wallet.format(calls.lastGiftsEarned),
+                            })
+                          : i18n.t('gifts_spent_summary', {
+                              'count': calls.lastGiftsSent,
+                              'amount': wallet.format(calls.lastGiftsSpent),
+                            }),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 32),
         if (calls.peer != null)
           Row(

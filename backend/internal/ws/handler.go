@@ -16,6 +16,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
 // Inbound message from the app.
@@ -29,6 +30,8 @@ type inbound struct {
 	MaxDistanceKm float64  `json:"max_distance_km,omitempty"`
 	// call.react
 	Emoji string `json:"emoji,omitempty"`
+	// gift.send
+	GiftID string `json:"gift_id,omitempty"`
 }
 
 type Handler struct {
@@ -39,6 +42,7 @@ type Handler struct {
 	Calls   *call.Manager
 	Ledger  *billing.Ledger
 	Catalog *i18n.Catalog
+	Wallet  *wallet.Service // nil = gifts off
 	// Optional: sends the current presence to each client as it connects.
 	Presence PresenceSource
 }
@@ -155,6 +159,8 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			if h.Calls.React(uid, m.CallID, m.Emoji) {
 				reactTokens--
 			}
+		case "gift.send":
+			h.sendGift(ctx, uid, m)
 		case "call.diag":
 			// Client-side WebRTC health (connection state, audio bytes in/out),
 			// so "no voice" reports can be diagnosed from the server logs.
@@ -228,4 +234,40 @@ func (h *Handler) requestMatch(ctx context.Context, uid string, m inbound) {
 	if err := h.Engine.Enqueue(t); err != nil {
 		h.matchError(uid, "invalid_preference")
 	}
+}
+
+// sendGift charges the sender and shows the gift to both people right away;
+// the receiver's share is credited when the call ends.
+func (h *Handler) sendGift(ctx context.Context, uid string, m inbound) {
+	fail := func(code string) {
+		h.Hub.Send(uid, map[string]any{"type": "gift.error", "call_id": m.CallID, "gift_id": m.GiftID, "code": code})
+	}
+	if h.Wallet == nil {
+		fail("gifts_disabled")
+		return
+	}
+	peer, ok := h.Calls.LivePeer(uid, m.CallID)
+	if !ok {
+		fail("not_in_call")
+		return
+	}
+	g, err := h.Wallet.SendGift(ctx, m.CallID, uid, peer, m.GiftID)
+	switch {
+	case errors.Is(err, wallet.ErrInsufficientFunds):
+		fail("insufficient_balance")
+		return
+	case errors.Is(err, wallet.ErrUnknownGift):
+		fail("unknown_gift")
+		return
+	case errors.Is(err, wallet.ErrDisabled):
+		fail("gifts_disabled")
+		return
+	case err != nil:
+		slog.Error("send gift", "user", uid, "call", m.CallID, "err", err)
+		fail("internal_error")
+		return
+	}
+	slog.Info("gift sent", "call", m.CallID, "from", uid, "to", peer, "gift", g.GiftID, "price", g.Price)
+	h.Hub.Send(uid, map[string]any{"type": "gift.sent", "call_id": m.CallID, "gift": g, "balance": g.Balance})
+	h.Hub.Send(peer, map[string]any{"type": "gift.received", "call_id": m.CallID, "gift": g})
 }

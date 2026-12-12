@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../services/wallet.dart';
 import '../services/updater.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
@@ -16,6 +17,7 @@ import '../widgets/online_badge.dart';
 import 'call_screen.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
+import 'wallet_screen.dart';
 import 'stats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -37,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _langs = List.of(context.read<Session>().me!.languages);
     context.read<Session>().shareLocation();
+    context.read<WalletService>().refresh().catchError((_) {});
     final calls = context.read<CallService>();
     _updates = Updater.watch(() => mounted && !calls.busy && !_opening);
   }
@@ -56,6 +59,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refresh() async {
     final session = context.read<Session>();
     final presence = context.read<Presence>();
+    final wallet = context.read<WalletService>();
     final i18n = context.read<I18n>();
     final messenger = ScaffoldMessenger.of(context);
     if (await Updater.reloadIfStale()) return;
@@ -63,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await Future.wait([
         session.refresh(),
         presence.refresh(),
+        wallet.refresh(),
         i18n.refresh(),
       ]);
     } catch (e) {
@@ -285,6 +290,12 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
+      _CircleIcon(
+        icon: Icons.account_balance_wallet_rounded,
+        tooltip: i18n.t('wallet_title'),
+        onTap: () => _open(const WalletScreen()),
+      ),
+      const SizedBox(width: 8),
       _CircleIcon(
         icon: Icons.insights_rounded,
         tooltip: i18n.t('stats_title'),

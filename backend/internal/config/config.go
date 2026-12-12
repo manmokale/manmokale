@@ -12,6 +12,7 @@ import (
 
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
 type Config struct {
@@ -51,6 +52,9 @@ type Config struct {
 	} `yaml:"i18n"`
 
 	Billing billing.Config `yaml:"billing"`
+
+	// Wallet: top-ups through a payment gateway and paid gifts in calls.
+	Wallet wallet.Config `yaml:"wallet"`
 
 	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
 	// Empty endpoint = uploads disabled.
@@ -125,6 +129,12 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("BILLING_ENABLED"); v != "" {
 		c.Billing.Enabled, _ = strconv.ParseBool(v)
 	}
+	if v := os.Getenv("WALLET_ENABLED"); v != "" {
+		c.Wallet.Enabled, _ = strconv.ParseBool(v)
+	}
+	if v := os.Getenv("PAYMENT_DUMMY_SECRET"); v != "" {
+		c.Wallet.Payments.DummySecret = v
+	}
 	for env, dst := range map[string]*string{
 		"S3_ENDPOINT": &c.Storage.Endpoint, "S3_ACCESS_KEY": &c.Storage.AccessKey,
 		"S3_SECRET_KEY": &c.Storage.SecretKey, "S3_BUCKET": &c.Storage.Bucket, "S3_PUBLIC_URL": &c.Storage.PublicURL,
@@ -173,5 +183,8 @@ func (c *Config) validate() error {
 		c.I18n.DefaultLanguage = "en"
 	}
 	c.Billing.LongCallSeconds = c.Calls.LongCallSeconds
+	if err := c.Wallet.Validate(); err != nil {
+		return err
+	}
 	return c.Billing.Validate()
 }

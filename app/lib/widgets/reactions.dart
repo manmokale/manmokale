@@ -107,6 +107,7 @@ class _ReactionLayerState extends State<ReactionLayer> {
   }
 
   void _spawn(Reaction r) {
+    if (r.gift != null) return _spawnGift(r);
     if (!r.mine) HapticFeedback.lightImpact();
     final count = r.mine ? 4 : 6;
     setState(() {
@@ -130,6 +131,39 @@ class _ReactionLayerState extends State<ReactionLayer> {
         );
       }
       // Keep it light if someone taps a lot.
+      if (_items.length > 80) _items.removeRange(0, _items.length - 80);
+    });
+  }
+
+  /// Paid gifts get a bigger show on both screens: a large pop in the
+  /// middle, a burst of the gift rising across the screen, and sparkles.
+  void _spawnGift(Reaction r) {
+    if (!r.mine) HapticFeedback.mediumImpact();
+    setState(() {
+      _items.add(
+        _Particle(
+          id: _seq++,
+          emoji: r.emoji,
+          pop: true,
+          size: 130,
+          duration: const Duration(milliseconds: 2400),
+        ),
+      );
+      for (var i = 0; i < 14; i++) {
+        final sparkle = i % 2 == 1;
+        _items.add(
+          _Particle(
+            id: _seq++,
+            emoji: sparkle ? '✨' : r.emoji,
+            x: 0.12 + _rng.nextDouble() * 0.76,
+            size: (sparkle ? 18 : 30) + _rng.nextDouble() * 18,
+            delay: Duration(milliseconds: 250 + i * 70 + _rng.nextInt(80)),
+            duration: Duration(milliseconds: 2400 + _rng.nextInt(900)),
+            sway: (10 + _rng.nextDouble() * 26) * (_rng.nextBool() ? 1 : -1),
+            spin: (_rng.nextDouble() - 0.5) * 0.8,
+          ),
+        );
+      }
       if (_items.length > 80) _items.removeRange(0, _items.length - 80);
     });
   }
