@@ -202,7 +202,7 @@ func (e *Engine) compatible(a, b *Ticket, now time.Time) ([]string, bool) {
 	limit := minRadius(e.radius(a, now), e.radius(b, now))
 	if limit > 0 {
 		d, known := distanceKm(a, b)
-		// Without a location we can't honour a radius; wait until it opens to "anywhere".
+		// Without a location we can't honour a "Nearby" radius.
 		if !known || d > limit {
 			return nil, false
 		}
@@ -219,9 +219,16 @@ func (e *Engine) recentlyPaired(a, b string) bool {
 	return false
 }
 
-// radius is the ticket's current search radius in km (0 = anywhere): the
-// widening step for how long it has waited, capped by the user's own limit.
+// radius is the ticket's current search radius in km (0 = no limit).
+//
+// "Anywhere" searches (MaxDistanceKm 0) have no limit from the first second:
+// distance only ranks candidates (closer scores higher). "Nearby" searches
+// start tight and widen with wait time (RadiusSteps), never past the
+// user's own cap.
 func (e *Engine) radius(t *Ticket, now time.Time) float64 {
+	if t.MaxDistanceKm <= 0 {
+		return 0
+	}
 	waited := now.Sub(t.EnqueuedAt)
 	r := e.cfg.RadiusSteps[0].Km
 	for _, s := range e.cfg.RadiusSteps {

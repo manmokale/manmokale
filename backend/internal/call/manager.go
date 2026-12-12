@@ -151,6 +151,8 @@ func (m *Manager) OnMatch(mt matching.Match) {
 			"common_languages": mt.CommonLanguages, "ice_servers": m.opt.ICEServers, "max_seconds": s.maxSeconds,
 		}
 	}
+	slog.Info("matched", "call", s.id, "caller", s.a.UserID, "callee", s.b.UserID,
+		"languages", mt.CommonLanguages, "caller_waited", s.matchedAt.Sub(mt.A.EnqueuedAt).Round(time.Second).String())
 	okA := m.notify.Send(s.a.UserID, msg("caller", pb))
 	okB := m.notify.Send(s.b.UserID, msg("callee", pa))
 	if !okA || !okB {

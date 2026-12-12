@@ -81,17 +81,35 @@ func TestNeedsCommonLanguage(t *testing.T) {
 	}
 }
 
-func TestRadiusWidensWithWait(t *testing.T) {
+func TestNearbyRadiusWidensWithWait(t *testing.T) {
 	e, c, m, _ := newTestEngine(t)
-	_ = e.Enqueue(tk("pune", Male, Any, &pune, "mr"))
-	_ = e.Enqueue(tk("mumbai", Female, Any, &mumbai, "mr"))
+	a := tk("pune", Male, Any, &pune, "mr")
+	a.MaxDistanceKm = 500
+	b := tk("mumbai", Female, Any, &mumbai, "mr")
+	b.MaxDistanceKm = 500
+	_ = e.Enqueue(a)
+	_ = e.Enqueue(b)
 	if len(*m) != 0 {
 		t.Fatalf("120km apart should not match at 25km radius")
 	}
-	c.add(11 * time.Second) // both radii now 500km
+	c.add(5 * time.Second) // still 25km
+	e.Tick()
+	if len(*m) != 0 {
+		t.Fatalf("should not match before the radius widens")
+	}
+	c.add(6 * time.Second) // 11s: test steps widen to 500km
 	e.Tick()
 	if len(*m) != 1 {
 		t.Fatalf("expected match after radius widened")
+	}
+}
+
+func TestAnywhereMatchesImmediatelyAtAnyDistance(t *testing.T) {
+	e, _, m, _ := newTestEngine(t)
+	_ = e.Enqueue(tk("pune", Male, Any, &pune, "hi"))
+	_ = e.Enqueue(tk("delhi", Female, Any, &delhi, "hi"))
+	if len(*m) != 1 {
+		t.Fatalf("anywhere searches should match right away, 1150km apart")
 	}
 }
 
@@ -108,25 +126,26 @@ func TestUserMaxDistanceCapsRadius(t *testing.T) {
 	}
 }
 
-func TestUnknownLocationWaitsForAnywhere(t *testing.T) {
-	e, c, m, _ := newTestEngine(t)
+func TestUnknownLocation(t *testing.T) {
+	e, _, m, _ := newTestEngine(t)
+	near := tk("nearby-only", Female, Any, &pune, "en")
+	near.MaxDistanceKm = 50
+	_ = e.Enqueue(near)
 	_ = e.Enqueue(tk("noloc", Male, Any, nil, "en"))
-	_ = e.Enqueue(tk("x", Female, Any, &pune, "en"))
 	if len(*m) != 0 {
-		t.Fatalf("no location should not match within a radius")
+		t.Fatalf("no location can't satisfy a Nearby search")
 	}
-	c.add(31 * time.Second)
-	e.Tick()
-	if len(*m) != 1 {
-		t.Fatalf("expected match once radius is unlimited")
+	_ = e.Enqueue(tk("anywhere", Female, Any, &pune, "en"))
+	if len(*m) != 1 || (*m)[0].B.UserID != "anywhere" && (*m)[0].A.UserID != "anywhere" {
+		t.Fatalf("no location should match an Anywhere search immediately, got %+v", *m)
 	}
 }
 
 func TestPrefersCloserAndSameLanguage(t *testing.T) {
 	e, c, m, _ := newTestEngine(t)
-	_ = e.Enqueue(tk("far", Female, Any, &mumbai, "mr"))
+	_ = e.Enqueue(tk("far", Female, Male, &mumbai, "mr"))
 	c.add(time.Second)
-	_ = e.Enqueue(tk("near", Female, Any, &pune2, "mr"))
+	_ = e.Enqueue(tk("near", Female, Male, &pune2, "mr"))
 	c.add(time.Second)
 	_ = e.Enqueue(tk("me", Male, Female, &pune, "mr"))
 	if len(*m) != 1 || (*m)[0].A.UserID != "near" {

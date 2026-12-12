@@ -127,6 +127,7 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 		case "match.request":
 			h.requestMatch(ctx, uid, m)
 		case "match.cancel":
+			slog.Info("match cancelled", "user", uid)
 			h.Engine.Cancel(uid)
 			h.Hub.Send(uid, map[string]any{"type": "match.cancelled"})
 		case "signal":
@@ -142,6 +143,7 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 }
 
 func (h *Handler) matchError(uid, code string) {
+	slog.Info("match refused", "user", uid, "code", code)
 	h.Hub.Send(uid, map[string]any{"type": "match.error", "code": code})
 }
 
@@ -194,6 +196,8 @@ func (h *Handler) requestMatch(ctx context.Context, uid string, m inbound) {
 		UserID: uid, Gender: matching.Gender(p.Gender), Want: want, Languages: langs,
 		Lat: p.Lat, Lng: p.Lng, MaxDistanceKm: max(m.MaxDistanceKm, 0), Blocked: p.Blocked,
 	}
+	slog.Info("match request", "user", uid, "gender", p.Gender, "want", want, "languages", langs,
+		"has_location", p.Lat != nil, "max_distance_km", t.MaxDistanceKm, "waiting_before", h.Engine.WaitingCount())
 	// Tell the client first: Enqueue may match (and send match.found) immediately.
 	h.Hub.Send(uid, map[string]any{"type": "match.searching"})
 	if err := h.Engine.Enqueue(t); err != nil {

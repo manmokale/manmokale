@@ -29,7 +29,8 @@ matching:
   tick_interval: 2s
   max_wait: 120s            # give up and tell the client "no match" after this
   recent_peer_window: 10    # don't re-match the same pair within the last N calls of either user
-  # Search radius widens the longer someone waits. km 0 = anywhere.
+  # "Nearby" searches: the radius widens the longer someone waits, capped at the
+  # user's limit. "Anywhere" searches have no distance limit (closer just ranks higher).
   radius_steps:
     - { after: 0s,  km: 25 }
     - { after: 10s, km: 100 }

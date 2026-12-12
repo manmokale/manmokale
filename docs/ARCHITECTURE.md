@@ -48,9 +48,10 @@ its own copy of the profile (gender, location, blocks) plus those choices, then 
 
 1. **Gender is mutual**: A wants B's gender and B wants A's (`any` matches all).
 2. **They share a language** from the languages each picked for this session.
-3. **Distance fits**: the search radius widens the longer someone waits
-   (`25 km → 100 km → 500 km → anywhere`, set in `matching.radius_steps`), capped by the user's own
-   limit ("Nearby" = 50 km). Users without a location are matched only once the radius is "anywhere".
+3. **Distance fits**: "Anywhere" searches have no distance limit, so they match immediately and
+   closer people are simply preferred. "Nearby" searches start at 25 km and widen with wait time
+   (`matching.radius_steps`) up to the user's cap (50 km). A user without a location can't satisfy
+   a "Nearby" search but matches "Anywhere" searches right away.
 4. **Not blocked** in either direction, and **not recently paired** (last 10 calls).
 
 Among compatible candidates the best score wins: more common languages, same preferred language,

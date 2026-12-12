@@ -75,7 +75,10 @@ func run(cfgPath string) error {
 	var calls *call.Manager
 	engine := matching.NewEngine(cfg.Matching,
 		func(m matching.Match) { calls.OnMatch(m) },
-		func(uid string) { hub.Send(uid, map[string]any{"type": "match.timeout"}) },
+		func(uid string) {
+			slog.Info("match timeout", "user", uid)
+			hub.Send(uid, map[string]any{"type": "match.timeout"})
+		},
 	)
 	calls = call.NewManager(callRepo, users, hub, ledger, engine, call.Options{
 		LongCallSeconds: cfg.Calls.LongCallSeconds,
