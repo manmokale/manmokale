@@ -187,6 +187,17 @@ func TestRecentPartnerOnlyAfterGrace(t *testing.T) {
 	}
 }
 
+func TestRecentPartnerMatchesAtOnceWithoutGrace(t *testing.T) {
+	e, _, m, _ := newTestEngine(t)
+	e.cfg.RecentPeerGrace = 0
+	e.RecordPair("c", "d")
+	_ = e.Enqueue(tk("c", Male, Any, &pune, "en"))
+	_ = e.Enqueue(tk("d", Female, Any, &pune, "en"))
+	if len(*m) != 1 {
+		t.Fatalf("with no grace a recent partner should match when nobody else is waiting")
+	}
+}
+
 func TestFreshPersonBeatsRecentPartner(t *testing.T) {
 	e, c, m, _ := newTestEngine(t)
 	e.RecordPair("c", "d")

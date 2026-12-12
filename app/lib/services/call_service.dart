@@ -63,6 +63,22 @@ class CallService extends ChangeNotifier {
   bool _reportedConnected = false;
   final _pendingCandidates = <RTCIceCandidate>[];
   bool _remoteSet = false;
+  // Signals that arrive while we're still asking for the mic / building the
+  // peer connection. Answering an offer before the mic track is added would
+  // produce a receive-only answer: the other person would never hear us.
+  bool _ready = false;
+  final _earlySignals = <Map<String, dynamic>>[];
+
+  // Media health, shown on the call screen and reported to the server log.
+  Timer? _diagTimer;
+  int _diagTicks = 0;
+  String iceState = '';
+  int bytesIn = 0, bytesOut = 0;
+  int _lastBytesIn = 0;
+  bool audioFlowing =
+      false; // bytes from the other person arrived in the last few seconds
+  String route = ''; // host | srflx | relay
+  String? mediaError;
 
   bool get busy =>
       phase == CallPhase.searching ||
@@ -148,6 +164,8 @@ class CallService extends ChangeNotifier {
         }
       case 'call.ended':
         if (m['call_id'] == callId) {
+          await _collectStats();
+          _diag('ended');
           lastDuration = (m['duration_seconds'] as num).toInt();
           endedByMe = m['ended_by_me'] == true;
           await _closeMedia();
@@ -179,15 +197,28 @@ class CallService extends ChangeNotifier {
           (e) => Map<String, dynamic>.from(e),
         ),
       );
+      final myCall = callId;
       _remoteAudio = RTCVideoRenderer();
       await _remoteAudio!.initialize();
+      final mic = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+      if (callId != myCall || !busy) {
+        // The call ended while the permission prompt was open.
+        for (final t in mic.getTracks()) {
+          await t.stop();
+        }
+        return;
+      }
+      _mic = mic;
       _pc = await createPeerConnection({
         'iceServers': ice,
         'sdpSemantics': 'unified-plan',
-      });
-      _mic = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': false,
       });
       for (final t in _mic!.getAudioTracks()) {
         await _pc!.addTrack(t, _mic!);
@@ -214,6 +245,11 @@ class CallService extends ChangeNotifier {
           'sdpMLineIndex': c.sdpMLineIndex,
         });
       };
+      _pc!.onIceConnectionState = (s) {
+        iceState = s.name.replaceFirst('RTCIceConnectionState', '');
+        _diag('ice');
+        notifyListeners();
+      };
       _pc!.onConnectionState = (s) {
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected &&
             !_reportedConnected) {
@@ -224,20 +260,101 @@ class CallService extends ChangeNotifier {
         }
       };
 
+      _ready = true;
+      _startDiag();
       if (_isCaller) {
         final offer = await _pc!.createOffer({'offerToReceiveAudio': true});
         await _pc!.setLocalDescription(offer);
         _signal({'sdp': offer.sdp, 'type': offer.type});
       }
+      final early = List.of(_earlySignals);
+      _earlySignals.clear();
+      for (final d in early) {
+        await _onSignal(d);
+      }
     } catch (e) {
       debugPrint('webrtc setup failed: $e');
+      mediaError = '$e';
+      _diag('setup_failed');
       hangUp();
     }
   }
 
-  Future<void> _onSignal(Map<String, dynamic> d) async {
+  void _startDiag() {
+    _diagTimer?.cancel();
+    _diagTicks = 0;
+    _diagTimer = Timer.periodic(const Duration(seconds: 3), (_) async {
+      _diagTicks++;
+      await _collectStats();
+      // Report at ~3, 9, 15, 30 s, then every minute.
+      if (const {1, 3, 5, 10}.contains(_diagTicks) || _diagTicks % 20 == 0) {
+        _diag('periodic');
+      }
+    });
+  }
+
+  Future<void> _collectStats() async {
     final pc = _pc;
     if (pc == null) return;
+    try {
+      final reports = await pc.getStats();
+      final byId = {for (final r in reports) r.id: r};
+      var inB = 0, outB = 0;
+      var r0 = route;
+      for (final r in reports) {
+        final v = r.values;
+        if (r.type == 'inbound-rtp' &&
+            (v['kind'] ?? v['mediaType']) == 'audio') {
+          inB += (v['bytesReceived'] as num?)?.toInt() ?? 0;
+        } else if (r.type == 'outbound-rtp' &&
+            (v['kind'] ?? v['mediaType']) == 'audio') {
+          outB += (v['bytesSent'] as num?)?.toInt() ?? 0;
+        } else if (r.type == 'candidate-pair' &&
+            v['state'] == 'succeeded' &&
+            (v['nominated'] == true || v['selected'] == true)) {
+          final local = byId[v['localCandidateId']];
+          final remote = byId[v['remoteCandidateId']];
+          r0 =
+              '${local?.values['candidateType'] ?? '?'}/${remote?.values['candidateType'] ?? '?'}';
+        }
+      }
+      audioFlowing = inB > _lastBytesIn;
+      _lastBytesIn = inB;
+      bytesIn = inB;
+      bytesOut = outB;
+      route = r0;
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  void _diag(String event) {
+    if (callId == null) return;
+    _rt.send({
+      'type': 'call.diag',
+      'call_id': callId,
+      'data': {
+        'event': event,
+        'role': _isCaller ? 'caller' : 'callee',
+        'web': kIsWeb,
+        'ice': iceState,
+        'route': route,
+        'bytes_in': bytesIn,
+        'bytes_out': bytesOut,
+        'flowing': audioFlowing,
+        'mic_tracks': _mic?.getAudioTracks().length ?? 0,
+        'muted': muted,
+        'remote_attached': _remoteAudio?.srcObject != null,
+        if (mediaError != null) 'error': mediaError,
+      },
+    });
+  }
+
+  Future<void> _onSignal(Map<String, dynamic> d) async {
+    final pc = _pc;
+    if (!_ready || pc == null) {
+      _earlySignals.add(d);
+      return;
+    }
     if (d['sdp'] != null) {
       await pc.setRemoteDescription(RTCSessionDescription(d['sdp'], d['type']));
       _remoteSet = true;
@@ -273,6 +390,8 @@ class CallService extends ChangeNotifier {
   }
 
   Future<void> _closeMedia() async {
+    _diagTimer?.cancel();
+    _diagTimer = null;
     try {
       for (final t in _mic?.getTracks() ?? <MediaStreamTrack>[]) {
         await t.stop();
@@ -297,6 +416,13 @@ class CallService extends ChangeNotifier {
     _reportedConnected = false;
     _remoteSet = false;
     _pendingCandidates.clear();
+    _ready = false;
+    _earlySignals.clear();
+    iceState = '';
+    route = '';
+    bytesIn = bytesOut = _lastBytesIn = 0;
+    audioFlowing = false;
+    mediaError = null;
   }
 
   @override

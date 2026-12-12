@@ -28,8 +28,8 @@ users:
 matching:
   tick_interval: 2s
   max_wait: 120s            # give up and tell the client "no match" after this
-  recent_peer_window: 10    # prefer new people: skip partners from the last N calls of either user...
-  recent_peer_grace: 15s    # ...unless both have waited this long and nobody else is available
+  recent_peer_window: 10    # prefer new people: partners from the last N calls of either user rank last...
+  recent_peer_grace: 0s     # ...and >0 holds them back until both have waited this long (0 = match right away if nobody else fits)
   # "Nearby" searches: the radius widens the longer someone waits, capped at the
   # user's limit. "Anywhere" searches have no distance limit (closer just ranks higher).
   radius_steps:

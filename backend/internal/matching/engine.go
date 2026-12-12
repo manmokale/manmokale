@@ -215,9 +215,10 @@ func (e *Engine) compatible(a, b *Ticket, now time.Time) ([]string, bool) {
 }
 
 // graceOver: both have waited RecentPeerGrace, so a recent partner beats no match.
+// A grace of 0 never holds a recent partner back: they are only ranked last.
 func (e *Engine) graceOver(a, b *Ticket, now time.Time) bool {
 	g := e.cfg.RecentPeerGrace
-	return g > 0 && now.Sub(a.EnqueuedAt) >= g && now.Sub(b.EnqueuedAt) >= g
+	return g <= 0 || (now.Sub(a.EnqueuedAt) >= g && now.Sub(b.EnqueuedAt) >= g)
 }
 
 func (e *Engine) recentlyPaired(a, b string) bool {

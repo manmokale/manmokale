@@ -275,6 +275,10 @@ class _InCallState extends State<_InCall> {
               ],
             ),
           ),
+        if (live || calls.iceState.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          _AudioHealth(calls: calls),
+        ],
         const SizedBox(height: 28),
         VoiceWave(
           active: live && !calls.muted,
@@ -623,6 +627,39 @@ class _Message extends StatelessWidget {
             i18n.t('back_home'),
             style: const TextStyle(color: _white70),
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Small line under the name: is the other person's audio actually arriving?
+class _AudioHealth extends StatelessWidget {
+  const _AudioHealth({required this.calls});
+  final CallService calls;
+
+  @override
+  Widget build(BuildContext context) {
+    final ok = calls.audioFlowing;
+    final kb = (calls.bytesIn / 1024).toStringAsFixed(0);
+    final label = ok
+        ? 'Audio connected · $kb KB'
+        : (calls.bytesIn == 0
+              ? 'Waiting for audio… ${calls.iceState}'
+              : 'Audio paused · $kb KB');
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          ok ? Icons.graphic_eq_rounded : Icons.hourglass_empty_rounded,
+          size: 14,
+          color: ok ? AppColors.mint : Colors.amber,
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Colors.white60),
         ),
       ],
     );

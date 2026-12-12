@@ -136,6 +136,12 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			h.Calls.Connected(uid, m.CallID)
 		case "call.end":
 			h.Calls.EndFor(uid, m.CallID, "hangup")
+		case "call.diag":
+			// Client-side WebRTC health (connection state, audio bytes in/out),
+			// so "no voice" reports can be diagnosed from the server logs.
+			if len(m.Data) <= 2048 {
+				slog.Info("call diag", "user", uid, "call", m.CallID, "data", m.Data)
+			}
 		default:
 			h.Hub.Send(uid, map[string]any{"type": "error", "code": "unknown_type"})
 		}
