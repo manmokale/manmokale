@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  labels:
+    app: manmokale-backend
+spec:
+  replicas: 1 # matching queue + live calls are in memory: exactly one instance
+  strategy:
+    type: Recreate # never two instances at once (split queue / double calls)
+  selector:
+    matchLabels:
+      app: manmokale-backend
+  template:
+    metadata:
+      labels:
+        app: manmokale-backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/pavanyewale/manmokale-backend:latest
+          imagePullPolicy: Always
+          envFrom:
+            # APP_ENV, DATABASE_URL, JWT_SECRET, OTP_DEV_MODE, CORS_ORIGINS, ...
+            - secretRef:
+                name: manmokale-config
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+spec:
+  selector:
+    app: manmokale-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

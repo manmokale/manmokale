@@ -1,0 +1,54 @@
+# Runs the whole backend on any Linux server with Docker:
+#   cp deploy/.env.example deploy/.env   # then edit secrets
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: manmokale
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-manmokale}
+      POSTGRES_DB: manmokale
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["127.0.0.1:${POSTGRES_PORT:-5433}:5432"]   # host port; change if taken
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manmokale"]
+      interval: 5s
+      retries: 10
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      APP_ENV: ${APP_ENV:-dev}
+      DATABASE_URL: postgres://manmokale:${POSTGRES_PASSWORD:-manmokale}@postgres:5432/manmokale?sslmode=disable
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-prod}
+      OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
+      BILLING_ENABLED: ${BILLING_ENABLED:-false}
+      TURN_URL: ${TURN_URL:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_PASSWORD: ${TURN_PASSWORD:-}
+    ports: ["${BACKEND_PORT:-8080}:8080"]   # host port; change if taken
+
+  # TURN relay for users behind strict NAT / mobile carriers (many Indian 4G networks need it).
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - -n
+      - --listening-port=3478
+      - --fingerprint
+      - --lt-cred-mech
+      - --user=${TURN_USERNAME:-manmokale}:${TURN_PASSWORD:-manmokale}
+      - --realm=manmokale
+      - --external-ip=${PUBLIC_IP:-127.0.0.1}
+      - --min-port=49160
+      - --max-port=49200
+      - --no-cli
+    profiles: ["turn"]
+
+volumes:
+  pgdata:

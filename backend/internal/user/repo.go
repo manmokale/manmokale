@@ -1,0 +1,184 @@
+// Package user stores the minimal profile needed for matching.
+package user
+
+import (
+	"context"
+	"errors"
+	"math"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var ErrNotFound = errors.New("user not found")
+
+type Profile struct {
+	ID              string   `json:"id"`
+	Phone           string   `json:"phone"`
+	DisplayName     string   `json:"display_name"`
+	Gender          string   `json:"gender"`
+	BirthYear       int      `json:"birth_year"`
+	UILanguage      string   `json:"ui_language"`
+	Languages       []string `json:"languages"`
+	HasLocation     bool     `json:"has_location"`
+	Status          string   `json:"status"`
+	ProfileComplete bool     `json:"profile_complete"`
+}
+
+// MatchProfile is the server's view of a user when they ask for a match.
+type MatchProfile struct {
+	ID        string
+	Gender    string
+	Status    string
+	Languages []string
+	Lat, Lng  *float64
+	Blocked   map[string]struct{} // blocked by or blocking this user
+}
+
+type PublicProfile struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"display_name"`
+	Gender      string `json:"gender"`
+}
+
+type Stats struct {
+	TotalSeconds       int64      `json:"total_seconds"`
+	CallsCount         int        `json:"calls_count"`
+	LongCallsCount     int        `json:"long_calls_count"`
+	LongestCallSeconds int        `json:"longest_call_seconds"`
+	EarnerEligibleAt   *time.Time `json:"earner_eligible_at"`
+}
+
+type Repo struct{ Pool *pgxpool.Pool }
+
+func (r *Repo) FindOrCreateByPhone(ctx context.Context, phone string) (string, bool, error) {
+	var id string
+	var created bool
+	err := r.Pool.QueryRow(ctx, `
+		INSERT INTO users (phone) VALUES ($1)
+		ON CONFLICT (phone) DO UPDATE SET updated_at = users.updated_at
+		RETURNING id, (xmax = 0)`, phone).Scan(&id, &created)
+	return id, created, err
+}
+
+func (r *Repo) Me(ctx context.Context, id string) (any, error) { return r.Profile(ctx, id) }
+
+func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
+	var p Profile
+	var gender *string
+	var birth *int
+	err := r.Pool.QueryRow(ctx, `
+		SELECT u.id, u.phone, u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status,
+		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
+		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
+		WHERE u.id = $1 GROUP BY u.id`, id).
+		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &p.Languages)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if gender != nil {
+		p.Gender = *gender
+	}
+	if birth != nil {
+		p.BirthYear = *birth
+	}
+	p.ProfileComplete = p.DisplayName != "" && p.Gender != "" && p.BirthYear > 0 && len(p.Languages) > 0
+	return &p, nil
+}
+
+type ProfileUpdate struct {
+	DisplayName string
+	Gender      string
+	BirthYear   int
+	UILanguage  string
+	Languages   []string
+}
+
+func (r *Repo) UpdateProfile(ctx context.Context, id string, u ProfileUpdate) error {
+	return pgx.BeginFunc(ctx, r.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, gender=$3, birth_year=$4, ui_language=$5, updated_at=now() WHERE id=$1`,
+			id, u.DisplayName, u.Gender, u.BirthYear, u.UILanguage); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM user_languages WHERE user_id=$1`, id); err != nil {
+			return err
+		}
+		for i, l := range u.Languages {
+			if _, err := tx.Exec(ctx, `INSERT INTO user_languages (user_id, lang_code, position) VALUES ($1,$2,$3)`, id, l, i); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// UpdateLocation stores a rounded coordinate: enough for "nearby", not a home address.
+func (r *Repo) UpdateLocation(ctx context.Context, id string, lat, lng float64, decimals int) error {
+	p := math.Pow(10, float64(decimals))
+	lat, lng = math.Round(lat*p)/p, math.Round(lng*p)/p
+	_, err := r.Pool.Exec(ctx, `UPDATE users SET lat=$2, lng=$3, location_updated_at=now() WHERE id=$1`, id, lat, lng)
+	return err
+}
+
+func (r *Repo) MatchProfile(ctx context.Context, id string) (*MatchProfile, error) {
+	m := MatchProfile{ID: id, Blocked: map[string]struct{}{}}
+	var gender *string
+	err := r.Pool.QueryRow(ctx, `
+		SELECT u.gender, u.status, u.lat, u.lng,
+		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
+		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
+		WHERE u.id=$1 GROUP BY u.id`, id).Scan(&gender, &m.Status, &m.Lat, &m.Lng, &m.Languages)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	if gender != nil {
+		m.Gender = *gender
+	}
+	rows, err := r.Pool.Query(ctx, `
+		SELECT blocked_id FROM blocks WHERE blocker_id=$1
+		UNION SELECT blocker_id FROM blocks WHERE blocked_id=$1`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			return nil, err
+		}
+		m.Blocked[b] = struct{}{}
+	}
+	return &m, rows.Err()
+}
+
+func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
+	var p PublicProfile
+	var gender *string
+	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender FROM users WHERE id=$1`, id).Scan(&p.ID, &p.DisplayName, &gender)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if gender != nil {
+		p.Gender = *gender
+	}
+	return &p, err
+}
+
+func (r *Repo) Stats(ctx context.Context, id string) (*Stats, error) {
+	var s Stats
+	err := r.Pool.QueryRow(ctx, `
+		SELECT total_seconds, calls_count, long_calls_count, longest_call_seconds, earner_eligible_at
+		FROM user_talk_stats WHERE user_id=$1`, id).
+		Scan(&s.TotalSeconds, &s.CallsCount, &s.LongCallsCount, &s.LongestCallSeconds, &s.EarnerEligibleAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return &s, nil
+	}
+	return &s, err
+}

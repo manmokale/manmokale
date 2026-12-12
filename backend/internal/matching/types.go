@@ -1,0 +1,58 @@
+// Package matching pairs waiting users by gender preference, language and distance.
+//
+// The queue is in memory: this is a single-process monolith, and a waiting
+// ticket is meaningless after a restart (clients just re-request). If the app
+// later runs on several instances, put an implementation of the same Engine
+// API in front of Redis; nothing outside this package needs to change.
+package matching
+
+import (
+	"time"
+)
+
+type Gender string
+
+const (
+	Male   Gender = "male"
+	Female Gender = "female"
+	Other  Gender = "other"
+	Any    Gender = "any" // only valid as a preference
+)
+
+func (g Gender) Valid() bool { return g == Male || g == Female || g == Other }
+
+func (g Gender) ValidWant() bool { return g == Male || g == Female || g == Any }
+
+type RadiusStep struct {
+	After time.Duration `yaml:"after"`
+	Km    float64       `yaml:"km"` // 0 = anywhere
+}
+
+type Config struct {
+	TickInterval     time.Duration `yaml:"tick_interval"`
+	MaxWait          time.Duration `yaml:"max_wait"`
+	RecentPeerWindow int           `yaml:"recent_peer_window"`
+	RadiusSteps      []RadiusStep  `yaml:"radius_steps"`
+}
+
+// Ticket is one user waiting for a match. Everything except Want, Languages and
+// MaxDistanceKm comes from the server's own copy of the profile.
+type Ticket struct {
+	UserID    string
+	Gender    Gender
+	Want      Gender
+	Languages []string // languages chosen for this session; [0] = preferred
+	// Coarse location; nil if the user did not share it.
+	Lat, Lng *float64
+	// The user's own cap. 0 = anywhere.
+	MaxDistanceKm float64
+	// Users this one has blocked or been blocked by.
+	Blocked map[string]struct{}
+
+	EnqueuedAt time.Time
+}
+
+type Match struct {
+	A, B            *Ticket
+	CommonLanguages []string // ordered by A's preference
+}

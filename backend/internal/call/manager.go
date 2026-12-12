@@ -1,0 +1,312 @@
+package call
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/user"
+)
+
+// Notifier pushes a message to a connected user. Implemented by the WebSocket hub.
+type Notifier interface {
+	Send(userID string, msg any) bool
+}
+
+type Authorizer interface {
+	Authorize(ctx context.Context, userID, gender string) (int64, error)
+}
+
+type PairRecorder interface {
+	RecordPair(a, b string)
+}
+
+type Options struct {
+	LongCallSeconds int
+	ICEServers      any
+	// How long the pair has to get audio flowing after a match.
+	ConnectTimeout time.Duration
+	// How long a call survives its user's signaling socket dropping (media may still flow).
+	DisconnectGrace time.Duration
+}
+
+type session struct {
+	id         string
+	a, b       Participant // a = caller (sends the WebRTC offer)
+	matchedAt  time.Time
+	startedAt  time.Time
+	maxSeconds int64
+	timer      *time.Timer // connect timeout, then max-duration cutoff
+	grace      map[string]*time.Timer
+}
+
+func (s *session) peer(uid string) (Participant, bool) {
+	switch uid {
+	case s.a.UserID:
+		return s.b, true
+	case s.b.UserID:
+		return s.a, true
+	}
+	return Participant{}, false
+}
+
+type Manager struct {
+	repo   *Repo
+	users  *user.Repo
+	notify Notifier
+	auth   Authorizer
+	pairs  PairRecorder
+	opt    Options
+	now    func() time.Time
+
+	mu       sync.Mutex
+	sessions map[string]*session
+	byUser   map[string]*session
+}
+
+func NewManager(repo *Repo, users *user.Repo, notify Notifier, auth Authorizer, pairs PairRecorder, opt Options) *Manager {
+	if opt.ConnectTimeout <= 0 {
+		opt.ConnectTimeout = 30 * time.Second
+	}
+	if opt.DisconnectGrace <= 0 {
+		opt.DisconnectGrace = 15 * time.Second
+	}
+	return &Manager{repo: repo, users: users, notify: notify, auth: auth, pairs: pairs, opt: opt, now: time.Now,
+		sessions: map[string]*session{}, byUser: map[string]*session{}}
+}
+
+func (m *Manager) InCall(uid string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	_, ok := m.byUser[uid]
+	return ok
+}
+
+func (m *Manager) ActiveCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.sessions)
+}
+
+// OnMatch is called by the matching engine for every new pair.
+func (m *Manager) OnMatch(mt matching.Match) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	s := &session{
+		id:        newUUID(),
+		a:         Participant{UserID: mt.A.UserID, Gender: string(mt.A.Gender)},
+		b:         Participant{UserID: mt.B.UserID, Gender: string(mt.B.Gender)},
+		matchedAt: m.now(),
+		grace:     map[string]*time.Timer{},
+	}
+	// Balance caps call length; the tighter payer limit wins (0 = unlimited).
+	for _, p := range []Participant{s.a, s.b} {
+		max, err := m.auth.Authorize(ctx, p.UserID, p.Gender)
+		if err != nil {
+			slog.Info("match dropped: not authorized", "user", p.UserID, "err", err)
+			m.notify.Send(p.UserID, map[string]any{"type": "match.error", "code": err.Error()})
+			// the other user goes back to searching on the client
+			m.notify.Send(otherOf(s, p.UserID), map[string]any{"type": "match.retry"})
+			return
+		}
+		if max > 0 && (s.maxSeconds == 0 || max < s.maxSeconds) {
+			s.maxSeconds = max
+		}
+	}
+
+	lang := ""
+	if len(mt.CommonLanguages) > 0 {
+		lang = mt.CommonLanguages[0]
+	}
+	if err := m.repo.Create(ctx, s.id, s.a.UserID, s.b.UserID, lang, s.matchedAt); err != nil {
+		slog.Error("create call", "err", err)
+		m.notify.Send(s.a.UserID, map[string]any{"type": "match.retry"})
+		m.notify.Send(s.b.UserID, map[string]any{"type": "match.retry"})
+		return
+	}
+	pa, errA := m.users.Public(ctx, s.a.UserID)
+	pb, errB := m.users.Public(ctx, s.b.UserID)
+	if errA != nil || errB != nil {
+		slog.Error("load profiles", "a", errA, "b", errB)
+		m.End(s.id, "", "internal_error")
+		return
+	}
+
+	m.mu.Lock()
+	m.sessions[s.id] = s
+	m.byUser[s.a.UserID] = s
+	m.byUser[s.b.UserID] = s
+	s.timer = time.AfterFunc(m.opt.ConnectTimeout, func() { m.End(s.id, "", "connect_timeout") })
+	m.mu.Unlock()
+
+	msg := func(role string, peer *user.PublicProfile) map[string]any {
+		return map[string]any{
+			"type": "match.found", "call_id": s.id, "role": role, "peer": peer,
+			"common_languages": mt.CommonLanguages, "ice_servers": m.opt.ICEServers, "max_seconds": s.maxSeconds,
+		}
+	}
+	okA := m.notify.Send(s.a.UserID, msg("caller", pb))
+	okB := m.notify.Send(s.b.UserID, msg("callee", pa))
+	if !okA || !okB {
+		m.End(s.id, "", "peer_unavailable")
+	}
+}
+
+// Signal relays an SDP offer/answer or ICE candidate to the other participant.
+func (m *Manager) Signal(uid, callID string, data json.RawMessage) {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	if peer, ok := s.peer(uid); ok {
+		m.notify.Send(peer.UserID, map[string]any{"type": "signal", "call_id": callID, "data": data})
+	}
+}
+
+// Connected is sent by a client once WebRTC audio is up. The first report starts the clock.
+func (m *Manager) Connected(uid, callID string) {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	if !ok || !s.startedAt.IsZero() {
+		m.mu.Unlock()
+		return
+	}
+	if _, member := s.peer(uid); !member {
+		m.mu.Unlock()
+		return
+	}
+	s.startedAt = m.now()
+	s.timer.Stop()
+	if s.maxSeconds > 0 {
+		s.timer = time.AfterFunc(time.Duration(s.maxSeconds)*time.Second, func() { m.End(callID, "", "balance_exhausted") })
+	}
+	started := s.startedAt
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := m.repo.MarkStarted(ctx, callID, started); err != nil {
+		slog.Error("mark started", "call", callID, "err", err)
+	}
+	ev := map[string]any{"type": "call.started", "call_id": callID, "started_at": started.UTC(), "max_seconds": s.maxSeconds}
+	m.notify.Send(s.a.UserID, ev)
+	m.notify.Send(s.b.UserID, ev)
+}
+
+// End finishes a call. by is the user who hung up, or "" for a server decision.
+func (m *Manager) End(callID, by, reason string) {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	if ok {
+		delete(m.sessions, callID)
+		delete(m.byUser, s.a.UserID)
+		delete(m.byUser, s.b.UserID)
+		if s.timer != nil {
+			s.timer.Stop()
+		}
+		for _, t := range s.grace {
+			t.Stop()
+		}
+	}
+	m.mu.Unlock()
+	if !ok {
+		// Not (or no longer) in memory: it may still be a just-created DB row.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = m.repo.End(ctx, EndParams{CallID: callID, EndedAt: m.now(), Reason: reason})
+		return
+	}
+	endedAt := m.now()
+	var dur int64
+	if !s.startedAt.IsZero() {
+		dur = int64(endedAt.Sub(s.startedAt).Seconds())
+		if s.maxSeconds > 0 && dur > s.maxSeconds {
+			dur = s.maxSeconds
+		}
+	}
+	var endedBy *string
+	if by != "" {
+		endedBy = &by
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.repo.End(ctx, EndParams{
+		CallID: callID, A: s.a, B: s.b, EndedAt: endedAt, DurationSeconds: dur,
+		Reason: reason, EndedBy: endedBy, LongCallSeconds: m.opt.LongCallSeconds,
+	}); err != nil {
+		slog.Error("end call", "call", callID, "err", err)
+	}
+	m.pairs.RecordPair(s.a.UserID, s.b.UserID)
+
+	for _, p := range []Participant{s.a, s.b} {
+		m.notify.Send(p.UserID, map[string]any{
+			"type": "call.ended", "call_id": callID, "reason": reason,
+			"duration_seconds": dur, "ended_by_me": by == p.UserID,
+		})
+	}
+	slog.Info("call ended", "call", callID, "duration", dur, "reason", reason)
+}
+
+// EndFor hangs up whatever call uid is on (if callID matches or is empty).
+func (m *Manager) EndFor(uid, callID, reason string) {
+	m.mu.Lock()
+	s, ok := m.byUser[uid]
+	m.mu.Unlock()
+	if ok && (callID == "" || callID == s.id) {
+		m.End(s.id, uid, reason)
+	}
+}
+
+// UserDisconnected starts a grace timer: if the user doesn't reconnect, the call ends.
+func (m *Manager) UserDisconnected(uid string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.byUser[uid]
+	if !ok {
+		return
+	}
+	if t := s.grace[uid]; t != nil {
+		t.Stop()
+	}
+	id := s.id
+	s.grace[uid] = time.AfterFunc(m.opt.DisconnectGrace, func() { m.End(id, uid, "disconnected") })
+}
+
+// UserConnected cancels a pending disconnect and tells the client about its live call.
+func (m *Manager) UserConnected(uid string) {
+	m.mu.Lock()
+	s, ok := m.byUser[uid]
+	if ok {
+		if t := s.grace[uid]; t != nil {
+			t.Stop()
+			delete(s.grace, uid)
+		}
+	}
+	m.mu.Unlock()
+	if ok {
+		m.notify.Send(uid, map[string]any{"type": "call.resumed", "call_id": s.id})
+	}
+}
+
+func otherOf(s *session, uid string) string {
+	if s.a.UserID == uid {
+		return s.b.UserID
+	}
+	return s.a.UserID
+}
+
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}

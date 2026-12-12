@@ -1,0 +1,140 @@
+// Package config loads the YAML configuration and applies env overrides.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/pavanyewale/manmokale/backend/internal/billing"
+	"github.com/pavanyewale/manmokale/backend/internal/matching"
+)
+
+type Config struct {
+	Server struct {
+		Addr string `yaml:"addr"`
+		Env  string `yaml:"env"`
+		// Origins allowed to call the API from a browser (Flutter web). "*" = any.
+		CORSOrigins []string `yaml:"cors_origins"`
+	} `yaml:"server"`
+
+	Database struct {
+		URL      string `yaml:"url"`
+		MaxConns int32  `yaml:"max_conns"`
+	} `yaml:"database"`
+
+	Auth struct {
+		JWTSecret string        `yaml:"jwt_secret"`
+		TokenTTL  time.Duration `yaml:"token_ttl"`
+		OTP       OTPConfig     `yaml:"otp"`
+	} `yaml:"auth"`
+
+	Users struct {
+		MinAge                    int `yaml:"min_age"`
+		LocationPrecisionDecimals int `yaml:"location_precision_decimals"`
+	} `yaml:"users"`
+
+	Matching matching.Config `yaml:"matching"`
+
+	Calls struct {
+		LongCallSeconds int         `yaml:"long_call_seconds"`
+		ICEServers      []ICEServer `yaml:"ice_servers"`
+	} `yaml:"calls"`
+
+	I18n struct {
+		StringsFile     string `yaml:"strings_file"`
+		DefaultLanguage string `yaml:"default_language"`
+	} `yaml:"i18n"`
+
+	Billing billing.Config `yaml:"billing"`
+}
+
+type OTPConfig struct {
+	DevMode     bool          `yaml:"dev_mode"`
+	Length      int           `yaml:"length"`
+	TTL         time.Duration `yaml:"ttl"`
+	Cooldown    time.Duration `yaml:"cooldown"`
+	MaxAttempts int           `yaml:"max_attempts"`
+}
+
+// ICEServer is sent to clients as-is for WebRTC (STUN/TURN).
+type ICEServer struct {
+	URLs       []string `yaml:"urls" json:"urls"`
+	Username   string   `yaml:"username,omitempty" json:"username,omitempty"`
+	Credential string   `yaml:"credential,omitempty" json:"credential,omitempty"`
+}
+
+func Load(path string) (*Config, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	var c Config
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	c.applyEnv()
+	if err := c.validate(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+func (c *Config) applyEnv() {
+	if v := os.Getenv("PORT"); v != "" {
+		c.Server.Addr = ":" + v
+	}
+	if v := os.Getenv("APP_ENV"); v != "" {
+		c.Server.Env = v
+	}
+	if v := os.Getenv("CORS_ORIGINS"); v != "" {
+		c.Server.CORSOrigins = strings.Split(v, ",")
+	}
+	if v := os.Getenv("DATABASE_URL"); v != "" {
+		c.Database.URL = v
+	}
+	if v := os.Getenv("JWT_SECRET"); v != "" {
+		c.Auth.JWTSecret = v
+	}
+	if v := os.Getenv("OTP_DEV_MODE"); v != "" {
+		c.Auth.OTP.DevMode, _ = strconv.ParseBool(v)
+	}
+	if v := os.Getenv("BILLING_ENABLED"); v != "" {
+		c.Billing.Enabled, _ = strconv.ParseBool(v)
+	}
+	if v := os.Getenv("TURN_URL"); v != "" {
+		c.Calls.ICEServers = append(c.Calls.ICEServers, ICEServer{
+			URLs:       []string{v},
+			Username:   os.Getenv("TURN_USERNAME"),
+			Credential: os.Getenv("TURN_PASSWORD"),
+		})
+	}
+}
+
+func (c *Config) IsProd() bool { return c.Server.Env == "prod" }
+
+func (c *Config) validate() error {
+	if c.IsProd() {
+		if c.Auth.JWTSecret == "" || c.Auth.JWTSecret == "change-me-in-prod" {
+			return fmt.Errorf("JWT_SECRET must be set in prod")
+		}
+		if c.Auth.OTP.DevMode {
+			return fmt.Errorf("auth.otp.dev_mode must be false in prod")
+		}
+	}
+	if c.Calls.LongCallSeconds <= 0 {
+		c.Calls.LongCallSeconds = 600
+	}
+	if c.Users.MinAge <= 0 {
+		c.Users.MinAge = 18
+	}
+	if c.I18n.DefaultLanguage == "" {
+		c.I18n.DefaultLanguage = "en"
+	}
+	c.Billing.LongCallSeconds = c.Calls.LongCallSeconds
+	return c.Billing.Validate()
+}

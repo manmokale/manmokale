@@ -1,0 +1,64 @@
+# Manmokale backend configuration.
+# Any value can be overridden with env vars (see internal/config/config.go):
+#   PORT, DATABASE_URL, JWT_SECRET, APP_ENV, TURN_URL, TURN_USERNAME, TURN_PASSWORD, BILLING_ENABLED
+
+server:
+  addr: ":8080"
+  env: "dev"                # dev | prod
+  cors_origins: ["*"]       # for the Flutter web build; in prod list your web origin(s). Env: CORS_ORIGINS=a,b
+
+database:
+  url: "postgres://manmokale:manmokale@localhost:5432/manmokale?sslmode=disable"
+  max_conns: 20
+
+auth:
+  jwt_secret: "change-me-in-prod"
+  token_ttl: 720h           # 30 days
+  otp:
+    dev_mode: true          # dev: OTP is logged and returned in the API response. NEVER true in prod.
+    length: 6
+    ttl: 5m
+    cooldown: 30s
+    max_attempts: 5
+
+users:
+  min_age: 18
+  location_precision_decimals: 2   # store coarse location only (~1.1 km)
+
+matching:
+  tick_interval: 2s
+  max_wait: 120s            # give up and tell the client "no match" after this
+  recent_peer_window: 10    # don't re-match the same pair within the last N calls of either user
+  # Search radius widens the longer someone waits. km 0 = anywhere.
+  radius_steps:
+    - { after: 0s,  km: 25 }
+    - { after: 10s, km: 100 }
+    - { after: 25s, km: 500 }
+    - { after: 45s, km: 0 }
+
+calls:
+  long_call_seconds: 600    # a "long conversation" (10 min)
+  ice_servers:
+    - urls: ["stun:stun.l.google.com:19302"]
+    # TURN is added from TURN_URL / TURN_USERNAME / TURN_PASSWORD env vars.
+
+i18n:
+  strings_file: "config/strings.yaml"
+  default_language: "en"
+
+# ---------------------------------------------------------------------------
+# Monetization (future). Talk stats + earner eligibility are ALWAYS tracked;
+# charging and paying out only happen when enabled: true.
+# Money is in minor units (paise for INR).
+# ---------------------------------------------------------------------------
+billing:
+  enabled: false
+  currency: "INR"
+  payer_genders: ["male"]           # who gets charged per minute
+  earner_genders: ["female"]        # who can earn a share once eligible
+  rate_per_minute: 500              # ₹5.00 / min
+  min_balance_minutes: 2            # must afford this many minutes to start a call
+  revenue_share_bps: 3000           # earner gets 30% of what the peer paid
+  eligibility:
+    min_total_talk_seconds: 36000   # 10 hours of total talk time
+    min_long_calls: 1               # at least one call >= calls.long_call_seconds

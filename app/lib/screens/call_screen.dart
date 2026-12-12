@@ -1,0 +1,630 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../services/call_service.dart';
+import '../services/i18n.dart';
+import '../services/session.dart';
+import '../theme.dart';
+import '../widgets/fancy.dart';
+
+String formatDuration(int seconds) {
+  final h = seconds ~/ 3600, m = (seconds % 3600) ~/ 60, s = seconds % 60;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '${two(m)}:${two(s)}';
+}
+
+const _white70 = Color(0xB3FFFFFF);
+
+/// Searching -> connecting -> in call -> summary, all driven by CallService.
+class CallScreen extends StatelessWidget {
+  const CallScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final calls = context.watch<CallService>();
+    final i18n = context.watch<I18n>();
+    final busy =
+        calls.phase == CallPhase.searching ||
+        calls.phase == CallPhase.connecting ||
+        calls.phase == CallPhase.inCall;
+
+    final Widget body = switch (calls.phase) {
+      CallPhase.searching => _Searching(
+        key: const ValueKey('s'),
+        i18n: i18n,
+        calls: calls,
+      ),
+      CallPhase.connecting || CallPhase.inCall => _InCall(
+        key: const ValueKey('c'),
+        i18n: i18n,
+        calls: calls,
+      ),
+      CallPhase.ended => _Ended(
+        key: const ValueKey('e'),
+        i18n: i18n,
+        calls: calls,
+      ),
+      CallPhase.noMatch => _Message(
+        key: const ValueKey('n'),
+        i18n: i18n,
+        icon: Icons.hourglass_empty_rounded,
+        text: i18n.t('no_match'),
+        retry: true,
+      ),
+      CallPhase.error => _Message(
+        key: const ValueKey('x'),
+        i18n: i18n,
+        icon: Icons.error_outline_rounded,
+        text: i18n.error(calls.errorCode ?? ''),
+        retry: false,
+      ),
+      CallPhase.idle => const SizedBox.shrink(),
+    };
+
+    return PopScope(
+      canPop: !busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) calls.backToIdle();
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.night,
+        body: AuroraBackground(
+          dark: true,
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 400),
+                    transitionBuilder: (child, a) => FadeTransition(
+                      opacity: a,
+                      child: ScaleTransition(
+                        scale: Tween(begin: 0.96, end: 1.0).animate(a),
+                        child: child,
+                      ),
+                    ),
+                    child: body,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+TextStyle? _title(BuildContext c) =>
+    Theme.of(c).textTheme.headlineSmall
+        ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700);
+
+class _Searching extends StatefulWidget {
+  const _Searching({super.key, required this.i18n, required this.calls});
+  final I18n i18n;
+  final CallService calls;
+
+  @override
+  State<_Searching> createState() => _SearchingState();
+}
+
+class _SearchingState extends State<_Searching> {
+  final _started = DateTime.now();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = widget.i18n;
+    final me = context.read<Session>().me;
+    final waited = DateTime.now().difference(_started).inSeconds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(),
+        Center(
+          child: PulseRings(
+            size: 280,
+            child: GradientAvatar(name: me?.displayName ?? '', size: 110),
+          ),
+        ),
+        const SizedBox(height: 32),
+        Text(
+          i18n.t('searching'),
+          textAlign: TextAlign.center,
+          style: _title(context),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          formatDuration(waited),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            color: _white70,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const Spacer(),
+        _GlassPillButton(
+          icon: Icons.close_rounded,
+          label: i18n.t('cancel'),
+          onTap: () {
+            widget.calls.cancelSearch();
+            Navigator.pop(context);
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _InCall extends StatefulWidget {
+  const _InCall({super.key, required this.i18n, required this.calls});
+  final I18n i18n;
+  final CallService calls;
+
+  @override
+  State<_InCall> createState() => _InCallState();
+}
+
+class _InCallState extends State<_InCall> {
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = widget.i18n, calls = widget.calls;
+    final text = Theme.of(context).textTheme;
+    final name = calls.peer?.name ?? '';
+    final started = calls.startedAt;
+    final live = started != null;
+    final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
+    final langs = calls.commonLanguages.map(i18n.languageName).join(', ');
+
+    return Column(
+      children: [
+        const SizedBox(height: 8),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: (live ? AppColors.mint : Colors.amber).withValues(
+              alpha: 0.18,
+            ),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.circle,
+                size: 10,
+                color: live ? AppColors.mint : Colors.amber,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                live ? formatDuration(elapsed) : i18n.t('connecting'),
+                style: text.labelLarge?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const Spacer(),
+        live
+            ? Breathing(child: GradientAvatar(name: name, size: 150))
+            : PulseRings(
+                size: 230,
+                color: AppColors.violet,
+                child: GradientAvatar(name: name, size: 130),
+              ),
+        const SizedBox(height: 28),
+        Text(
+          name,
+          style: text.headlineMedium?.copyWith(
+            color: Colors.white,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (langs.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.translate_rounded, size: 16, color: _white70),
+                const SizedBox(width: 6),
+                Text(
+                  i18n.t('common_language', {'languages': langs}),
+                  style: text.bodyMedium?.copyWith(color: _white70),
+                ),
+              ],
+            ),
+          ),
+        const SizedBox(height: 28),
+        VoiceWave(
+          active: live && !calls.muted,
+          color: AppColors.rose,
+          bars: 22,
+          height: 40,
+        ),
+        if (calls.maxSeconds > 0 && live) ...[
+          const SizedBox(height: 20),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: (elapsed / calls.maxSeconds).clamp(0, 1),
+              backgroundColor: Colors.white12,
+              color: AppColors.coral,
+            ),
+          ),
+        ],
+        const Spacer(),
+        GlassCard(
+          dark: true,
+          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              _CallButton(
+                icon: calls.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                label: calls.muted ? i18n.t('unmute') : i18n.t('mute'),
+                active: calls.muted,
+                onTap: calls.toggleMute,
+              ),
+              _CallButton(
+                icon: Icons.call_end_rounded,
+                label: i18n.t('end_call'),
+                danger: true,
+                onTap: calls.hangUp,
+              ),
+              if (!kIsWeb)
+                _CallButton(
+                  icon: calls.speaker
+                      ? Icons.volume_up_rounded
+                      : Icons.volume_down_rounded,
+                  label: i18n.t('speaker'),
+                  active: calls.speaker,
+                  onTap: calls.toggleSpeaker,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CallButton extends StatelessWidget {
+  const _CallButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.danger = false,
+    this.active = false,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool danger, active;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = danger ? 72.0 : 60.0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: danger
+                  ? const LinearGradient(
+                      colors: [Color(0xFFFF5252), Color(0xFFD50000)],
+                    )
+                  : null,
+              color: danger
+                  ? null
+                  : (active
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.14)),
+              boxShadow: danger
+                  ? [
+                      BoxShadow(
+                        color: Colors.red.withValues(alpha: 0.5),
+                        blurRadius: 24,
+                        offset: const Offset(0, 8),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Icon(
+              icon,
+              color: active ? AppColors.night : Colors.white,
+              size: danger ? 34 : 26,
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          label,
+          style: const TextStyle(
+            color: _white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _GlassPillButton extends StatelessWidget {
+  const _GlassPillButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: GlassCard(
+      dark: true,
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: Colors.white),
+          const SizedBox(width: 8),
+          Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w600,
+              fontSize: 16,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _Ended extends StatelessWidget {
+  const _Ended({super.key, required this.i18n, required this.calls});
+  final I18n i18n;
+  final CallService calls;
+
+  Future<void> _report(BuildContext context) async {
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
+    final peer = calls.peer!;
+    final callId = calls.callId;
+    final reason = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (r, icon) in [
+                ('abuse', Icons.report_rounded),
+                ('spam', Icons.campaign_rounded),
+                ('underage', Icons.child_care_rounded),
+                ('other', Icons.more_horiz_rounded),
+              ])
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: Icon(icon, color: AppColors.rose),
+                  title: Text(i18n.t('report_reason_$r')),
+                  onTap: () => Navigator.pop(ctx, r),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (reason == null) return;
+    try {
+      await session.report(peer.id, reason, callId);
+      messenger.showSnackBar(SnackBar(content: Text(i18n.t('report_sent'))));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  Future<void> _block(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await context.read<Session>().block(calls.peer!.id);
+      messenger.showSnackBar(SnackBar(content: Text(i18n.t('blocked'))));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = calls.peer?.name ?? '';
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(),
+        Center(child: GradientAvatar(name: name, size: 110)),
+        const SizedBox(height: 24),
+        Text(
+          calls.endedByMe || name.isEmpty
+              ? i18n.t('call_ended')
+              : i18n.t('peer_left', {'name': name}),
+          textAlign: TextAlign.center,
+          style: _title(context),
+        ),
+        const SizedBox(height: 18),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+            decoration: BoxDecoration(
+              gradient: AppColors.brand,
+              borderRadius: BorderRadius.circular(30),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.timer_rounded, color: Colors.white),
+                const SizedBox(width: 8),
+                Text(
+                  formatDuration(calls.lastDuration),
+                  style: text.titleLarge?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 32),
+        if (calls.peer != null)
+          Row(
+            children: [
+              Expanded(
+                child: _GlassPillButton(
+                  icon: Icons.block_rounded,
+                  label: i18n.t('block'),
+                  onTap: () => _block(context),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _GlassPillButton(
+                  icon: Icons.flag_rounded,
+                  label: i18n.t('report'),
+                  onTap: () => _report(context),
+                ),
+              ),
+            ],
+          ),
+        const Spacer(),
+        GradientButton(
+          label: i18n.t('find_someone'),
+          icon: Icons.refresh_rounded,
+          onPressed: () => _again(calls),
+        ),
+        const SizedBox(height: 10),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(
+            i18n.t('back_home'),
+            style: const TextStyle(color: _white70),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+void _again(CallService calls) {
+  final prefs = calls.lastPrefs;
+  if (prefs != null) calls.findMatch(prefs);
+}
+
+class _Message extends StatelessWidget {
+  const _Message({
+    super.key,
+    required this.i18n,
+    required this.icon,
+    required this.text,
+    required this.retry,
+  });
+  final I18n i18n;
+  final IconData icon;
+  final String text;
+  final bool retry;
+
+  @override
+  Widget build(BuildContext context) {
+    final calls = context.read<CallService>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(),
+        Center(
+          child: Container(
+            width: 120,
+            height: 120,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 56, color: AppColors.rose),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Text(text, textAlign: TextAlign.center, style: _title(context)),
+        const Spacer(),
+        if (retry) ...[
+          GradientButton(
+            label: i18n.t('try_again'),
+            icon: Icons.refresh_rounded,
+            onPressed: () => _again(calls),
+          ),
+          const SizedBox(height: 10),
+        ],
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(
+            i18n.t('back_home'),
+            style: const TextStyle(color: _white70),
+          ),
+        ),
+      ],
+    );
+  }
+}

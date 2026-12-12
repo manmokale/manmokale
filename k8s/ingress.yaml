@@ -1,0 +1,43 @@
+# manmokale.zshala.com: the web app at /, the API + WebSocket at /v1.
+# The hostname is also in infra's coredns_hairpin_hosts so cert-manager's
+# HTTP-01 self-check works from inside the cluster.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: manmokale
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    # Keep the matching/signaling WebSocket open (server pings every 25s).
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - manmokale.zshala.com
+      secretName: manmokale-zshala-com-tls
+  rules:
+    - host: manmokale.zshala.com
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http

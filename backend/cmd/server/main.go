@@ -1,0 +1,152 @@
+// Command server runs the Manmokale monolith: REST API + WebSocket + matching.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/pavanyewale/manmokale/backend/internal/auth"
+	"github.com/pavanyewale/manmokale/backend/internal/billing"
+	"github.com/pavanyewale/manmokale/backend/internal/call"
+	"github.com/pavanyewale/manmokale/backend/internal/config"
+	"github.com/pavanyewale/manmokale/backend/internal/db"
+	"github.com/pavanyewale/manmokale/backend/internal/httpx"
+	"github.com/pavanyewale/manmokale/backend/internal/i18n"
+	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/safety"
+	"github.com/pavanyewale/manmokale/backend/internal/user"
+	"github.com/pavanyewale/manmokale/backend/internal/ws"
+)
+
+func main() {
+	cfgPath := flag.String("config", envOr("CONFIG_PATH", "config/config.yaml"), "config file")
+	flag.Parse()
+
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+	if err := run(*cfgPath); err != nil {
+		slog.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(cfgPath string) error {
+	cfg, err := config.Load(cfgPath)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, cfg.Database.URL, cfg.Database.MaxConns)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if err := db.Migrate(ctx, pool); err != nil {
+		return err
+	}
+
+	catalog, err := i18n.Load(cfg.I18n.StringsFile, cfg.I18n.DefaultLanguage)
+	if err != nil {
+		return err
+	}
+
+	tokens := auth.Tokens{Secret: []byte(cfg.Auth.JWTSecret), TTL: cfg.Auth.TokenTTL}
+	users := &user.Repo{Pool: pool}
+	ledger := &billing.Ledger{Cfg: cfg.Billing, Pool: pool}
+	callRepo := &call.Repo{Pool: pool, Billing: cfg.Billing}
+	if n, err := callRepo.FailOrphans(ctx); err != nil {
+		return err
+	} else if n > 0 {
+		slog.Warn("closed orphaned calls from previous run", "count", n)
+	}
+
+	hub := ws.NewHub()
+	var calls *call.Manager
+	engine := matching.NewEngine(cfg.Matching,
+		func(m matching.Match) { calls.OnMatch(m) },
+		func(uid string) { hub.Send(uid, map[string]any{"type": "match.timeout"}) },
+	)
+	calls = call.NewManager(callRepo, users, hub, ledger, engine, call.Options{
+		LongCallSeconds: cfg.Calls.LongCallSeconds,
+		ICEServers:      cfg.Calls.ICEServers,
+	})
+	go engine.Run(ctx)
+
+	authH := &auth.Handler{
+		OTP: &auth.OTPStore{
+			Length: cfg.Auth.OTP.Length, TTL: cfg.Auth.OTP.TTL, Cooldown: cfg.Auth.OTP.Cooldown,
+			MaxAttempts: cfg.Auth.OTP.MaxAttempts, Sender: auth.LogSender{}, // TODO: real SMS provider for prod
+		},
+		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode,
+	}
+	userH := &user.Handler{Repo: users, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
+		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals}
+	safetyH := &safety.Handler{Pool: pool}
+	presence := ws.PresenceSource(func() ws.Presence {
+		return ws.Presence{Online: hub.Online(), Talking: calls.ActiveCount() * 2, Searching: engine.WaitingCount()}
+	})
+	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
+	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
+		Catalog: catalog, Presence: presence}
+
+	r := chi.NewRouter()
+	r.Use(middleware.RealIP, middleware.Recoverer, httpx.CORS(cfg.Server.CORSOrigins))
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := pool.Ping(r.Context()); err != nil {
+			httpx.Error(w, http.StatusServiceUnavailable, "db_down", err.Error())
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"ok": true, "online": hub.Online(), "waiting": engine.WaitingCount(), "active_calls": calls.ActiveCount(),
+		})
+	})
+	r.Route("/v1", func(r chi.Router) {
+		r.Get("/presence", presence.HandlePresence)
+		r.Get("/i18n/languages", catalog.HandleLanguages)
+		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
+		r.Post("/auth/otp/request", authH.RequestOTP)
+		r.Post("/auth/otp/verify", authH.VerifyOTP)
+		r.Get("/ws", wsH.ServeHTTP)
+
+		r.Group(func(r chi.Router) {
+			r.Use(tokens.Middleware)
+			r.Get("/me", userH.GetMe)
+			r.Put("/me", userH.UpdateMe)
+			r.Put("/me/location", userH.UpdateLocation)
+			r.Get("/me/stats", userH.GetStats)
+			r.Post("/users/{id}/block", safetyH.Block)
+			r.Post("/users/{id}/report", safetyH.Report)
+		})
+	})
+
+	srv := &http.Server{Addr: cfg.Server.Addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+	}()
+	slog.Info("listening", "addr", cfg.Server.Addr, "env", cfg.Server.Env, "billing", cfg.Billing.Enabled)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}

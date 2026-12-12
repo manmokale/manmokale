@@ -1,0 +1,124 @@
+# Manmokale architecture
+
+Anonymous voice calls between strangers, matched by gender preference, language and distance.
+One Go monolith + Postgres on the backend, a Flutter app on Android.
+
+```
+ Flutter app ──REST (login, profile, stats)──▶ ┌──────────────── Go monolith ────────────────┐
+     │                                         │ auth · user · i18n · safety · billing       │
+     └──WebSocket /v1/ws (match + signaling)─▶ │ ws hub ─▶ matching engine ─▶ call manager   │──▶ Postgres
+                                               └─────────────────────────────────────────────┘
+ Phone A ◀════════ WebRTC audio (peer-to-peer, or relayed through coturn) ════════▶ Phone B
+```
+
+Audio never goes through the Go server. The server only matches people, relays WebRTC
+signaling (offer/answer/ICE), and keeps the clock: the call duration in the database is measured
+by the server, which is what makes it safe to bill and pay on.
+
+## Backend packages (`backend/internal`)
+
+| Package    | Responsibility |
+|------------|----------------|
+| `config`   | `config/config.yaml` + env overrides (`DATABASE_URL`, `JWT_SECRET`, `TURN_*`, `BILLING_ENABLED`, …) |
+| `db`       | pgx pool, embedded SQL migrations run on startup |
+| `auth`     | phone OTP (pluggable `SMSSender`), JWT access tokens |
+| `user`     | profile, spoken languages, coarse location, stats endpoint |
+| `i18n`     | languages + UI strings from `config/strings.yaml`, served with ETags |
+| `matching` | in-memory queue and matching algorithm (pure Go, unit tested) |
+| `call`     | call session lifecycle; on hang-up, updates stats and billing in one transaction |
+| `billing`  | pricing / revenue share / earner eligibility rules + append-only ledger |
+| `safety`   | block and report |
+| `ws`       | WebSocket hub: one connection per user, message routing |
+
+## Data kept in Postgres (minimum needed)
+
+- `users`: phone (login), display name, gender, birth year, UI language, **rounded** lat/lng (~1 km), status
+- `user_languages`: languages a person talks in (ordered by preference)
+- `calls`: who, language, server timestamps, duration, end reason
+- `user_talk_stats`: running totals (total seconds, calls, long calls, `earner_eligible_at`)
+- `blocks`, `reports`
+- Money (future): `wallets`, `ledger_entries` (append-only, idempotency key per entry), `payouts`
+
+No call audio, no exact location, no contacts. The matching queue and live call sessions are in memory.
+
+## Matching
+
+A user sends `match.request {want, languages, max_distance_km}`. The server builds a ticket from
+its own copy of the profile (gender, location, blocks) plus those choices, then pairs two tickets when:
+
+1. **Gender is mutual**: A wants B's gender and B wants A's (`any` matches all).
+2. **They share a language** from the languages each picked for this session.
+3. **Distance fits**: the search radius widens the longer someone waits
+   (`25 km → 100 km → 500 km → anywhere`, set in `matching.radius_steps`), capped by the user's own
+   limit ("Nearby" = 50 km). Users without a location are matched only once the radius is "anywhere".
+4. **Not blocked** in either direction, and **not recently paired** (last 10 calls).
+
+Among compatible candidates the best score wins: more common languages, same preferred language,
+closer, and waited longer (fairness). The person who waited longer becomes the WebRTC caller.
+Tickets expire after `max_wait` (120 s) → `match.timeout`.
+
+Scaling path: one Go process handles thousands of concurrent searchers with this O(n) scan. When needed,
+shard the queue by preferred language first. If you go multi-instance, move the queue to Redis behind the
+same `Engine` API and route WebSocket messages through Redis pub/sub.
+
+## WebSocket protocol (`GET /v1/ws?token=JWT`)
+
+Client → server: `match.request`, `match.cancel`, `signal {call_id, data}`, `call.connected {call_id}`,
+`call.end {call_id}`, `ping`.
+
+Server → client: `match.searching`, `match.found {call_id, role, peer, common_languages, ice_servers, max_seconds}`,
+`match.timeout`, `match.error {code}`, `match.retry`, `signal`, `call.started`, `call.ended {duration_seconds, reason, ended_by_me}`,
+`call.resumed`, `presence {online, talking, searching}` (sent on connect and whenever the numbers change; checked every 5 s), `pong`.
+
+`GET /v1/presence` returns the same numbers without login, for the login screen.
+
+Call flow: `match.found` → caller sends an SDP offer via `signal` → callee answers → ICE candidates both ways →
+the first client to report `call.connected` starts the server clock → `call.end` (or a disconnect not followed by a
+reconnect within 15 s, or running out of balance) → `call.ended` goes to both users.
+
+## Languages (two separate concepts)
+
+- **UI language**: the app's text. All strings live in `backend/config/strings.yaml`, keyed by language, with
+  fallback to English. The app downloads and caches them, so you can edit translations or add a UI language by
+  changing config and restarting. No app release needed.
+- **Talk languages**: what people speak, used for matching and stored per user. Listed in the same file
+  (`talk: true`). Adding one is a single config line.
+
+## Monetization: designed in now, switched on later
+
+Always on (from day one):
+- Every finished call updates both users' `user_talk_stats` in the same transaction that closes the call.
+- When an earner-gender user first reaches **≥ 10 h total talk and ≥ 1 call of ≥ 10 min**, `earner_eligible_at`
+  is set. The app shows their progress on the Stats screen.
+
+Off until `billing.enabled: true` (or `BILLING_ENABLED=true`):
+- **Pre-call check**: payers (`payer_genders`, default male) need balance for `min_balance_minutes`. Their balance
+  sets `max_seconds`, and the server cuts the call when it runs out.
+- **Settlement** on hang-up: payer is charged `ceil(minutes) × rate_per_minute` (never more than their balance).
+  If the other person is an eligible earner, they are credited `revenue_share_bps` of that charge (default 30%).
+- Every money movement is a `ledger_entries` row with a unique idempotency key
+  (`call:<id>:<kind>:<user>`), and `wallets.balance` is updated in the same transaction.
+
+All rules (who pays, who earns, rate, share, thresholds) are config, not code. Still to build before charging
+real money: a top-up flow (Google Play Billing for digital goods, or a payment gateway webhook that posts a `topup`
+ledger entry), earner KYC and UPI details, a payout request/approval flow over the `payouts` table, and an admin panel.
+
+## Safety and compliance (do before public launch)
+
+- **18+ only**: a self-declared birth year is not enough at scale. Add stronger age checks, act fast on
+  `underage` reports, and auto-suspend after repeated reports (`users.status`).
+- **Moderation**: a review queue for `reports`; `users.status = suspended|banned` already blocks matching.
+- **Paid-companionship apps get scrutiny** from Google Play and regulators. Write clear content rules, ban sexual
+  content, and keep the reporting flow prominent.
+- **Payments in India**: Play Billing policy for in-app purchases, KYC and TDS on payouts to earners, and the DPDP
+  Act for personal data (consent screen, data deletion endpoint).
+- **OTP**: replace `LogSender` with a real SMS provider and set `OTP_DEV_MODE=false` (the server refuses to start
+  in `prod` with dev OTP on). Add per-IP rate limits at the reverse proxy.
+
+## Known limitations of this first version
+
+- Single instance: the queue, live calls and OTPs are in memory. A restart drops searches and marks open calls
+  `failed` (users just search again).
+- No push notifications or background calling: calls happen while the app is open.
+- No TLS in the app config by default. Put the backend behind HTTPS (Caddy/Nginx) and build the app with an
+  `https://` URL.

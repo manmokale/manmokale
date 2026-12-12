@@ -1,0 +1,124 @@
+import 'package:flutter/foundation.dart';
+import 'package:geolocator/geolocator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
+
+class Me {
+  Me(this.json);
+  final Map<String, dynamic> json;
+  String get id => json['id'];
+  String get displayName => json['display_name'] ?? '';
+  String get gender => json['gender'] ?? '';
+  int get birthYear => json['birth_year'] ?? 0;
+  List<String> get languages =>
+      List<String>.from(json['languages'] ?? const []);
+  bool get profileComplete => json['profile_complete'] == true;
+}
+
+/// Login state + the current user's profile.
+class Session extends ChangeNotifier {
+  Session(this.api);
+  final Api api;
+
+  Me? me;
+  bool loading = true;
+
+  bool get loggedIn => api.token != null && me != null;
+
+  Future<void> init() async {
+    final prefs = await SharedPreferences.getInstance();
+    api.token = prefs.getString('token');
+    if (api.token != null) {
+      try {
+        me = Me(await api.get('/v1/me'));
+      } on ApiException catch (e) {
+        if (e.status == 401 || e.status == 404) await logout();
+      } catch (_) {
+        // offline: stay logged out of the UI until we can reach the server
+      }
+    }
+    loading = false;
+    notifyListeners();
+  }
+
+  /// Returns the dev OTP when the server runs in dev mode.
+  Future<String?> requestOtp(String phone) async {
+    final res = await api.post('/v1/auth/otp/request', {'phone': phone});
+    return res['dev_code'];
+  }
+
+  Future<void> verifyOtp(String phone, String code) async {
+    final res = await api.post('/v1/auth/otp/verify', {
+      'phone': phone,
+      'code': code,
+    });
+    api.token = res['token'];
+    me = Me(res['user']);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('token', api.token!);
+    notifyListeners();
+  }
+
+  Future<void> saveProfile({
+    required String name,
+    required String gender,
+    required int birthYear,
+    required List<String> languages,
+    required String uiLanguage,
+  }) async {
+    me = Me(
+      await api.put('/v1/me', {
+        'display_name': name,
+        'gender': gender,
+        'birth_year': birthYear,
+        'languages': languages,
+        'ui_language': uiLanguage,
+      }),
+    );
+    notifyListeners();
+  }
+
+  /// Best effort: share a coarse location for "nearby" matching.
+  Future<void> shareLocation() async {
+    try {
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return;
+      }
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.low,
+        ),
+      ).timeout(const Duration(seconds: 10));
+      await api.put('/v1/me/location', {
+        'lat': pos.latitude,
+        'lng': pos.longitude,
+      });
+    } catch (e) {
+      debugPrint('location skipped: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> stats() async =>
+      Map<String, dynamic>.from(await api.get('/v1/me/stats'));
+
+  Future<void> block(String userId) => api.post('/v1/users/$userId/block');
+
+  Future<void> report(String userId, String reason, String? callId) => api.post(
+    '/v1/users/$userId/report',
+    {'reason': reason, 'call_id': callId},
+  );
+
+  Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('token');
+    api.token = null;
+    me = null;
+    notifyListeners();
+  }
+}

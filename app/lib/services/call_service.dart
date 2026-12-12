@@ -1,0 +1,270 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import 'realtime.dart';
+
+enum CallPhase { idle, searching, connecting, inCall, ended, noMatch, error }
+
+class Peer {
+  Peer(this.id, this.name, this.gender);
+  final String id, name, gender;
+}
+
+class MatchPrefs {
+  MatchPrefs({
+    required this.want,
+    required this.languages,
+    required this.maxDistanceKm,
+  });
+  final String want; // male | female | any
+  final List<String> languages;
+  final double maxDistanceKm; // 0 = anywhere
+
+  Map<String, dynamic> toJson() => {
+    'type': 'match.request',
+    'want': want,
+    'languages': languages,
+    'max_distance_km': maxDistanceKm,
+  };
+}
+
+/// Drives one call at a time: search -> WebRTC connect -> talk -> summary.
+/// The server owns the clock; this class only reports "audio connected".
+class CallService extends ChangeNotifier {
+  CallService(this._rt) {
+    _sub = _rt.messages.listen(_onMessage);
+  }
+
+  final Realtime _rt;
+  late final StreamSubscription _sub;
+
+  CallPhase phase = CallPhase.idle;
+  String? errorCode;
+  String? callId;
+  Peer? peer;
+  List<String> commonLanguages = [];
+  DateTime? startedAt;
+  int maxSeconds = 0;
+  int lastDuration = 0;
+  bool endedByMe = false;
+  bool muted = false;
+  bool speaker = false;
+
+  MatchPrefs? _prefs;
+  MatchPrefs? get lastPrefs => _prefs;
+  RTCPeerConnection? _pc;
+  MediaStream? _mic;
+  bool _isCaller = false;
+  bool _reportedConnected = false;
+  final _pendingCandidates = <RTCIceCandidate>[];
+  bool _remoteSet = false;
+
+  void findMatch(MatchPrefs prefs) {
+    _prefs = prefs;
+    _reset();
+    phase = CallPhase.searching;
+    notifyListeners();
+    _rt.send(prefs.toJson());
+  }
+
+  void cancelSearch() {
+    _rt.send({'type': 'match.cancel'});
+    phase = CallPhase.idle;
+    notifyListeners();
+  }
+
+  void hangUp() {
+    if (callId != null) _rt.send({'type': 'call.end', 'call_id': callId});
+  }
+
+  void backToIdle() {
+    _reset();
+    phase = CallPhase.idle;
+    notifyListeners();
+  }
+
+  void toggleMute() {
+    muted = !muted;
+    for (final t in _mic?.getAudioTracks() ?? <MediaStreamTrack>[]) {
+      t.enabled = !muted;
+    }
+    notifyListeners();
+  }
+
+  Future<void> toggleSpeaker() async {
+    speaker = !speaker;
+    if (!kIsWeb) {
+      await Helper.setSpeakerphoneOn(
+        speaker,
+      ); // browsers choose the output device
+    }
+    notifyListeners();
+  }
+
+  Future<void> _onMessage(Map<String, dynamic> m) async {
+    switch (m['type']) {
+      case 'match.found':
+        await _onMatched(m);
+      case 'match.timeout':
+        if (phase == CallPhase.searching) _set(CallPhase.noMatch);
+      case 'match.retry':
+        // Our partner dropped before the call was set up: keep searching.
+        if (_prefs != null && phase != CallPhase.inCall) findMatch(_prefs!);
+      case 'match.error':
+        errorCode = m['code'];
+        _set(CallPhase.error);
+      case 'signal':
+        if (m['call_id'] == callId) {
+          await _onSignal(Map<String, dynamic>.from(m['data']));
+        }
+      case 'call.started':
+        if (m['call_id'] == callId) {
+          startedAt = DateTime.now();
+          maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
+          _set(CallPhase.inCall);
+        }
+      case 'call.ended':
+        if (m['call_id'] == callId) {
+          lastDuration = (m['duration_seconds'] as num).toInt();
+          endedByMe = m['ended_by_me'] == true;
+          await _closeMedia();
+          _set(CallPhase.ended);
+        }
+      case 'call.resumed':
+        // The server still has a live call for us. If this app instance doesn't
+        // know it (app was closed/reloaded mid-call), hang it up so we can search again.
+        if (m['call_id'] != callId) {
+          _rt.send({'type': 'call.end', 'call_id': m['call_id']});
+        }
+      case 'ws.disconnected':
+        if (phase == CallPhase.searching) _set(CallPhase.noMatch);
+    }
+  }
+
+  Future<void> _onMatched(Map<String, dynamic> m) async {
+    callId = m['call_id'];
+    final p = m['peer'];
+    peer = Peer(p['id'], p['display_name'] ?? '', p['gender'] ?? '');
+    commonLanguages = List<String>.from(m['common_languages'] ?? const []);
+    maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
+    _isCaller = m['role'] == 'caller';
+    _set(CallPhase.connecting);
+
+    try {
+      final ice = List<Map<String, dynamic>>.from(
+        (m['ice_servers'] as List? ?? []).map(
+          (e) => Map<String, dynamic>.from(e),
+        ),
+      );
+      _pc = await createPeerConnection({
+        'iceServers': ice,
+        'sdpSemantics': 'unified-plan',
+      });
+      _mic = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': false,
+      });
+      for (final t in _mic!.getAudioTracks()) {
+        await _pc!.addTrack(t, _mic!);
+      }
+      if (!kIsWeb) await Helper.setSpeakerphoneOn(speaker);
+
+      _pc!.onIceCandidate = (c) {
+        if (c.candidate == null) return;
+        _signal({
+          'candidate': c.candidate,
+          'sdpMid': c.sdpMid,
+          'sdpMLineIndex': c.sdpMLineIndex,
+        });
+      };
+      _pc!.onConnectionState = (s) {
+        if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected &&
+            !_reportedConnected) {
+          _reportedConnected = true;
+          _rt.send({'type': 'call.connected', 'call_id': callId});
+        } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          hangUp();
+        }
+      };
+
+      if (_isCaller) {
+        final offer = await _pc!.createOffer({'offerToReceiveAudio': true});
+        await _pc!.setLocalDescription(offer);
+        _signal({'sdp': offer.sdp, 'type': offer.type});
+      }
+    } catch (e) {
+      debugPrint('webrtc setup failed: $e');
+      hangUp();
+    }
+  }
+
+  Future<void> _onSignal(Map<String, dynamic> d) async {
+    final pc = _pc;
+    if (pc == null) return;
+    if (d['sdp'] != null) {
+      await pc.setRemoteDescription(RTCSessionDescription(d['sdp'], d['type']));
+      _remoteSet = true;
+      for (final c in _pendingCandidates) {
+        await pc.addCandidate(c);
+      }
+      _pendingCandidates.clear();
+      if (d['type'] == 'offer') {
+        final answer = await pc.createAnswer({'offerToReceiveAudio': true});
+        await pc.setLocalDescription(answer);
+        _signal({'sdp': answer.sdp, 'type': answer.type});
+      }
+    } else if (d['candidate'] != null) {
+      final c = RTCIceCandidate(
+        d['candidate'],
+        d['sdpMid'],
+        (d['sdpMLineIndex'] as num?)?.toInt(),
+      );
+      if (_remoteSet) {
+        await pc.addCandidate(c);
+      } else {
+        _pendingCandidates.add(c);
+      }
+    }
+  }
+
+  void _signal(Map<String, dynamic> data) =>
+      _rt.send({'type': 'signal', 'call_id': callId, 'data': data});
+
+  void _set(CallPhase p) {
+    phase = p;
+    notifyListeners();
+  }
+
+  Future<void> _closeMedia() async {
+    try {
+      for (final t in _mic?.getTracks() ?? <MediaStreamTrack>[]) {
+        await t.stop();
+      }
+      await _mic?.dispose();
+      await _pc?.close();
+    } catch (_) {}
+    _mic = null;
+    _pc = null;
+  }
+
+  void _reset() {
+    _closeMedia();
+    callId = null;
+    errorCode = null;
+    startedAt = null;
+    maxSeconds = 0;
+    muted = false;
+    _reportedConnected = false;
+    _remoteSet = false;
+    _pendingCandidates.clear();
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    _closeMedia();
+    super.dispose();
+  }
+}

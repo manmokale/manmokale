@@ -1,0 +1,202 @@
+package ws
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/pavanyewale/manmokale/backend/internal/auth"
+	"github.com/pavanyewale/manmokale/backend/internal/billing"
+	"github.com/pavanyewale/manmokale/backend/internal/call"
+	"github.com/pavanyewale/manmokale/backend/internal/i18n"
+	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/user"
+)
+
+// Inbound message from the app.
+type inbound struct {
+	Type   string          `json:"type"`
+	CallID string          `json:"call_id,omitempty"`
+	Data   json.RawMessage `json:"data,omitempty"`
+	// match.request
+	Want          string   `json:"want,omitempty"`
+	Languages     []string `json:"languages,omitempty"`
+	MaxDistanceKm float64  `json:"max_distance_km,omitempty"`
+}
+
+type Handler struct {
+	Hub     *Hub
+	Tokens  auth.Tokens
+	Users   *user.Repo
+	Engine  *matching.Engine
+	Calls   *call.Manager
+	Ledger  *billing.Ledger
+	Catalog *i18n.Catalog
+	// Optional: sends the current presence to each client as it connects.
+	Presence PresenceSource
+}
+
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	uid, err := h.Tokens.Verify(auth.TokenFromRequest(r))
+	if err != nil {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	// Mobile apps don't send a browser Origin; auth is the token.
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if err != nil {
+		return
+	}
+	conn.SetReadLimit(64 << 10)
+
+	c := &client{userID: uid, send: make(chan []byte, 64), done: make(chan struct{})}
+	h.Hub.register(c)
+	h.Calls.UserConnected(uid)
+	if h.Presence != nil {
+		h.Hub.Send(uid, h.Presence.message())
+	}
+	slog.Debug("ws connected", "user", uid)
+
+	ctx, cancel := context.WithCancel(r.Context())
+	go func() {
+		select {
+		case <-c.done:
+		case <-ctx.Done():
+		}
+		cancel()
+	}()
+	go h.writeLoop(ctx, conn, c)
+	h.readLoop(ctx, conn, uid)
+
+	c.close()
+	cancel()
+	if h.Hub.unregister(c) {
+		h.Engine.Cancel(uid)
+		h.Calls.UserDisconnected(uid)
+	}
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	slog.Debug("ws disconnected", "user", uid)
+}
+
+func (h *Handler) writeLoop(ctx context.Context, conn *websocket.Conn, c *client) {
+	ping := time.NewTicker(25 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case b := <-c.send:
+			wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err := conn.Write(wctx, websocket.MessageText, b)
+			cancel()
+			if err != nil {
+				c.close()
+				return
+			}
+		case <-ping.C:
+			pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			err := conn.Ping(pctx)
+			cancel()
+			if err != nil {
+				c.close()
+				return
+			}
+		}
+	}
+}
+
+func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string) {
+	for {
+		_, b, err := conn.Read(ctx)
+		if err != nil {
+			return
+		}
+		var m inbound
+		if err := json.Unmarshal(b, &m); err != nil {
+			h.Hub.Send(uid, map[string]any{"type": "error", "code": "bad_message"})
+			continue
+		}
+		switch m.Type {
+		case "ping":
+			h.Hub.Send(uid, map[string]any{"type": "pong"})
+		case "match.request":
+			h.requestMatch(ctx, uid, m)
+		case "match.cancel":
+			h.Engine.Cancel(uid)
+			h.Hub.Send(uid, map[string]any{"type": "match.cancelled"})
+		case "signal":
+			h.Calls.Signal(uid, m.CallID, m.Data)
+		case "call.connected":
+			h.Calls.Connected(uid, m.CallID)
+		case "call.end":
+			h.Calls.EndFor(uid, m.CallID, "hangup")
+		default:
+			h.Hub.Send(uid, map[string]any{"type": "error", "code": "unknown_type"})
+		}
+	}
+}
+
+func (h *Handler) matchError(uid, code string) {
+	h.Hub.Send(uid, map[string]any{"type": "match.error", "code": code})
+}
+
+func (h *Handler) requestMatch(ctx context.Context, uid string, m inbound) {
+	if h.Calls.InCall(uid) {
+		h.matchError(uid, "already_in_call")
+		return
+	}
+	p, err := h.Users.MatchProfile(ctx, uid)
+	if err != nil {
+		slog.Error("match profile", "user", uid, "err", err)
+		h.matchError(uid, "internal")
+		return
+	}
+	if p.Status != "active" {
+		h.matchError(uid, "account_suspended")
+		return
+	}
+	if p.Gender == "" || len(p.Languages) == 0 {
+		h.matchError(uid, "profile_incomplete")
+		return
+	}
+	if _, err := h.Ledger.Authorize(ctx, uid, p.Gender); err != nil {
+		if errors.Is(err, billing.ErrInsufficientBalance) {
+			h.matchError(uid, "insufficient_balance")
+		} else {
+			h.matchError(uid, "internal")
+		}
+		return
+	}
+
+	langs := make([]string, 0, len(m.Languages))
+	for _, l := range m.Languages {
+		if h.Catalog.IsTalkLanguage(l) {
+			langs = append(langs, l)
+		}
+	}
+	if len(langs) == 0 {
+		langs = p.Languages
+	}
+	want := matching.Gender(m.Want)
+	if want == "" {
+		want = matching.Any
+	}
+	if !want.ValidWant() {
+		h.matchError(uid, "invalid_preference")
+		return
+	}
+	t := &matching.Ticket{
+		UserID: uid, Gender: matching.Gender(p.Gender), Want: want, Languages: langs,
+		Lat: p.Lat, Lng: p.Lng, MaxDistanceKm: max(m.MaxDistanceKm, 0), Blocked: p.Blocked,
+	}
+	// Tell the client first: Enqueue may match (and send match.found) immediately.
+	h.Hub.Send(uid, map[string]any{"type": "match.searching"})
+	if err := h.Engine.Enqueue(t); err != nil {
+		h.matchError(uid, "invalid_preference")
+	}
+}

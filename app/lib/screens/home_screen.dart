@@ -1,0 +1,442 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:provider/provider.dart';
+
+import '../services/call_service.dart';
+import '../services/i18n.dart';
+import '../services/session.dart';
+import '../theme.dart';
+import '../widgets/fancy.dart';
+import '../widgets/online_badge.dart';
+import 'call_screen.dart';
+import 'language_screen.dart';
+import 'profile_screen.dart';
+import 'stats_screen.dart';
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  String _want = 'any';
+  bool _nearby = false;
+  late List<String> _langs;
+
+  static const _nearbyKm = 50.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _langs = List.of(context.read<Session>().me!.languages);
+    context.read<Session>().shareLocation();
+  }
+
+  Future<void> _find() async {
+    final i18n = context.read<I18n>();
+    final calls = context.read<CallService>();
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    // On web the browser asks for the mic itself when the call starts.
+    if (!kIsWeb && !await Permission.microphone.request().isGranted) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.t('mic_permission'))));
+      return;
+    }
+    calls.findMatch(
+      MatchPrefs(
+        want: _want,
+        languages: _langs,
+        maxDistanceKm: _nearby ? _nearbyKm : 0,
+      ),
+    );
+    await nav.push(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 450),
+        pageBuilder: (_, _, _) => const CallScreen(),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(
+          opacity: a,
+          child: ScaleTransition(
+            scale: Tween(begin: 1.06, end: 1.0).animate(a),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _open(Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final me = context.watch<Session>().me!;
+    final text = Theme.of(context).textTheme;
+    // Keep the selection valid if the profile's languages changed.
+    _langs.removeWhere((l) => !me.languages.contains(l));
+    if (_langs.isEmpty) _langs = List.of(me.languages);
+
+    return Scaffold(
+      body: AuroraBackground(
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+                children: [
+                  _header(i18n, me, text),
+                  const SizedBox(height: 16),
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: OnlineBadge(),
+                  ),
+                  const SizedBox(height: 16),
+                  _hero(i18n, text),
+                  const SizedBox(height: 22),
+                  GlassCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SectionLabel(i18n.t('talk_to')),
+                        Row(
+                          children: [
+                            for (final (w, icon, grad) in [
+                              ('female', Icons.face_3_rounded, AppColors.brand),
+                              (
+                                'male',
+                                Icons.face_6_rounded,
+                                const LinearGradient(
+                                  colors: [AppColors.violet, Color(0xFF40C4FF)],
+                                ),
+                              ),
+                              (
+                                'any',
+                                Icons.diversity_3_rounded,
+                                AppColors.warm,
+                              ),
+                            ]) ...[
+                              Expanded(
+                                child: ChoiceTile(
+                                  label: i18n.t('want_$w'),
+                                  icon: icon,
+                                  gradient: grad,
+                                  selected: _want == w,
+                                  onTap: () => setState(() => _want = w),
+                                ),
+                              ),
+                              if (w != 'any') const SizedBox(width: 10),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        SectionLabel(i18n.t('talk_in')),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final code in me.languages)
+                              FilterChip(
+                                label: Text(i18n.languageName(code)),
+                                selected: _langs.contains(code),
+                                onSelected: (on) => setState(() {
+                                  if (on) {
+                                    _langs.add(code);
+                                  } else if (_langs.length > 1) {
+                                    _langs.remove(code);
+                                  }
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+                        SectionLabel(i18n.t('distance')),
+                        _DistanceToggle(
+                          nearby: _nearby,
+                          nearbyLabel: i18n.t('nearby'),
+                          anywhereLabel: i18n.t('anywhere'),
+                          onChanged: (v) => setState(() => _nearby = v),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  _PulsingGlow(
+                    child: GradientButton(
+                      label: i18n.t('find_someone'),
+                      icon: Icons.call_rounded,
+                      height: 64,
+                      onPressed: _find,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _header(I18n i18n, Me me, TextTheme text) => Row(
+    children: [
+      GradientAvatar(name: me.displayName, size: 48, ring: false),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              i18n.t('app_name'),
+              style: text.bodySmall?.copyWith(color: AppColors.muted),
+            ),
+            Text(
+              me.displayName,
+              overflow: TextOverflow.ellipsis,
+              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ],
+        ),
+      ),
+      _CircleIcon(
+        icon: Icons.insights_rounded,
+        tooltip: i18n.t('stats_title'),
+        onTap: () => _open(const StatsScreen()),
+      ),
+      const SizedBox(width: 8),
+      PopupMenuButton<String>(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        onSelected: (v) {
+          switch (v) {
+            case 'profile':
+              _open(const ProfileScreen(popOnDone: true));
+            case 'language':
+              _open(const LanguageScreen(popOnDone: true));
+            case 'logout':
+              context.read<Session>().logout();
+          }
+        },
+        itemBuilder: (_) => [
+          _menu('profile', Icons.edit_rounded, i18n.t('profile_title')),
+          _menu('language', Icons.translate_rounded, i18n.t('choose_language')),
+          _menu('logout', Icons.logout_rounded, i18n.t('logout')),
+        ],
+        child: const _CircleIcon(icon: Icons.more_horiz_rounded),
+      ),
+    ],
+  );
+
+  PopupMenuItem<String> _menu(String v, IconData icon, String label) =>
+      PopupMenuItem(
+        value: v,
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: AppColors.violet),
+            const SizedBox(width: 12),
+            Text(label),
+          ],
+        ),
+      );
+
+  Widget _hero(I18n i18n, TextTheme text) => Container(
+    padding: const EdgeInsets.all(22),
+    decoration: BoxDecoration(
+      gradient: AppColors.brand,
+      borderRadius: BorderRadius.circular(28),
+      boxShadow: [
+        BoxShadow(
+          color: AppColors.violet.withValues(alpha: 0.3),
+          blurRadius: 30,
+          offset: const Offset(0, 14),
+        ),
+      ],
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                i18n.t('home_title'),
+                style: text.headlineSmall?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const VoiceWave(bars: 14, height: 26),
+            ],
+          ),
+        ),
+        Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.18),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.headset_mic_rounded,
+            color: Colors.white,
+            size: 32,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _CircleIcon extends StatelessWidget {
+  const _CircleIcon({required this.icon, this.onTap, this.tooltip});
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.85),
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.violet.withValues(alpha: 0.1),
+            blurRadius: 12,
+          ),
+        ],
+      ),
+      child: Icon(icon, color: AppColors.ink),
+    );
+    if (onTap == null) return c;
+    return Tooltip(
+      message: tooltip ?? '',
+      child: GestureDetector(onTap: onTap, child: c),
+    );
+  }
+}
+
+class _DistanceToggle extends StatelessWidget {
+  const _DistanceToggle({
+    required this.nearby,
+    required this.nearbyLabel,
+    required this.anywhereLabel,
+    required this.onChanged,
+  });
+  final bool nearby;
+  final String nearbyLabel, anywhereLabel;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.violet.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Stack(
+        children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+            alignment: nearby ? Alignment.centerLeft : Alignment.centerRight,
+            child: FractionallySizedBox(
+              widthFactor: 0.5,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: AppColors.brand,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+              ),
+            ),
+          ),
+          Positioned.fill(
+            child: Row(
+              children: [
+                for (final (v, icon, label) in [
+                  (true, Icons.near_me_rounded, nearbyLabel),
+                  (false, Icons.public_rounded, anywhereLabel),
+                ])
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => onChanged(v),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 18,
+                            color: nearby == v ? Colors.white : AppColors.muted,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: nearby == v
+                                  ? Colors.white
+                                  : AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Soft breathing glow behind the main call-to-action.
+class _PulsingGlow extends StatefulWidget {
+  const _PulsingGlow({required this.child});
+  final Widget child;
+
+  @override
+  State<_PulsingGlow> createState() => _PulsingGlowState();
+}
+
+class _PulsingGlowState extends State<_PulsingGlow>
+    with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1600),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _c,
+    builder: (context, child) => DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(32),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.rose.withValues(alpha: 0.15 + 0.25 * _c.value),
+            blurRadius: 20 + 20 * _c.value,
+            spreadRadius: 2 * _c.value,
+          ),
+        ],
+      ),
+      child: child,
+    ),
+    child: widget.child,
+  );
+}
