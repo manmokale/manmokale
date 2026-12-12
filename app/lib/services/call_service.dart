@@ -56,6 +56,9 @@ class CallService extends ChangeNotifier {
   MatchPrefs? get lastPrefs => _prefs;
   RTCPeerConnection? _pc;
   MediaStream? _mic;
+  // Plays the other person's audio. Browsers only play remote WebRTC audio
+  // through a media element; on web the renderer creates a hidden <audio autoplay>.
+  RTCVideoRenderer? _remoteAudio;
   bool _isCaller = false;
   bool _reportedConnected = false;
   final _pendingCandidates = <RTCIceCandidate>[];
@@ -158,6 +161,8 @@ class CallService extends ChangeNotifier {
           (e) => Map<String, dynamic>.from(e),
         ),
       );
+      _remoteAudio = RTCVideoRenderer();
+      await _remoteAudio!.initialize();
       _pc = await createPeerConnection({
         'iceServers': ice,
         'sdpSemantics': 'unified-plan',
@@ -171,6 +176,18 @@ class CallService extends ChangeNotifier {
       }
       if (!kIsWeb) await Helper.setSpeakerphoneOn(speaker);
 
+      _pc!.onTrack = (e) {
+        if (e.track.kind != 'audio') return;
+        if (e.streams.isNotEmpty) {
+          _remoteAudio?.srcObject = e.streams.first;
+        } else {
+          // Sender didn't attach a stream id: wrap the bare track.
+          createLocalMediaStream('remote').then((ms) {
+            ms.addTrack(e.track);
+            _remoteAudio?.srcObject = ms;
+          });
+        }
+      };
       _pc!.onIceCandidate = (c) {
         if (c.candidate == null) return;
         _signal({
@@ -244,9 +261,12 @@ class CallService extends ChangeNotifier {
       }
       await _mic?.dispose();
       await _pc?.close();
+      _remoteAudio?.srcObject = null;
+      await _remoteAudio?.dispose();
     } catch (_) {}
     _mic = null;
     _pc = null;
+    _remoteAudio = null;
   }
 
   void _reset() {
