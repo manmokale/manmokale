@@ -141,7 +141,11 @@ class _SearchingState extends State<_Searching> {
         Center(
           child: PulseRings(
             size: 280,
-            child: GradientAvatar(name: me?.displayName ?? '', size: 110),
+            child: GradientAvatar(
+              name: me?.displayName ?? '',
+              size: 110,
+              imageUrl: me?.avatarUrl,
+            ),
           ),
         ),
         const SizedBox(height: 32),
@@ -241,11 +245,21 @@ class _InCallState extends State<_InCall> {
         ),
         const Spacer(),
         live
-            ? Breathing(child: GradientAvatar(name: name, size: 150))
+            ? Breathing(
+                child: GradientAvatar(
+                  name: name,
+                  size: 150,
+                  imageUrl: calls.peer?.avatarUrl,
+                ),
+              )
             : PulseRings(
                 size: 230,
                 color: AppColors.violet,
-                child: GradientAvatar(name: name, size: 130),
+                child: GradientAvatar(
+                  name: name,
+                  size: 130,
+                  imageUrl: calls.peer?.avatarUrl,
+                ),
               ),
         const SizedBox(height: 28),
         Text(
@@ -501,7 +515,13 @@ class _Ended extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Spacer(),
-        Center(child: GradientAvatar(name: name, size: 110)),
+        Center(
+          child: GradientAvatar(
+            name: name,
+            size: 110,
+            imageUrl: calls.peer?.avatarUrl,
+          ),
+        ),
         const SizedBox(height: 24),
         Text(
           calls.endedByMe || name.isEmpty

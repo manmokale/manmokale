@@ -202,16 +202,13 @@ func TestMatchCallAndStats(t *testing.T) {
 		t.Fatalf("girl stats: %+v", st)
 	}
 
-	// Recently paired: same two should not be matched again right away.
+	// Recent partners rank last but aren't held back: with nobody else
+	// compatible (unique languages), the same two match again right away.
 	boy.send(t, map[string]any{"type": "match.request", "want": "female"})
 	girl.send(t, map[string]any{"type": "match.request", "want": "male"})
 	boy.expect(t, "match.searching")
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	var m map[string]any
-	if err := wsjson.Read(ctx, boy.ws, &m); err == nil && m["type"] == "match.found" {
-		t.Fatalf("re-matched a recent pair")
-	}
+	boy.expect(t, "match.found")
+	girl.expect(t, "match.found")
 }
 
 func TestBlockAndReport(t *testing.T) {

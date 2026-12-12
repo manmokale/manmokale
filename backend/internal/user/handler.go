@@ -10,6 +10,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
+	"github.com/pavanyewale/manmokale/backend/internal/storage"
 )
 
 type Handler struct {
@@ -19,6 +20,8 @@ type Handler struct {
 	Ledger           *billing.Ledger
 	MinAge           int
 	LocationDecimals int
+	Store            *storage.Store // nil = profile pictures disabled
+	MaxAvatarBytes   int64
 }
 
 func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {

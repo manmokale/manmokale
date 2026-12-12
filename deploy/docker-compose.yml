@@ -21,6 +21,7 @@ services:
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
+      minio: { condition: service_started }
     environment:
       APP_ENV: ${APP_ENV:-dev}
       DATABASE_URL: postgres://manmokale:${POSTGRES_PASSWORD:-manmokale}@postgres:5432/manmokale?sslmode=disable
@@ -30,25 +31,27 @@ services:
       TURN_URL: ${TURN_URL:-}
       TURN_USERNAME: ${TURN_USERNAME:-}
       TURN_PASSWORD: ${TURN_PASSWORD:-}
+      # Profile pictures (bundled MinIO below, or any S3-compatible store)
+      S3_ENDPOINT: ${S3_ENDPOINT:-minio:9000}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-manmokale}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-manmokale-secret}
+      S3_BUCKET: ${S3_BUCKET:-manmokale-avatars}
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:${MINIO_PORT:-9010}}
+      S3_CREATE_BUCKET: ${S3_CREATE_BUCKET:-true}
     ports: ["${BACKEND_PORT:-8080}:8080"]   # host port; change if taken
 
-  # TURN relay for users behind strict NAT / mobile carriers (many Indian 4G networks need it).
-  coturn:
-    image: coturn/coturn:4.6
+  # S3-compatible storage for profile pictures (the backend creates the
+  # bucket on start because S3_CREATE_BUCKET is on).
+  minio:
+    image: cgr.dev/chainguard/minio:latest
     restart: unless-stopped
-    network_mode: host
-    command:
-      - -n
-      - --listening-port=3478
-      - --fingerprint
-      - --lt-cred-mech
-      - --user=${TURN_USERNAME:-manmokale}:${TURN_PASSWORD:-manmokale}
-      - --realm=manmokale
-      - --external-ip=${PUBLIC_IP:-127.0.0.1}
-      - --min-port=49160
-      - --max-port=49200
-      - --no-cli
-    profiles: ["turn"]
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-manmokale}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-manmokale-secret}
+    volumes: [miniodata:/data]
+    ports: ["${MINIO_PORT:-9010}:9000"]
 
 volumes:
   pgdata:
+  miniodata:

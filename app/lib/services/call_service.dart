@@ -8,8 +8,9 @@ import 'realtime.dart';
 enum CallPhase { idle, searching, connecting, inCall, ended, noMatch, error }
 
 class Peer {
-  Peer(this.id, this.name, this.gender);
+  Peer(this.id, this.name, this.gender, [this.avatarUrl]);
   final String id, name, gender;
+  final String? avatarUrl;
 }
 
 class MatchPrefs {
@@ -185,7 +186,12 @@ class CallService extends ChangeNotifier {
   Future<void> _onMatched(Map<String, dynamic> m) async {
     callId = m['call_id'];
     final p = m['peer'];
-    peer = Peer(p['id'], p['display_name'] ?? '', p['gender'] ?? '');
+    peer = Peer(
+      p['id'],
+      p['display_name'] ?? '',
+      p['gender'] ?? '',
+      p['avatar_url'],
+    );
     commonLanguages = List<String>.from(m['common_languages'] ?? const []);
     maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
     _isCaller = m['role'] == 'caller';

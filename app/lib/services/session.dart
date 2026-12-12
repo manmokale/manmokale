@@ -14,6 +14,7 @@ class Me {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   bool get profileComplete => json['profile_complete'] == true;
+  String? get avatarUrl => json['avatar_url'];
 }
 
 /// Login state + the current user's profile.
@@ -39,6 +40,17 @@ class Session extends ChangeNotifier {
       }
     }
     loading = false;
+    notifyListeners();
+  }
+
+  /// Sets a new profile photo (already resized by the picker).
+  Future<void> uploadAvatar(List<int> bytes, String filename) async {
+    me = Me(await api.upload('/v1/me/avatar', bytes, filename));
+    notifyListeners();
+  }
+
+  Future<void> removeAvatar() async {
+    me = Me(await api.delete('/v1/me/avatar'));
     notifyListeners();
   }
 

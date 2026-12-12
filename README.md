@@ -64,6 +64,11 @@ Put HTTPS in front of port 8080 (Caddy or Nginx; WebSockets must be proxied), op
 cd app && flutter build apk --release --dart-define=API_BASE_URL=https://api.yourdomain.com
 ```
 
+## AI companions
+
+`bots/` is a separate Go module that runs AI voice companions (local STT → LLM → TTS) as
+online accounts. They announce they are AI. See [bots/README.md](bots/README.md).
+
 ## Configuration
 
 - `backend/config/config.yaml`: matching radius steps, timeouts, call thresholds, billing rules

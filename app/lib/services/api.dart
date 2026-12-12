@@ -26,14 +26,34 @@ class Api {
   Future<dynamic> post(String path, [Object? body]) =>
       _send('POST', path, body);
   Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body);
+  Future<dynamic> delete(String path) => _send('DELETE', path);
+
+  /// Uploads a file as multipart field "file".
+  Future<dynamic> upload(String path, List<int> bytes, String filename) async {
+    final req = http.MultipartRequest('POST', AppConfig.http(path))
+      ..files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+    if (token != null) req.headers['Authorization'] = 'Bearer $token';
+    return _decode(
+      await http.Response.fromStream(
+        await req.send().timeout(const Duration(seconds: 60)),
+      ),
+    );
+  }
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     final req = http.Request(method, AppConfig.http(path))
       ..headers.addAll(_headers);
     if (body != null) req.body = jsonEncode(body);
-    final res = await http.Response.fromStream(
-      await req.send().timeout(const Duration(seconds: 15)),
+    return _decode(
+      await http.Response.fromStream(
+        await req.send().timeout(const Duration(seconds: 15)),
+      ),
     );
+  }
+
+  dynamic _decode(http.Response res) {
     final text = utf8.decode(res.bodyBytes);
     final data = text.isEmpty ? null : jsonDecode(text);
     if (res.statusCode >= 400) {

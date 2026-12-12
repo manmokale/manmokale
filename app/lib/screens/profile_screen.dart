@@ -1,8 +1,10 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../services/i18n.dart';
 import '../services/session.dart';
+import '../theme.dart';
 import '../widgets/fancy.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
@@ -20,6 +22,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int? _birthYear;
   final List<String> _langs = [];
   bool _busy = false;
+  bool _photoBusy = false;
 
   @override
   void initState() {
@@ -62,16 +65,71 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  Future<void> _pickPhoto() async {
+    final i18n = context.read<I18n>();
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
+    final hasPhoto = (session.me?.avatarUrl ?? '').isNotEmpty;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_rounded),
+              title: Text(i18n.t(hasPhoto ? 'change_photo' : 'add_photo')),
+              onTap: () => Navigator.pop(ctx, 'pick'),
+            ),
+            if (hasPhoto)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded),
+                title: Text(i18n.t('remove_photo')),
+                onTap: () => Navigator.pop(ctx, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    try {
+      if (choice == 'remove') {
+        setState(() => _photoBusy = true);
+        await session.removeAvatar();
+        return;
+      }
+      // The picker shrinks the photo (works on web too) so uploads stay small.
+      final file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 640,
+        maxHeight: 640,
+        imageQuality: 85,
+      );
+      if (file == null) return;
+      setState(() => _photoBusy = true);
+      await session.uploadAvatar(await file.readAsBytes(), file.name);
+      messenger.showSnackBar(SnackBar(content: Text(i18n.t('photo_updated'))));
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    } finally {
+      if (mounted) setState(() => _photoBusy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
+    final avatarUrl = context.watch<Session>().me?.avatarUrl;
     final text = Theme.of(context).textTheme;
     final thisYear = DateTime.now().year;
     final name = _name.text.trim();
 
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: Text(i18n.t('profile_title'))),
+      appBar: AppBar(
+        title: Text(i18n.t(widget.popOnDone ? 'my_profile' : 'profile_title')),
+      ),
       body: AuroraBackground(
         child: SafeArea(
           child: Center(
@@ -81,12 +139,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
                 children: [
                   Center(
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 250),
-                      child: GradientAvatar(
-                        key: ValueKey(name.isEmpty ? '' : name[0]),
-                        name: name,
-                        size: 104,
+                    child: GestureDetector(
+                      onTap: _photoBusy ? null : _pickPhoto,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          GradientAvatar(
+                            name: name,
+                            size: 112,
+                            imageUrl: avatarUrl,
+                          ),
+                          if (_photoBusy)
+                            const Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.black38,
+                                ),
+                                child: Center(
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: const LinearGradient(
+                                  colors: [AppColors.rose, AppColors.violet],
+                                ),
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 3,
+                                ),
+                              ),
+                              child: const Icon(
+                                Icons.photo_camera_rounded,
+                                size: 18,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: TextButton(
+                      onPressed: _photoBusy ? null : _pickPhoto,
+                      child: Text(
+                        i18n.t(
+                          (avatarUrl ?? '').isEmpty
+                              ? 'add_photo'
+                              : 'change_photo',
+                        ),
                       ),
                     ),
                   ),

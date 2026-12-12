@@ -22,7 +22,8 @@ by the server, which is what makes it safe to bill and pay on.
 | `config`   | `config/config.yaml` + env overrides (`DATABASE_URL`, `JWT_SECRET`, `TURN_*`, `BILLING_ENABLED`, …) |
 | `db`       | pgx pool, embedded SQL migrations run on startup |
 | `auth`     | phone OTP (pluggable `SMSSender`), JWT access tokens |
-| `user`     | profile, spoken languages, coarse location, stats endpoint |
+| `user`     | profile, spoken languages, coarse location, profile photo, stats endpoint |
+| `storage`  | profile photos in an S3-compatible bucket (MinIO); disabled when not configured |
 | `i18n`     | languages + UI strings from `config/strings.yaml`, served with ETags |
 | `matching` | in-memory queue and matching algorithm (pure Go, unit tested) |
 | `call`     | call session lifecycle; on hang-up, updates stats and billing in one transaction |
@@ -32,7 +33,8 @@ by the server, which is what makes it safe to bill and pay on.
 
 ## Data kept in Postgres (minimum needed)
 
-- `users`: phone (login), display name, gender, birth year, UI language, **rounded** lat/lng (~1 km), status
+- `users`: phone (login), display name, gender, birth year, UI language, **rounded** lat/lng (~1 km), status,
+  `avatar_key` (object key of the profile photo; the image itself lives in the bucket)
 - `user_languages`: languages a person talks in (ordered by preference)
 - `calls`: who, language, server timestamps, duration, end reason
 - `user_talk_stats`: running totals (total seconds, calls, long calls, `earner_eligible_at`)
@@ -40,6 +42,17 @@ by the server, which is what makes it safe to bill and pay on.
 - Money (future): `wallets`, `ledger_entries` (append-only, idempotency key per entry), `payouts`
 
 No call audio, no exact location, no contacts. The matching queue and live call sessions are in memory.
+
+## Profile photos
+
+`POST /v1/me/avatar` (multipart field `file`) → the backend checks the bytes are JPEG/PNG/WebP and
+≤ 5 MB, stores them in the bucket under `avatars/<user>/<random>.<ext>`, records the key, deletes the
+previous photo and returns the profile with `avatar_url`. `DELETE /v1/me/avatar` removes it. The app
+resizes to 640 px before uploading. The bucket allows anonymous **GET** of objects (no listing), so
+photos load straight from storage (`<S3_PUBLIC_URL>/<bucket>/<key>`); keys are unguessable and a new
+photo gets a new key, so objects are cached as immutable. The call partner's photo comes in
+`match.found` → `peer.avatar_url`. Production: bucket `manmokale-avatars` on the zshala MinIO
+(`192.168.1.100:9900`, public at `https://media.zshala.com`), with its own MinIO user limited to that bucket.
 
 ## Matching
 

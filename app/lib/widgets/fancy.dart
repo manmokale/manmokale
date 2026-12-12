@@ -249,10 +249,26 @@ class GradientAvatar extends StatelessWidget {
     required this.name,
     this.size = 96,
     this.ring = true,
+    this.imageUrl,
   });
   final String name;
   final double size;
   final bool ring;
+  final String? imageUrl; // profile photo; falls back to the initial
+
+  Widget _photoOr(Widget fallback) {
+    final url = imageUrl;
+    if (url == null || url.isEmpty) return fallback;
+    return Image.network(
+      url,
+      key: ValueKey(url),
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -289,12 +305,15 @@ class GradientAvatar extends StatelessWidget {
               : null,
         ),
         alignment: Alignment.center,
-        child: Text(
-          initial,
-          style: TextStyle(
-            fontSize: size * 0.42,
-            fontWeight: FontWeight.w700,
-            color: Colors.white,
+        clipBehavior: Clip.antiAlias,
+        child: _photoOr(
+          Text(
+            initial,
+            style: TextStyle(
+              fontSize: size * 0.42,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
           ),
         ),
       ),

@@ -51,6 +51,25 @@ type Config struct {
 	} `yaml:"i18n"`
 
 	Billing billing.Config `yaml:"billing"`
+
+	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
+	// Empty endpoint = uploads disabled.
+	Storage Storage `yaml:"storage"`
+}
+
+type Storage struct {
+	Endpoint  string `yaml:"endpoint"` // host:port the backend uploads to
+	UseSSL    bool   `yaml:"use_ssl"`
+	AccessKey string `yaml:"access_key"`
+	SecretKey string `yaml:"secret_key"`
+	Bucket    string `yaml:"bucket"`
+	// PublicURL is where browsers fetch objects: <public_url>/<bucket>/<key>.
+	PublicURL string `yaml:"public_url"`
+	// MaxAvatarBytes caps an upload (the app resizes before uploading).
+	MaxAvatarBytes int64 `yaml:"max_avatar_bytes"`
+	// CreateBucket makes the bucket (public read) if missing. Dev only:
+	// production credentials are scoped to an existing bucket.
+	CreateBucket bool `yaml:"create_bucket"`
 }
 
 type OTPConfig struct {
@@ -106,6 +125,20 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("BILLING_ENABLED"); v != "" {
 		c.Billing.Enabled, _ = strconv.ParseBool(v)
 	}
+	for env, dst := range map[string]*string{
+		"S3_ENDPOINT": &c.Storage.Endpoint, "S3_ACCESS_KEY": &c.Storage.AccessKey,
+		"S3_SECRET_KEY": &c.Storage.SecretKey, "S3_BUCKET": &c.Storage.Bucket, "S3_PUBLIC_URL": &c.Storage.PublicURL,
+	} {
+		if v := os.Getenv(env); v != "" {
+			*dst = v
+		}
+	}
+	if v := os.Getenv("S3_CREATE_BUCKET"); v != "" {
+		c.Storage.CreateBucket, _ = strconv.ParseBool(v)
+	}
+	if v := os.Getenv("S3_USE_SSL"); v != "" {
+		c.Storage.UseSSL, _ = strconv.ParseBool(v)
+	}
 	if v := os.Getenv("TURN_URL"); v != "" {
 		c.Calls.ICEServers = append(c.Calls.ICEServers, ICEServer{
 			URLs:       []string{v},
@@ -126,6 +159,10 @@ func (c *Config) validate() error {
 			return fmt.Errorf("auth.otp.dev_mode must be false in prod")
 		}
 	}
+	if c.Storage.MaxAvatarBytes <= 0 {
+		c.Storage.MaxAvatarBytes = 5 << 20
+	}
+	c.Storage.PublicURL = strings.TrimRight(c.Storage.PublicURL, "/")
 	if c.Calls.LongCallSeconds <= 0 {
 		c.Calls.LongCallSeconds = 600
 	}

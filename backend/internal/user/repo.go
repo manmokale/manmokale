@@ -24,6 +24,7 @@ type Profile struct {
 	HasLocation     bool     `json:"has_location"`
 	Status          string   `json:"status"`
 	ProfileComplete bool     `json:"profile_complete"`
+	AvatarURL       string   `json:"avatar_url,omitempty"`
 }
 
 // MatchProfile is the server's view of a user when they ask for a match.
@@ -40,6 +41,7 @@ type PublicProfile struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"display_name"`
 	Gender      string `json:"gender"`
+	AvatarURL   string `json:"avatar_url,omitempty"`
 }
 
 type Stats struct {
@@ -50,7 +52,34 @@ type Stats struct {
 	EarnerEligibleAt   *time.Time `json:"earner_eligible_at"`
 }
 
-type Repo struct{ Pool *pgxpool.Pool }
+type Repo struct {
+	Pool *pgxpool.Pool
+	// AvatarBase turns a stored object key into a public URL ("" = no avatars).
+	AvatarBase string
+}
+
+func (r *Repo) avatarURL(key *string) string {
+	if key == nil || *key == "" || r.AvatarBase == "" {
+		return ""
+	}
+	return r.AvatarBase + *key
+}
+
+// SetAvatar records a new picture key (nil clears it) and returns the old key.
+func (r *Repo) SetAvatar(ctx context.Context, id string, key *string) (string, error) {
+	var old *string
+	err := r.Pool.QueryRow(ctx, `
+		UPDATE users u SET avatar_key = $2, updated_at = now()
+		FROM (SELECT avatar_key FROM users WHERE id = $1 FOR UPDATE) prev
+		WHERE u.id = $1 RETURNING prev.avatar_key`, id, key).Scan(&old)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil || old == nil {
+		return "", err
+	}
+	return *old, nil
+}
 
 func (r *Repo) FindOrCreateByPhone(ctx context.Context, phone string) (string, bool, error) {
 	var id string
@@ -66,14 +95,14 @@ func (r *Repo) Me(ctx context.Context, id string) (any, error) { return r.Profil
 
 func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var p Profile
-	var gender *string
+	var gender, avatar *string
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
-		SELECT u.id, u.phone, u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status,
+		SELECT u.id, u.phone, u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
-		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &p.Languages)
+		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -87,6 +116,7 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 		p.BirthYear = *birth
 	}
 	p.ProfileComplete = p.DisplayName != "" && p.Gender != "" && p.BirthYear > 0 && len(p.Languages) > 0
+	p.AvatarURL = r.avatarURL(avatar)
 	return &p, nil
 }
 
@@ -160,14 +190,16 @@ func (r *Repo) MatchProfile(ctx context.Context, id string) (*MatchProfile, erro
 
 func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
 	var p PublicProfile
-	var gender *string
-	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender FROM users WHERE id=$1`, id).Scan(&p.ID, &p.DisplayName, &gender)
+	var gender, avatar *string
+	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender, avatar_key FROM users WHERE id=$1`, id).
+		Scan(&p.ID, &p.DisplayName, &gender, &avatar)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	if gender != nil {
 		p.Gender = *gender
 	}
+	p.AvatarURL = r.avatarURL(avatar)
 	return &p, err
 }
 

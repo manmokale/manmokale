@@ -64,3 +64,12 @@ billing:
   eligibility:
     min_total_talk_seconds: 36000   # 10 hours of total talk time
     min_long_calls: 1               # at least one call >= calls.long_call_seconds
+
+# Profile photos: any S3-compatible bucket (MinIO). Empty endpoint = disabled.
+# Usually set by env: S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET,
+# S3_PUBLIC_URL, S3_USE_SSL, S3_CREATE_BUCKET (dev only).
+storage:
+  endpoint: ""
+  bucket: manmokale-avatars
+  public_url: ""            # browsers load <public_url>/<bucket>/<key>
+  max_avatar_bytes: 5242880

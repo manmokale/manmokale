@@ -210,22 +210,48 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _header(I18n i18n, Me me, TextTheme text) => Row(
     children: [
-      GradientAvatar(name: me.displayName, size: 48, ring: false),
-      const SizedBox(width: 12),
+      // Tapping your photo or name opens your profile.
       Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              i18n.t('app_name'),
-              style: text.bodySmall?.copyWith(color: AppColors.muted),
+        child: Tooltip(
+          message: i18n.t('my_profile'),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(32),
+            onTap: () => _open(const ProfileScreen(popOnDone: true)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  GradientAvatar(
+                    name: me.displayName,
+                    size: 48,
+                    ring: false,
+                    imageUrl: me.avatarUrl,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          i18n.t('app_name'),
+                          style: text.bodySmall?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        Text(
+                          me.displayName,
+                          overflow: TextOverflow.ellipsis,
+                          style: text.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
-            Text(
-              me.displayName,
-              overflow: TextOverflow.ellipsis,
-              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ],
+          ),
         ),
       ),
       _CircleIcon(
@@ -247,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
           }
         },
         itemBuilder: (_) => [
-          _menu('profile', Icons.edit_rounded, i18n.t('profile_title')),
+          _menu('profile', Icons.person_rounded, i18n.t('my_profile')),
           _menu('language', Icons.translate_rounded, i18n.t('choose_language')),
           _menu('logout', Icons.logout_rounded, i18n.t('logout')),
         ],

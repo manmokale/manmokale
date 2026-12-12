@@ -10,6 +10,8 @@ metadata:
     # Keep the matching/signaling WebSocket open (server pings every 25s).
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # Profile photo uploads (the app resizes to ~100 KB; the API caps at 5 MB).
+    nginx.ingress.kubernetes.io/proxy-body-size: "6m"
 spec:
   ingressClassName: nginx
   tls:

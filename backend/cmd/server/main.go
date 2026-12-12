@@ -24,6 +24,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
+	"github.com/pavanyewale/manmokale/backend/internal/storage"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 	"github.com/pavanyewale/manmokale/backend/internal/ws"
 )
@@ -62,7 +63,17 @@ func run(cfgPath string) error {
 	}
 
 	tokens := auth.Tokens{Secret: []byte(cfg.Auth.JWTSecret), TTL: cfg.Auth.TokenTTL}
-	users := &user.Repo{Pool: pool}
+	store, err := storage.New(cfg.Storage)
+	if err != nil {
+		slog.Error("storage", "err", err)
+		os.Exit(1)
+	}
+	if store == nil {
+		slog.Warn("storage not configured: profile pictures disabled")
+	} else if err := store.Check(ctx); err != nil {
+		slog.Error("storage check failed: profile pictures will fail", "err", err)
+	}
+	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase()}
 	ledger := &billing.Ledger{Cfg: cfg.Billing, Pool: pool}
 	callRepo := &call.Repo{Pool: pool, Billing: cfg.Billing}
 	if n, err := callRepo.FailOrphans(ctx); err != nil {
@@ -93,7 +104,7 @@ func run(cfgPath string) error {
 		},
 		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode,
 	}
-	userH := &user.Handler{Repo: users, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
+	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
 		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals}
 	safetyH := &safety.Handler{Pool: pool}
 	presence := ws.PresenceSource(func() ws.Presence {
@@ -128,6 +139,8 @@ func run(cfgPath string) error {
 			r.Put("/me", userH.UpdateMe)
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Get("/me/stats", userH.GetStats)
+			r.Post("/me/avatar", userH.UploadAvatar)
+			r.Delete("/me/avatar", userH.DeleteAvatar)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})
