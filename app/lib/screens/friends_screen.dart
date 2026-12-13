@@ -70,38 +70,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
             ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
             : const EdgeInsets.fromLTRB(0, 8, 0, 24),
         children: [
-          if (fs.loaded)
-            Card(
-              margin: const EdgeInsets.only(bottom: 12, top: 4),
-              elevation: 0,
-              color: fs.callsOpen
-                  ? AppColors.mint.withValues(alpha: 0.12)
-                  : AppColors.violet.withValues(alpha: 0.06),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: SwitchListTile(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                secondary: Icon(
-                  fs.callsOpen
-                      ? Icons.phone_in_talk_rounded
-                      : Icons.phone_disabled_rounded,
-                  color: fs.callsOpen ? AppColors.mint : AppColors.muted,
-                ),
-                title: Text(
-                  i18n.t('friend_calls'),
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  i18n.t('friend_calls_hint'),
-                  style: text.bodySmall?.copyWith(color: AppColors.muted),
-                ),
-                value: fs.callsOpen,
-                onChanged: (v) => _act(() => fs.setCallsOpen(v)),
-              ),
-            ),
           if (fs.incoming.isNotEmpty) ...[
             _section(i18n.t('friend_requests'), text),
             for (final p in fs.incoming)
