@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'realtime.dart';
+import 'sounds.dart';
 import 'wallet.dart';
 
 enum CallPhase {
@@ -682,6 +683,20 @@ class CallService extends ChangeNotifier {
   void _set(CallPhase p) {
     phase = p;
     notifyListeners();
+  }
+
+  // Every state change passes here, so the ringtone (a friend calling me)
+  // and the ringback (I'm calling a friend) start and stop with the state.
+  @override
+  void notifyListeners() {
+    if (incoming != null && phase != CallPhase.inCall) {
+      Sounds.loop(Sounds.ring);
+    } else if (phase == CallPhase.ringing) {
+      Sounds.loop(Sounds.ringback);
+    } else {
+      Sounds.stopLoop();
+    }
+    super.notifyListeners();
   }
 
   Future<void> _closeMedia() async {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'api.dart';
 import 'realtime.dart';
+import 'sounds.dart';
 
 class Person {
   const Person(this.id, this.name, this.avatarUrl);
@@ -297,7 +298,10 @@ class FriendsService extends ChangeNotifier {
       case 'friend.request':
         final p = Person.fromJson(Map<String, dynamic>.from(m['from']));
         status[p.id] = 'incoming';
-        if (!incoming.any((x) => x.id == p.id)) incoming.insert(0, p);
+        if (!incoming.any((x) => x.id == p.id)) {
+          incoming.insert(0, p);
+          Sounds.chime();
+        }
         notifyListeners();
         _events.add(m);
       case 'friend.accepted':
@@ -323,6 +327,7 @@ class FriendsService extends ChangeNotifier {
             markRead(msg.from);
           } else {
             f.unread++;
+            Sounds.chime();
           }
           _sortFriends();
         } else {
