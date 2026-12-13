@@ -579,12 +579,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Column(
         children: [
           link(
-            Icons.insights_rounded,
-            i18n.t('stats_title'),
-            () => push(const StatsScreen()),
-          ),
-          divider,
-          link(
             Icons.translate_rounded,
             i18n.t('choose_language'),
             () => push(const LanguageScreen(popOnDone: true)),
