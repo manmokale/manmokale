@@ -11,6 +11,7 @@ import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/my_stories.dart';
+import '../widgets/photo_viewer.dart';
 import '../widgets/talk_card.dart';
 import '../widgets/top_bar.dart';
 import 'call_screen.dart' show formatDuration;
@@ -221,62 +222,54 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final thisYear = DateTime.now().year;
     final name = _name.text.trim();
 
-    final photo = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Center(
-          child: GestureDetector(
-            onTap: _photoBusy ? null : _pickPhoto,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                GradientAvatar(name: name, size: 112, imageUrl: avatarUrl),
-                if (_photoBusy)
-                  const Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.black38,
-                      ),
-                      child: Center(
-                        child: CircularProgressIndicator(color: Colors.white),
-                      ),
-                    ),
-                  ),
-                Positioned(
-                  right: -2,
-                  bottom: -2,
-                  child: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        colors: [AppColors.rose, AppColors.violet],
-                      ),
-                      border: Border.all(color: Colors.white, width: 3),
-                    ),
-                    child: const Icon(
-                      Icons.photo_camera_rounded,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                  ),
+    Widget avatar(double size) => GestureDetector(
+      onTap: _photoBusy
+          ? null
+          : (avatarUrl ?? '').isEmpty
+          ? _pickPhoto
+          : () => showPhoto(context, avatarUrl!),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          GradientAvatar(name: name, size: size, imageUrl: avatarUrl),
+          if (_photoBusy)
+            const Positioned.fill(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.black38,
                 ),
-              ],
+                child: Center(
+                  child: CircularProgressIndicator(color: Colors.white),
+                ),
+              ),
+            ),
+          Positioned(
+            right: -2,
+            bottom: -2,
+            child: GestureDetector(
+              onTap: _photoBusy ? null : _pickPhoto,
+              child: Container(
+                padding: EdgeInsets.all(size * 0.07),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [AppColors.rose, AppColors.violet],
+                  ),
+                  border: Border.all(color: Colors.white, width: 3),
+                ),
+                child: Icon(
+                  Icons.photo_camera_rounded,
+                  size: size * 0.16,
+                  color: Colors.white,
+                ),
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 8),
-        Center(
-          child: TextButton(
-            onPressed: _photoBusy ? null : _pickPhoto,
-            child: Text(
-              i18n.t((avatarUrl ?? '').isEmpty ? 'add_photo' : 'change_photo'),
-            ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
+    final photo = Center(child: avatar(112));
     final basics = GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -380,7 +373,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (widget.tab && !_editing) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: _view(i18n, text, photo),
+        body: _view(i18n, text, avatar(96)),
       );
     }
     final actions = widget.tab
@@ -467,44 +460,61 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (age != null) i18n.t('age_years', {'age': '$age'}),
     ].join(' · ');
 
-    final summary = GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final summaryCard = GlassCard(
+      child: Row(
         children: [
           photo,
-          const SizedBox(height: 8),
-          Text(
-            me.displayName,
-            textAlign: TextAlign.center,
-            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          if (subtitle.isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(color: AppColors.muted),
-            ),
-          ],
-          if (me.bio.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              me.bio,
-              textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(
-                color: AppColors.ink,
-                fontStyle: FontStyle.italic,
+          const SizedBox(width: 18),
+          Expanded(
+            child: Padding(
+              // Room for the pencil in the top-right corner.
+              padding: const EdgeInsets.only(right: 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    me.displayName,
+                    style: text.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
+                    ),
+                  ],
+                  if (me.bio.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      me.bio,
+                      style: text.bodyMedium?.copyWith(
+                        color: AppColors.ink,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-          ],
-          const SizedBox(height: 22),
-          GradientButton(
-            label: i18n.t('edit_profile'),
-            icon: Icons.edit_rounded,
-            onPressed: () => setState(() => _editing = true),
           ),
         ],
       ),
+    );
+    final summary = Stack(
+      children: [
+        summaryCard,
+        Positioned(
+          top: 10,
+          right: 10,
+          child: IconButton.filledTonal(
+            tooltip: i18n.t('edit_profile'),
+            onPressed: () => setState(() => _editing = true),
+            icon: const Icon(Icons.edit_rounded, size: 20),
+          ),
+        ),
+      ],
     );
 
     Widget row(IconData icon, String label, Widget value) => Padding(

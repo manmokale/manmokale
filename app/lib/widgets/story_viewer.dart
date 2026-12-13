@@ -67,9 +67,14 @@ class _StoryViewerState extends State<StoryViewer>
       });
   bool _loaded = false;
 
+  bool _started = false;
+
+  // Not initState: _open precaches the next photo, which reads MediaQuery.
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_started) return;
+    _started = true;
     _open();
   }
 
@@ -340,57 +345,6 @@ class _StoryViewerState extends State<StoryViewer>
               ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A round photo with a story ring: gradient while there's something new,
-/// grey once all are seen, none without stories.
-class StoryRingAvatar extends StatelessWidget {
-  const StoryRingAvatar({
-    super.key,
-    required this.name,
-    required this.size,
-    this.imageUrl,
-    this.stories = 0,
-    this.unseen = false,
-  });
-  final String name;
-  final double size;
-  final String? imageUrl;
-  final int stories;
-  final bool unseen;
-
-  @override
-  Widget build(BuildContext context) {
-    final avatar = GradientAvatar(name: name, size: size, imageUrl: imageUrl);
-    if (stories == 0) return avatar;
-    final pad = size * 0.06;
-    return Container(
-      padding: EdgeInsets.all(pad),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: unseen
-            ? const SweepGradient(
-                colors: [
-                  Color(0xFFFF5F8F),
-                  Color(0xFFFF8A65),
-                  Color(0xFFFFC857),
-                  Color(0xFF7C4DFF),
-                  Color(0xFFFF5F8F),
-                ],
-              )
-            : null,
-        color: unseen ? null : Colors.black26,
-      ),
-      child: Container(
-        padding: EdgeInsets.all(pad * 0.6),
-        decoration: const BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white,
-        ),
-        child: avatar,
       ),
     );
   }

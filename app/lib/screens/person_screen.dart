@@ -10,6 +10,7 @@ import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
+import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
 
@@ -104,8 +105,7 @@ class _PersonScreenState extends State<PersonScreen> {
               ),
       );
     } else {
-      final firstUnseen = p.stories.indexWhere((s) => !s.seen);
-      final unseen = firstUnseen >= 0;
+      final hasPhoto = (p.avatarUrl ?? '').isNotEmpty;
       body = RefreshIndicator(
         onRefresh: _load,
         child: Frame(
@@ -118,15 +118,14 @@ class _PersonScreenState extends State<PersonScreen> {
                 child: Column(
                   children: [
                     GestureDetector(
-                      onTap: p.stories.isEmpty
-                          ? null
-                          : () => _openStories(unseen ? firstUnseen : 0),
-                      child: StoryRingAvatar(
+                      // Stories open from the grid below; the photo opens big.
+                      onTap: hasPhoto
+                          ? () => showPhoto(context, p.avatarUrl!)
+                          : null,
+                      child: GradientAvatar(
                         name: p.name,
                         size: 112,
                         imageUrl: p.avatarUrl,
-                        stories: p.stories.length,
-                        unseen: unseen,
                       ),
                     ),
                     const SizedBox(height: 14),

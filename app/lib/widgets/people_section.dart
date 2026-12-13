@@ -11,7 +11,6 @@ import '../screens/person_screen.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
-import '../widgets/story_viewer.dart';
 
 /// A public profile: anyone can call them, at their rate, while they take calls.
 class PublicPerson {
@@ -222,13 +221,7 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(
     children: [
-      StoryRingAvatar(
-        name: person.name,
-        size: size,
-        imageUrl: person.avatarUrl,
-        stories: person.stories,
-        unseen: person.unseenStories,
-      ),
+      GradientAvatar(name: person.name, size: size, imageUrl: person.avatarUrl),
       if (person.online)
         Positioned(
           right: size * 0.02,
