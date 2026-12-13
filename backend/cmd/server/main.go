@@ -118,6 +118,11 @@ func run(cfgPath string) error {
 			return out
 		},
 	})
+	if n, err := calls.Restore(ctx, time.Minute); err != nil {
+		return err
+	} else if n > 0 {
+		slog.Warn("restored connected calls from the previous run", "count", n)
+	}
 	go engine.Run(ctx)
 
 	authH := &auth.Handler{

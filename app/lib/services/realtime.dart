@@ -93,6 +93,7 @@ class Realtime {
           _attempt = 0;
           _isOpen = true;
           _startHeartbeat(ch);
+          _messages.add({'type': 'ws.connected'});
           for (final p in _pending) {
             ch.sink.add(p);
           }

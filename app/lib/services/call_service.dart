@@ -210,6 +210,11 @@ class CallService extends ChangeNotifier {
     await _closeMedia();
   }
 
+  // After a reconnect the server confirms a live call with call.resumed. If
+  // it doesn't, it no longer knows the call (e.g. it restarted and couldn't
+  // restore it): gifts, friends and hang-up would all fail, so end it here.
+  Timer? _resumeTimer;
+
   // Peer audio lost: end the call if it doesn't come back. Covers the other
   // side hanging up while our signaling socket is down.
   Timer? _disconnectedTimer;
@@ -303,7 +308,15 @@ class CallService extends ChangeNotifier {
             await _closeMedia();
           }
         }
+      case 'ws.connected':
+        _resumeTimer?.cancel();
+        if (phase == CallPhase.inCall) {
+          _resumeTimer = Timer(const Duration(seconds: 5), () {
+            if (phase == CallPhase.inCall) _endLocally();
+          });
+        }
       case 'call.resumed':
+        if (m['call_id'] == callId) _resumeTimer?.cancel();
         // The server still has a live call for us. If this app instance doesn't
         // know it (app was closed/reloaded mid-call), hang it up so we can search again.
         // Also when we already hung up here but the call.end never reached

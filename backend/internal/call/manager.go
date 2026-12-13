@@ -202,6 +202,44 @@ func (m *Manager) React(uid, callID, emoji string) bool {
 	return true
 }
 
+// Restore takes over connected calls left by the previous process (a deploy
+// or crash). Their audio is peer-to-peer and kept flowing; both people get
+// grace to reconnect their socket (the app does so within seconds). Whoever
+// doesn't come back ends the call as "disconnected", which records the
+// duration and settles gifts as usual.
+func (m *Manager) Restore(ctx context.Context, grace time.Duration) (int, error) {
+	calls, err := m.repo.ActiveCalls(ctx)
+	if err != nil {
+		return 0, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range calls {
+		s := &session{id: c.ID, a: c.A, b: c.B, matchedAt: c.StartedAt, startedAt: c.StartedAt,
+			grace: map[string]*time.Timer{}}
+		// Balance limits apply again from now (0 = unlimited).
+		for _, p := range []Participant{s.a, s.b} {
+			if max, err := m.auth.Authorize(ctx, p.UserID, p.Gender); err == nil && max > 0 &&
+				(s.maxSeconds == 0 || max < s.maxSeconds) {
+				s.maxSeconds = max
+			}
+		}
+		if s.maxSeconds > 0 {
+			id := c.ID
+			left := time.Duration(s.maxSeconds)*time.Second - m.now().Sub(c.StartedAt)
+			s.timer = time.AfterFunc(max(left, time.Second), func() { m.End(id, "", "balance_exhausted") })
+		}
+		m.sessions[s.id] = s
+		m.byUser[s.a.UserID] = s
+		m.byUser[s.b.UserID] = s
+		for _, p := range []Participant{s.a, s.b} {
+			id, uid := s.id, p.UserID
+			s.grace[uid] = time.AfterFunc(grace, func() { m.End(id, uid, "disconnected") })
+		}
+	}
+	return len(calls), nil
+}
+
 // LivePeer returns the other participant of uid's call once audio is up.
 func (m *Manager) LivePeer(uid, callID string) (string, bool) {
 	m.mu.Lock()

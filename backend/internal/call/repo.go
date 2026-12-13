@@ -29,11 +29,40 @@ func (r *Repo) MarkStarted(ctx context.Context, id string, at time.Time) error {
 	return err
 }
 
-// FailOrphans closes calls left open by a previous process (crash/restart).
+// FailOrphans closes calls a previous process left still connecting
+// (crash/restart). Connected calls are not touched: Manager.Restore picks
+// them up, since their audio is peer-to-peer and survives a restart.
 func (r *Repo) FailOrphans(ctx context.Context) (int64, error) {
 	tag, err := r.Pool.Exec(ctx, `UPDATE calls SET status='failed', ended_at=now(), end_reason='server_restart'
-		WHERE status IN ('matched','active')`)
+		WHERE status = 'matched'`)
 	return tag.RowsAffected(), err
+}
+
+// ActiveCall is a connected call left open by a previous process.
+type ActiveCall struct {
+	ID        string
+	A, B      Participant
+	StartedAt time.Time
+}
+
+func (r *Repo) ActiveCalls(ctx context.Context) ([]ActiveCall, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT c.id, c.caller_id, COALESCE(ua.gender, ''), c.callee_id, COALESCE(ub.gender, ''), c.started_at
+		FROM calls c JOIN users ua ON ua.id = c.caller_id JOIN users ub ON ub.id = c.callee_id
+		WHERE c.status = 'active' AND c.started_at IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActiveCall
+	for rows.Next() {
+		var c ActiveCall
+		if err := rows.Scan(&c.ID, &c.A.UserID, &c.A.Gender, &c.B.UserID, &c.B.Gender, &c.StartedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 type Participant struct {

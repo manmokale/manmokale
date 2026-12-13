@@ -292,7 +292,10 @@ func (s *Service) SettleCall(ctx context.Context, callID string) (map[string]*Ca
 // SettleOrphans settles gifts left pending by calls that ended while the
 // server was down (no call survives a restart).
 func (s *Service) SettleOrphans(ctx context.Context) (int, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT DISTINCT call_id FROM gifts WHERE status='pending'`)
+	// Calls still active were restored by the call manager and settle when they end.
+	rows, err := s.Pool.Query(ctx, `
+		SELECT DISTINCT g.call_id FROM gifts g JOIN calls c ON c.id = g.call_id
+		WHERE g.status='pending' AND c.status <> 'active'`)
 	if err != nil {
 		return 0, err
 	}
