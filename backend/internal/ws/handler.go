@@ -163,6 +163,11 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			}
 		case "friend.request":
 			h.friendRequest(ctx, uid, m.CallID)
+		case "gift.dismiss":
+			// The receiver removed the pinned gift: clear it on the sender's screen too.
+			if peer, ok := h.Calls.LivePeer(uid, m.CallID); ok {
+				h.Hub.Send(peer, map[string]any{"type": "gift.dismissed", "call_id": m.CallID})
+			}
 		case "gift.send":
 			h.sendGift(ctx, uid, m)
 		case "call.diag":

@@ -193,8 +193,9 @@ class _InCall extends StatefulWidget {
 
 class _InCallState extends State<_InCall> {
   Timer? _tick;
-  Timer? _bannerTimer;
-  Reaction? _banner; // the latest paid gift, shown at the top for a few seconds
+  // The latest paid gift stays pinned at the top until its receiver removes
+  // it (or a newer gift replaces it).
+  Reaction? _banner;
   final _subs = <StreamSubscription>[];
 
   @override
@@ -204,11 +205,12 @@ class _InCallState extends State<_InCall> {
     _subs.add(
       widget.calls.reactions.listen((r) {
         if (r.gift == null) return;
-        _bannerTimer?.cancel();
         setState(() => _banner = r);
-        _bannerTimer = Timer(const Duration(seconds: 4), () {
-          if (mounted) setState(() => _banner = null);
-        });
+      }),
+    );
+    _subs.add(
+      widget.calls.giftDismissed.listen((_) {
+        if (mounted) setState(() => _banner = null);
       }),
     );
     _subs.add(widget.calls.giftErrors.listen(_giftError));
@@ -237,7 +239,6 @@ class _InCallState extends State<_InCall> {
   @override
   void dispose() {
     _tick?.cancel();
-    _bannerTimer?.cancel();
     for (final s in _subs) {
       s.cancel();
     }
@@ -343,6 +344,15 @@ class _InCallState extends State<_InCall> {
               ],
             ),
           ),
+          if (!r.mine) ...[
+            const SizedBox(width: 4),
+            IconButton(
+              tooltip: i18n.t('remove_gift'),
+              visualDensity: VisualDensity.compact,
+              onPressed: widget.calls.dismissGift,
+              icon: const Icon(Icons.close_rounded, color: Colors.white),
+            ),
+          ],
         ],
       ),
     );
@@ -526,24 +536,22 @@ class _InCallState extends State<_InCall> {
           top: 52,
           left: 0,
           right: 0,
-          child: IgnorePointer(
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 350),
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, -0.4),
-                      end: Offset.zero,
-                    ).animate(a),
-                    child: child,
-                  ),
+          child: Center(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 350),
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(
+                  position: Tween(
+                    begin: const Offset(0, -0.4),
+                    end: Offset.zero,
+                  ).animate(a),
+                  child: child,
                 ),
-                child: _banner == null
-                    ? const SizedBox.shrink()
-                    : _giftBanner(_banner!),
               ),
+              child: _banner == null
+                  ? const SizedBox.shrink()
+                  : _giftBanner(_banner!),
             ),
           ),
         ),
@@ -901,13 +909,13 @@ class _AudioHealth extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
     final ok = calls.audioFlowing;
-    final kb = (calls.bytesIn / 1024).toStringAsFixed(0);
-    final label = ok
-        ? 'Audio connected · $kb KB'
-        : (calls.bytesIn == 0
-              ? 'Waiting for audio… ${calls.iceState}'
-              : 'Audio paused · $kb KB');
+    final label = i18n.t(
+      ok
+          ? 'audio_connected'
+          : (calls.bytesIn == 0 ? 'audio_waiting' : 'audio_paused'),
+    );
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [

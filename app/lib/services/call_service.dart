@@ -73,6 +73,18 @@ class CallService extends ChangeNotifier {
 
   final _reactions = StreamController<Reaction>.broadcast();
   final _giftErrors = StreamController<String>.broadcast();
+  final _giftDismissed = StreamController<void>.broadcast();
+
+  /// The pinned gift was removed by its receiver (us or the other person).
+  Stream<void> get giftDismissed => _giftDismissed.stream;
+
+  /// Receiver removes the pinned gift; it goes from both screens.
+  void dismissGift() {
+    if (callId == null) return;
+    _rt.send({'type': 'gift.dismiss', 'call_id': callId});
+    _giftDismissed.add(null);
+  }
+
   Stream<String> get giftErrors => _giftErrors.stream;
   DateTime _lastGift = DateTime(0);
 
@@ -255,6 +267,8 @@ class CallService extends ChangeNotifier {
         if (m['call_id'] == callId) {
           _reactions.add(_giftReaction(m, mine: false));
         }
+      case 'gift.dismissed':
+        if (m['call_id'] == callId) _giftDismissed.add(null);
       case 'gift.error':
         if (m['call_id'] == callId) _giftErrors.add(m['code'] ?? 'error');
       case 'call.react':
@@ -573,6 +587,7 @@ class CallService extends ChangeNotifier {
     _sub.cancel();
     _reactions.close();
     _giftErrors.close();
+    _giftDismissed.close();
     _closeMedia();
     super.dispose();
   }
