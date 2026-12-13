@@ -36,12 +36,12 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void initState() {
     super.initState();
-    CallUi.visible.value = true;
+    CallUi.shown();
   }
 
   @override
   void dispose() {
-    CallUi.visible.value = false;
+    CallUi.hidden();
     super.dispose();
   }
 

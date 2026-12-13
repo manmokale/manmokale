@@ -168,21 +168,27 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               subtitle: Text.rich(
-                TextSpan(children: [
-                  if (f.last != null && f.last!.from == me)
-                    const WidgetSpan(
-                      alignment: PlaceholderAlignment.middle,
-                      child: Padding(
-                        padding: EdgeInsets.only(right: 4),
-                        child: Icon(Icons.done_rounded, size: 15, color: AppColors.muted),
+                TextSpan(
+                  children: [
+                    if (f.last != null && f.last!.from == me)
+                      const WidgetSpan(
+                        alignment: PlaceholderAlignment.middle,
+                        child: Padding(
+                          padding: EdgeInsets.only(right: 4),
+                          child: Icon(
+                            Icons.done_rounded,
+                            size: 15,
+                            color: AppColors.muted,
+                          ),
+                        ),
                       ),
+                    TextSpan(
+                      text: f.last == null
+                          ? i18n.t('say_hi', {'name': f.person.name})
+                          : f.last!.body,
                     ),
-                  TextSpan(
-                    text: f.last == null
-                        ? i18n.t('say_hi', {'name': f.person.name})
-                        : f.last!.body,
-                  ),
-                ]),
+                  ],
+                ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(

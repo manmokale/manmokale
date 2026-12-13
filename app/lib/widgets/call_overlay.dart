@@ -16,10 +16,22 @@ class CallUi {
 
   /// Whether the call screen is on screen.
   static final visible = ValueNotifier<bool>(false);
+  static int _screens = 0;
+
+  /// Called by the call screen as it mounts and unmounts. Those happen while
+  /// the widget tree is locked, where a rebuild request is lost: so the
+  /// change lands after the frame, and a frame is asked for.
+  static void shown() => _set(++_screens);
+  static void hidden() => _set(--_screens);
+  static void _set(int _) {
+    final binding = WidgetsBinding.instance;
+    binding.addPostFrameCallback((_) => visible.value = _screens > 0);
+    binding.scheduleFrame();
+  }
 
   static Future<void> open() async {
     final nav = navigatorKey.currentState;
-    if (nav == null || visible.value) return;
+    if (nav == null || _screens > 0) return;
     await nav.push(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 400),

@@ -31,75 +31,79 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   @override
   Widget build(BuildContext context) {
     final dark = widget.dark;
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: dark
-                  ? AppColors.nightSky
-                  : const LinearGradient(
-                      colors: [
-                        Color(0xFFFFF1F5),
-                        Color(0xFFF6F0FF),
-                        Color(0xFFFFF8F1),
-                      ],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
+    // Clipped: an unclipped BackdropFilter blurs everything painted before
+    // it, such as the minimized-call bar above the page.
+    return ClipRect(
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: dark
+                    ? AppColors.nightSky
+                    : const LinearGradient(
+                        colors: [
+                          Color(0xFFFFF1F5),
+                          Color(0xFFF6F0FF),
+                          Color(0xFFFFF8F1),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+              ),
             ),
           ),
-        ),
-        AnimatedBuilder(
-          animation: _c,
-          builder: (context, _) {
-            final t = _c.value * 2 * math.pi;
-            final size = MediaQuery.sizeOf(context);
-            Widget blob(Color color, double r, double dx, double dy) =>
-                Positioned(
-                  left: size.width * dx - r,
-                  top: size.height * dy - r,
-                  child: Container(
-                    width: r * 2,
-                    height: r * 2,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: color.withValues(alpha: dark ? 0.35 : 0.28),
+          AnimatedBuilder(
+            animation: _c,
+            builder: (context, _) {
+              final t = _c.value * 2 * math.pi;
+              final size = MediaQuery.sizeOf(context);
+              Widget blob(Color color, double r, double dx, double dy) =>
+                  Positioned(
+                    left: size.width * dx - r,
+                    top: size.height * dy - r,
+                    child: Container(
+                      width: r * 2,
+                      height: r * 2,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: color.withValues(alpha: dark ? 0.35 : 0.28),
+                      ),
                     ),
+                  );
+              return Stack(
+                children: [
+                  blob(
+                    AppColors.rose,
+                    160,
+                    0.15 + 0.08 * math.sin(t),
+                    0.12 + 0.05 * math.cos(t),
                   ),
-                );
-            return Stack(
-              children: [
-                blob(
-                  AppColors.rose,
-                  160,
-                  0.15 + 0.08 * math.sin(t),
-                  0.12 + 0.05 * math.cos(t),
-                ),
-                blob(
-                  AppColors.violet,
-                  190,
-                  0.9 + 0.06 * math.cos(t),
-                  0.35 + 0.07 * math.sin(t),
-                ),
-                blob(
-                  dark ? AppColors.indigo : AppColors.coral,
-                  150,
-                  0.3 + 0.07 * math.cos(t + 1),
-                  0.9 + 0.04 * math.sin(t + 2),
-                ),
-              ],
-            );
-          },
-        ),
-        Positioned.fill(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
-            child: const SizedBox(),
+                  blob(
+                    AppColors.violet,
+                    190,
+                    0.9 + 0.06 * math.cos(t),
+                    0.35 + 0.07 * math.sin(t),
+                  ),
+                  blob(
+                    dark ? AppColors.indigo : AppColors.coral,
+                    150,
+                    0.3 + 0.07 * math.cos(t + 1),
+                    0.9 + 0.04 * math.sin(t + 2),
+                  ),
+                ],
+              );
+            },
           ),
-        ),
-        widget.child,
-      ],
+          Positioned.fill(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
+              child: const SizedBox(),
+            ),
+          ),
+          widget.child,
+        ],
+      ),
     );
   }
 }
