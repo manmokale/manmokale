@@ -9,8 +9,12 @@ import '../widgets/fancy.dart';
 
 /// Text chat with one friend.
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.friendId});
+  const ChatScreen({super.key, required this.friendId, this.onClose});
   final String friendId;
+
+  /// Set when the chat is a pane beside the friends list (wide screens):
+  /// called instead of popping a page, and there is no back button.
+  final VoidCallback? onClose;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -109,7 +113,11 @@ class _ChatScreenState extends State<ChatScreen> {
         messenger.showSnackBar(SnackBar(content: Text(i18n.t('blocked'))));
       }
       await _fs.remove(f.person.id);
-      nav.pop();
+      if (widget.onClose != null) {
+        widget.onClose!();
+      } else {
+        nav.pop();
+      }
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
@@ -126,7 +134,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (f == null) {
       return Scaffold(
-        appBar: AppBar(),
+        appBar: AppBar(automaticallyImplyLeading: widget.onClose == null),
         body: Center(
           child: fs.loaded
               ? Text(i18n.t('not_friends'))
@@ -146,7 +154,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
+        automaticallyImplyLeading: widget.onClose == null,
+        titleSpacing: widget.onClose == null ? 0 : 16,
         title: Row(
           children: [
             GradientAvatar(
