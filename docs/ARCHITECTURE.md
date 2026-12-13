@@ -145,6 +145,14 @@ ledger entry), earner KYC and UPI details, a payout request/approval flow over t
   (decline, withdraw, unfriend), `GET|POST /v1/chats/{id}/messages`, `POST /v1/chats/{id}/read`.
   Live delivery over WS: `chat.message`, `chat.read` (read ticks), `friend.removed`.
 - Text only, 1000 characters, friends only. A block deletes the friendship, which closes the chat.
+- **Friend calls** (`internal/ws/ring.go`): someone who switches on "friends can call me"
+  (`PUT /v1/friends/calls {open}`, `users.friend_calls`, off by default; friends get `friend.calls`) can be
+  called directly. WS `friend.call {user_id}` checks friendship, the switch, online and not busy, and the
+  caller's balance, then sends `ring.outgoing` / `ring.incoming`. The callee sends `ring.accept` or
+  `ring.decline`, the caller `ring.cancel`; nobody answering in 30 s, or either side disconnecting, ends it
+  (`ring.ended {reason}`). On accept the ring becomes an ordinary call through `call.Manager.OnMatch`
+  (`match.found`, the caller sends the offer), so billing, gifts and minimizing work the same. Rings are in
+  memory, like the queue.
 
 ## Safety and compliance (do before public launch)
 

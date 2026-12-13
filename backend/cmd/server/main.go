@@ -179,6 +179,7 @@ func run(cfgPath string) error {
 			r.Post("/wallet/orders/{id}/cancel", walletH.Cancel)
 			r.Post("/payments/dummy/charge", walletH.DummyCharge)
 			r.Get("/friends", socialH.List)
+			r.Put("/friends/calls", socialH.SetCalls)
 			r.Get("/friends/{id}", socialH.Status)
 			r.Post("/friends/{id}/accept", socialH.Accept)
 			r.Delete("/friends/{id}", socialH.Remove)

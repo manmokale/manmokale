@@ -49,14 +49,16 @@ class _CallScreenState extends State<CallScreen> {
   Widget build(BuildContext context) {
     final calls = context.watch<CallService>();
     final i18n = context.watch<I18n>();
-    final busy =
-        calls.phase == CallPhase.searching ||
-        calls.phase == CallPhase.connecting ||
-        calls.phase == CallPhase.inCall;
+    final busy = calls.busy;
 
     final Widget body = switch (calls.phase) {
       CallPhase.searching => _Searching(
         key: const ValueKey('s'),
+        i18n: i18n,
+        calls: calls,
+      ),
+      CallPhase.ringing => _Ringing(
+        key: const ValueKey('r'),
         i18n: i18n,
         calls: calls,
       ),
@@ -197,6 +199,74 @@ class _SearchingState extends State<_Searching> {
             Navigator.pop(context);
           },
         ),
+      ],
+    );
+  }
+}
+
+/// Calling a friend: their face, "Calling…", and a button to stop.
+class _Ringing extends StatelessWidget {
+  const _Ringing({super.key, required this.i18n, required this.calls});
+  final I18n i18n;
+  final CallService calls;
+
+  @override
+  Widget build(BuildContext context) {
+    final peer = calls.peer;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: IconButton(
+            tooltip: i18n.t('minimize_call'),
+            onPressed: () => Navigator.maybePop(context),
+            style: IconButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.1),
+            ),
+            icon: const Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        const Spacer(),
+        Center(
+          child: PulseRings(
+            size: 280,
+            child: GradientAvatar(
+              name: peer?.name ?? '',
+              size: 110,
+              imageUrl: peer?.avatarUrl,
+            ),
+          ),
+        ),
+        const SizedBox(height: 32),
+        Text(
+          i18n.t('calling_name', {'name': peer?.name ?? ''}),
+          textAlign: TextAlign.center,
+          style: _title(context),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          calls.ringId == null ? i18n.t('connecting') : i18n.t('ringing'),
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(color: _white70),
+        ),
+        const Spacer(),
+        Center(
+          child: _CallButton(
+            icon: Icons.call_end_rounded,
+            label: i18n.t('end_call'),
+            danger: true,
+            onTap: () {
+              calls.cancelRing();
+              Navigator.maybePop(context);
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
       ],
     );
   }

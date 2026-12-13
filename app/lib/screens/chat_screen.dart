@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/call_service.dart';
 import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
+import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 
 /// Text chat with one friend.
@@ -123,6 +125,30 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// Calls the friend directly, or says why that isn't possible now.
+  void _call(Friend f) {
+    final calls = context.read<CallService>();
+    final i18n = context.read<I18n>();
+    if (calls.busy) {
+      CallUi.open(); // already on a call or searching: go back to it
+      return;
+    }
+    if (!f.online || !f.callsOpen) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            f.online
+                ? i18n.t('call_unavailable', {'name': f.person.name})
+                : i18n.t('ring_offline'),
+          ),
+        ),
+      );
+      return;
+    }
+    calls.callFriend(Peer(f.person.id, f.person.name, '', f.person.avatarUrl));
+    CallUi.open();
+  }
+
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
@@ -189,6 +215,13 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          _CallAction(
+            available: f.online && f.callsOpen,
+            tooltip: f.online && f.callsOpen
+                ? i18n.t('call_friend')
+                : i18n.t('call_unavailable', {'name': f.person.name}),
+            onTap: () => _call(f),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) => _menu(v, f),
             itemBuilder: (_) => [
@@ -421,6 +454,43 @@ class _Bubble extends StatelessWidget {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Phone button in the chat header: bright when the friend takes calls now.
+class _CallAction extends StatelessWidget {
+  const _CallAction({
+    required this.available,
+    required this.tooltip,
+    required this.onTap,
+  });
+  final bool available;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Ink(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: available ? AppColors.brand : null,
+            color: available ? null : AppColors.muted.withValues(alpha: 0.12),
+          ),
+          child: Icon(
+            Icons.call_rounded,
+            size: 20,
+            color: available ? Colors.white : AppColors.muted,
           ),
         ),
       ),

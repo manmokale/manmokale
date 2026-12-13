@@ -69,7 +69,10 @@ class _CallOverlayState extends State<CallOverlay> {
     super.dispose();
   }
 
-  bool _live(CallPhase p) => p == CallPhase.connecting || p == CallPhase.inCall;
+  bool _live(CallPhase p) =>
+      p == CallPhase.ringing ||
+      p == CallPhase.connecting ||
+      p == CallPhase.inCall;
 
   @override
   Widget build(BuildContext context) {
@@ -80,6 +83,36 @@ class _CallOverlayState extends State<CallOverlay> {
     }
     _last = phase;
 
+    final ring = calls.incoming;
+    return Stack(
+      children: [
+        _withBar(calls, phase),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 250),
+              transitionBuilder: (child, a) => SlideTransition(
+                position: Tween(
+                  begin: const Offset(0, -1),
+                  end: Offset.zero,
+                ).animate(a),
+                child: FadeTransition(opacity: a, child: child),
+              ),
+              child: ring == null
+                  ? const SizedBox.shrink()
+                  : _IncomingCard(key: ValueKey(ring.id), ring: ring),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _withBar(CallService calls, CallPhase phase) {
     return ValueListenableBuilder<bool>(
       valueListenable: CallUi.visible,
       builder: (context, visible, _) {
@@ -119,7 +152,9 @@ class _Bar extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final started = calls.startedAt;
-    final label = started == null
+    final label = calls.phase == CallPhase.ringing
+        ? i18n.t('ringing')
+        : started == null
         ? i18n.t('connecting')
         : formatDuration(DateTime.now().difference(started).inSeconds);
     return Material(
@@ -185,4 +220,113 @@ class _Bar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A friend is calling: shown over every screen until answered or gone.
+class _IncomingCard extends StatelessWidget {
+  const _IncomingCard({super.key, required this.ring});
+  final IncomingRing ring;
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final calls = context.read<CallService>();
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Material(
+            color: AppColors.night,
+            elevation: 12,
+            shadowColor: Colors.black54,
+            borderRadius: BorderRadius.circular(22),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              child: Row(
+                children: [
+                  PulseRings(
+                    size: 64,
+                    child: GradientAvatar(
+                      name: ring.from.name,
+                      size: 44,
+                      ring: false,
+                      imageUrl: ring.from.avatarUrl,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          i18n.t('friend_call'),
+                          style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                        Text(
+                          i18n.t('incoming_call', {'name': ring.from.name}),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _RoundAction(
+                    tooltip: i18n.t('decline'),
+                    color: const Color(0xFFE53935),
+                    icon: Icons.call_end_rounded,
+                    onTap: calls.declineIncoming,
+                  ),
+                  const SizedBox(width: 10),
+                  _RoundAction(
+                    tooltip: i18n.t('accept'),
+                    color: const Color(0xFF22C55E),
+                    icon: Icons.call_rounded,
+                    onTap: () {
+                      calls.acceptIncoming();
+                      CallUi.open();
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.tooltip,
+    required this.color,
+    required this.icon,
+    required this.onTap,
+  });
+  final String tooltip;
+  final Color color;
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onTap,
+    style: IconButton.styleFrom(
+      backgroundColor: color,
+      fixedSize: const Size(48, 48),
+    ),
+    icon: Icon(icon, color: Colors.white),
+  );
 }

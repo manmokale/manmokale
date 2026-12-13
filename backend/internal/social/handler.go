@@ -119,3 +119,18 @@ func (h *Handler) Read(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// SetCalls: PUT /v1/friends/calls {open}: let friends call me directly.
+func (h *Handler) SetCalls(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Open bool `json:"open"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if err := h.Svc.SetCallsOpen(r.Context(), httpx.UserID(r.Context()), req.Open); err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"open": req.Open})
+}

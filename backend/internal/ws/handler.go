@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -33,6 +34,9 @@ type inbound struct {
 	Emoji string `json:"emoji,omitempty"`
 	// gift.send
 	GiftID string `json:"gift_id,omitempty"`
+	// friend.call (user_id) and ring.accept / ring.decline / ring.cancel (ring_id)
+	UserID string `json:"user_id,omitempty"`
+	RingID string `json:"ring_id,omitempty"`
 }
 
 type Handler struct {
@@ -47,6 +51,8 @@ type Handler struct {
 	Social  *social.Service
 	// Optional: sends the current presence to each client as it connects.
 	Presence PresenceSource
+
+	rings rings // friend calls ringing now
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -90,6 +96,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.Hub.unregister(c) {
 		h.Engine.Cancel(uid)
 		h.Calls.UserDisconnected(uid)
+		// A friend call can't ring someone who left, nor wait for a caller who did.
+		if g := h.rings.take("", uid); g != nil {
+			h.ringEnded(g, "gone")
+		}
 	}
 	_ = conn.Close(websocket.StatusNormalClosure, "")
 	slog.Debug("ws disconnected", "user", uid)
@@ -163,6 +173,10 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			}
 		case "friend.request":
 			h.friendRequest(ctx, uid, m.CallID)
+		case "friend.call":
+			h.startRing(ctx, uid, m.UserID)
+		case "ring.accept", "ring.decline", "ring.cancel":
+			h.answerRing(ctx, uid, m.RingID, strings.TrimPrefix(m.Type, "ring."))
 		case "gift.dismiss":
 			// The receiver removed the pinned gift: clear it on the sender's screen too.
 			if peer, ok := h.Calls.LivePeer(uid, m.CallID); ok {

@@ -155,6 +155,7 @@ type Message struct {
 type Friend struct {
 	user.PublicProfile
 	Online      bool      `json:"online"`
+	CallsOpen   bool      `json:"calls_open"` // they take calls from friends
 	Since       time.Time `json:"since"`
 	LastMessage *Message  `json:"last_message,omitempty"`
 	Unread      int       `json:"unread"`
@@ -166,9 +167,11 @@ type Request struct {
 }
 
 type List struct {
-	Friends  []Friend  `json:"friends"`
-	Incoming []Request `json:"incoming"`
-	Outgoing []Request `json:"outgoing"`
+	// Whether friends can call me directly.
+	CallsOpen bool      `json:"calls_open"`
+	Friends   []Friend  `json:"friends"`
+	Incoming  []Request `json:"incoming"`
+	Outgoing  []Request `json:"outgoing"`
 }
 
 // List returns friends (most recent chat first) and pending requests.
@@ -210,6 +213,7 @@ func (s *Service) List(ctx context.Context, me string) (*List, error) {
 		switch {
 		case r.status == "accepted":
 			f := Friend{PublicProfile: *p, Online: s.Notify.IsOnline(r.other), Since: r.at}
+			f.CallsOpen, _ = s.CallsOpen(ctx, r.other)
 			a, b := pair(me, r.other)
 			var m Message
 			err := s.Pool.QueryRow(ctx, `
@@ -234,6 +238,9 @@ func (s *Service) List(ctx context.Context, me string) (*List, error) {
 		}
 	}
 	sortFriends(out.Friends)
+	if out.CallsOpen, err = s.CallsOpen(ctx, me); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 

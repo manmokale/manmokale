@@ -48,9 +48,18 @@ class ChatMsg {
 }
 
 class Friend {
-  Friend(this.person, {this.online = false, this.unread = 0, this.last});
+  Friend(
+    this.person, {
+    this.online = false,
+    this.callsOpen = false,
+    this.unread = 0,
+    this.last,
+  });
   final Person person;
   bool online;
+
+  /// They take calls from friends.
+  bool callsOpen;
   int unread;
   ChatMsg? last;
 }
@@ -66,6 +75,9 @@ class FriendsService extends ChangeNotifier {
   late final StreamSubscription _sub;
 
   bool loaded = false;
+
+  /// Friends can call me directly.
+  bool callsOpen = false;
   List<Friend> friends = [];
   List<Person> incoming = [];
   List<Person> outgoing = [];
@@ -96,6 +108,7 @@ class FriendsService extends ChangeNotifier {
 
   Future<void> refresh() async {
     final d = Map<String, dynamic>.from(await _api.get('/v1/friends'));
+    callsOpen = d['calls_open'] == true;
     friends = [
       for (final f in d['friends'] ?? const [])
         _friendFromJson(Map<String, dynamic>.from(f)),
@@ -124,11 +137,26 @@ class FriendsService extends ChangeNotifier {
   Friend _friendFromJson(Map<String, dynamic> j) => Friend(
     Person.fromJson(j),
     online: j['online'] == true,
+    callsOpen: j['calls_open'] == true,
     unread: (j['unread'] as num?)?.toInt() ?? 0,
     last: j['last_message'] == null
         ? null
         : ChatMsg.fromJson(Map<String, dynamic>.from(j['last_message'])),
   );
+
+  /// Lets friends call me directly (or stops it).
+  Future<void> setCallsOpen(bool open) async {
+    final before = callsOpen;
+    callsOpen = open;
+    notifyListeners();
+    try {
+      await _api.put('/v1/friends/calls', {'open': open});
+    } catch (_) {
+      callsOpen = before;
+      notifyListeners();
+      rethrow;
+    }
+  }
 
   // ---- friend requests
 
@@ -254,6 +282,14 @@ class FriendsService extends ChangeNotifier {
 
   void _onMessage(Map<String, dynamic> m) {
     switch (m['type']) {
+      case 'friend.calls':
+        final f = friend(m['user_id'] ?? '');
+        if (f != null) {
+          f.callsOpen = m['open'] == true;
+          // They just changed it, so they're online.
+          f.online = true;
+          notifyListeners();
+        }
       case 'friend.status':
         status[m['user_id']] = m['status'];
         notifyListeners();

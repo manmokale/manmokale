@@ -6,7 +6,24 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'realtime.dart';
 import 'wallet.dart';
 
-enum CallPhase { idle, searching, connecting, inCall, ended, noMatch, error }
+enum CallPhase {
+  idle,
+  searching,
+  // Calling a friend directly, waiting for them to answer.
+  ringing,
+  connecting,
+  inCall,
+  ended,
+  noMatch,
+  error,
+}
+
+/// A friend calling me, not yet answered.
+class IncomingRing {
+  const IncomingRing(this.id, this.from);
+  final String id;
+  final Peer from;
+}
 
 class Peer {
   Peer(this.id, this.name, this.gender, [this.avatarUrl]);
@@ -158,6 +175,7 @@ class CallService extends ChangeNotifier {
 
   bool get busy =>
       phase == CallPhase.searching ||
+      phase == CallPhase.ringing ||
       phase == CallPhase.connecting ||
       phase == CallPhase.inCall;
 
@@ -172,9 +190,69 @@ class CallService extends ChangeNotifier {
   void _startSearch(MatchPrefs prefs) {
     _prefs = prefs;
     _reset();
+    _friendCall = false;
     phase = CallPhase.searching;
     notifyListeners();
     _rt.send(prefs.toJson());
+  }
+
+  // ---- friend calls
+
+  /// The ring I started (set once the server confirms it).
+  String? ringId;
+
+  /// A friend calling me right now.
+  IncomingRing? incoming;
+
+  // This call came from a friend call, not the stranger queue: never fall
+  // back to searching for strangers.
+  bool _friendCall = false;
+
+  /// Calls a friend directly. They must be online and taking calls.
+  void callFriend(Peer friend) {
+    if (busy) return;
+    _reset();
+    peer = friend;
+    ringId = null;
+    _friendCall = true;
+    phase = CallPhase.ringing;
+    notifyListeners();
+    _rt.send({'type': 'friend.call', 'user_id': friend.id});
+  }
+
+  /// Stops ringing a friend.
+  void cancelRing() {
+    if (phase != CallPhase.ringing) return;
+    if (ringId != null) _rt.send({'type': 'ring.cancel', 'ring_id': ringId});
+    ringId = null;
+    _set(CallPhase.idle);
+  }
+
+  /// Picks up a friend's call. Ends a stranger search if one is running.
+  void acceptIncoming() {
+    final r = incoming;
+    if (r == null) return;
+    incoming = null;
+    if (phase == CallPhase.connecting || phase == CallPhase.inCall) return;
+    _rt.send({'type': 'ring.accept', 'ring_id': r.id});
+    _reset();
+    peer = r.from;
+    _friendCall = true;
+    _set(CallPhase.connecting);
+  }
+
+  void declineIncoming() {
+    final r = incoming;
+    if (r == null) return;
+    incoming = null;
+    _rt.send({'type': 'ring.decline', 'ring_id': r.id});
+    notifyListeners();
+  }
+
+  void _ringFailed(String code) {
+    ringId = null;
+    errorCode = code;
+    _set(CallPhase.error);
   }
 
   void cancelSearch() {
@@ -189,6 +267,7 @@ class CallService extends ChangeNotifier {
   /// and kept flowing. The server's call.ended, when it arrives, only fills in
   /// the official duration and gift totals.
   void hangUp() {
+    if (phase == CallPhase.ringing) return cancelRing();
     final id = callId;
     if (id == null) return;
     _rt.send({'type': 'call.end', 'call_id': id});
@@ -250,8 +329,15 @@ class CallService extends ChangeNotifier {
       case 'match.timeout':
         if (phase == CallPhase.searching) _set(CallPhase.noMatch);
       case 'match.retry':
+        // A friend call that couldn't be set up: don't search for strangers.
+        if (_friendCall && phase == CallPhase.connecting && callId == null) {
+          _ringFailed('ring_gone');
+          return;
+        }
         // Our partner dropped before the call was set up: keep searching.
-        if (_prefs != null && phase != CallPhase.inCall) _startSearch(_prefs!);
+        if (_prefs != null && phase == CallPhase.searching) {
+          _startSearch(_prefs!);
+        }
       case 'match.error':
         // A stray duplicate request while we're already connected: not an error for the user.
         if (m['code'] == 'already_in_call' &&
@@ -260,6 +346,45 @@ class CallService extends ChangeNotifier {
         }
         errorCode = m['code'];
         _set(CallPhase.error);
+      case 'ring.outgoing':
+        if (phase == CallPhase.ringing && ringId == null) {
+          ringId = m['ring_id'];
+          notifyListeners();
+        } else {
+          // Cancelled here before the server confirmed it.
+          _rt.send({'type': 'ring.cancel', 'ring_id': m['ring_id']});
+        }
+      case 'ring.error':
+        if (phase == CallPhase.ringing) _ringFailed(m['code'] ?? '');
+      case 'ring.accepted':
+        if (phase == CallPhase.ringing && m['ring_id'] == ringId) {
+          _set(CallPhase.connecting);
+        }
+      case 'ring.incoming':
+        final p = Map<String, dynamic>.from(m['from']);
+        incoming = IncomingRing(
+          m['ring_id'],
+          Peer(
+            p['id'],
+            p['display_name'] ?? '',
+            p['gender'] ?? '',
+            p['avatar_url'],
+          ),
+        );
+        notifyListeners();
+      case 'ring.ended':
+        final id = m['ring_id'];
+        if (incoming?.id == id) {
+          incoming = null;
+          notifyListeners();
+        } else if (phase == CallPhase.ringing &&
+            (ringId == null || ringId == id)) {
+          if (m['reason'] != 'cancelled') _ringFailed('ring_${m['reason']}');
+        } else if (_friendCall &&
+            phase == CallPhase.connecting &&
+            callId == null) {
+          _ringFailed('ring_gone');
+        }
       case 'signal':
         if (m['call_id'] == callId) {
           await _onSignal(Map<String, dynamic>.from(m['data']));
