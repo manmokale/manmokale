@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +8,7 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../widgets/top_bar.dart';
 import 'chat_screen.dart';
 
 /// Friend requests and the friends list (most recent chat first).
@@ -19,7 +22,6 @@ class FriendsScreen extends StatefulWidget {
 class _FriendsScreenState extends State<FriendsScreen> {
   /// Wide screens: the chat open beside the list.
   String? _selected;
-  static const _twoPane = 900.0;
 
   @override
   void initState() {
@@ -55,7 +57,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
     final text = Theme.of(context).textTheme;
 
     final width = MediaQuery.sizeOf(context).width;
-    final wide = width >= _twoPane;
+    final wide = width >= kWideLayout;
     final selected = wide && fs.friend(_selected ?? '') != null
         ? _selected
         : null;
@@ -64,7 +66,9 @@ class _FriendsScreenState extends State<FriendsScreen> {
       onRefresh: _refresh,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+        padding: wide
+            ? const EdgeInsets.fromLTRB(16, 4, 16, 24)
+            : const EdgeInsets.fromLTRB(0, 8, 0, 24),
         children: [
           if (fs.loaded)
             Card(
@@ -163,7 +167,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 borderRadius: BorderRadius.circular(16),
               ),
               selected: f.person.id == selected,
-              selectedTileColor: AppColors.violet.withValues(alpha: 0.08),
+              selectedTileColor: AppColors.violet.withValues(alpha: 0.14),
               onTap: () => wide
                   ? setState(() => _selected = f.person.id)
                   : Navigator.of(context).push(
@@ -303,70 +307,53 @@ class _FriendsScreenState extends State<FriendsScreen> {
     if (!wide) {
       // Phones: the list; mid-size screens: the list, centred.
       return Scaffold(
-        appBar: AppBar(title: Text(i18n.t('friends_title'))),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: list,
-          ),
-        ),
+        backgroundColor: Colors.transparent,
+        body: Frame(maxWidth: kColumnWidth, child: list),
       );
     }
 
     // Desktop: list on the left, the open chat on the right.
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Material(
-              color: Colors.white.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(24),
-              clipBehavior: Clip.antiAlias,
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 360,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 12, 16, 4),
-                          child: Row(
-                            children: [
-                              if (Navigator.of(context).canPop())
-                                const BackButton(),
-                              const SizedBox(width: 8),
-                              Text(
-                                i18n.t('friends_title'),
-                                style: text.titleLarge?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
+      backgroundColor: Colors.transparent,
+      body: Frame(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 24),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: kSideWidth,
+                child: _GlassPane(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 18, 16, 4),
+                        child: Text(
+                          i18n.t('friends_title'),
+                          style: text.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
-                        Expanded(child: list),
-                      ],
-                    ),
+                      ),
+                      Expanded(child: list),
+                    ],
                   ),
-                  VerticalDivider(
-                    width: 1,
-                    color: AppColors.muted.withValues(alpha: 0.15),
-                  ),
-                  Expanded(
-                    child: selected == null
-                        ? _EmptyPane(text: text, hint: i18n.t('pick_chat'))
-                        : ChatScreen(
-                            key: ValueKey(selected),
-                            friendId: selected,
-                            onClose: () => setState(() => _selected = null),
-                          ),
-                  ),
-                ],
+                ),
               ),
-            ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: _ChatPane(
+                  child: selected == null
+                      ? _EmptyPane(text: text, hint: i18n.t('pick_chat'))
+                      : ChatScreen(
+                          key: ValueKey(selected),
+                          friendId: selected,
+                          onClose: () => setState(() => _selected = null),
+                        ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -385,6 +372,51 @@ class _FriendsScreenState extends State<FriendsScreen> {
   );
 }
 
+/// Frosted panel, like the cards on Home.
+class _GlassPane extends StatelessWidget {
+  const _GlassPane({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(24),
+    child: BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.8)),
+        ),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// The chat side: a soft brand tint instead of a white sheet.
+class _ChatPane extends StatelessWidget {
+  const _ChatPane({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(24),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFFFEFF5), Color(0xFFF6F0FF), Color(0xFFEFEAFF)],
+        ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.violet.withValues(alpha: 0.10)),
+      ),
+      child: child,
+    ),
+  );
+}
+
 class _EmptyPane extends StatelessWidget {
   const _EmptyPane({required this.text, required this.hint});
   final TextTheme text;
@@ -395,13 +427,30 @@ class _EmptyPane extends StatelessWidget {
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(
-          Icons.forum_rounded,
-          size: 72,
-          color: AppColors.violet.withValues(alpha: 0.35),
+        Container(
+          width: 112,
+          height: 112,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: AppColors.brand,
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.violet.withValues(alpha: 0.3),
+                blurRadius: 30,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: const Icon(Icons.forum_rounded, size: 52, color: Colors.white),
         ),
-        const SizedBox(height: 14),
-        Text(hint, style: text.titleMedium?.copyWith(color: AppColors.muted)),
+        const SizedBox(height: 22),
+        Text(
+          hint,
+          style: text.titleLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+          ),
+        ),
       ],
     ),
   );

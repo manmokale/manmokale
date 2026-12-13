@@ -127,8 +127,14 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
+	received, earned, err := h.Repo.GiftTotals(ctx, uid)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
 	resp := map[string]any{
 		"stats": s,
+		"gifts": map[string]any{"received": received, "earned": earned},
 		"wallet": map[string]any{
 			"enabled":  h.Billing.Enabled,
 			"balance":  bal,

@@ -69,7 +69,7 @@ class _StatsScreenState extends State<StatsScreen> {
                         Row(
                           children: [
                             Expanded(
-                              child: _StatTile(
+                              child: StatTile(
                                 icon: Icons.call_rounded,
                                 label: i18n.t('calls_count'),
                                 value: '${s['calls_count']}',
@@ -78,7 +78,7 @@ class _StatsScreenState extends State<StatsScreen> {
                             ),
                             const SizedBox(width: 14),
                             Expanded(
-                              child: _StatTile(
+                              child: StatTile(
                                 icon: Icons.star_rounded,
                                 label: i18n.t('long_calls'),
                                 value: '${s['long_calls_count']}',
@@ -89,7 +89,7 @@ class _StatsScreenState extends State<StatsScreen> {
                         ),
                         if (wallet['enabled'] == true) ...[
                           const SizedBox(height: 14),
-                          _StatTile(
+                          StatTile(
                             icon: Icons.account_balance_wallet_rounded,
                             label: i18n.t('wallet_balance'),
                             value:
@@ -99,7 +99,7 @@ class _StatsScreenState extends State<StatsScreen> {
                         ],
                         if (earner != null) ...[
                           const SizedBox(height: 14),
-                          _EarnerCard(i18n: i18n, stats: s, earner: earner),
+                          EarnerCard(i18n: i18n, stats: s, earner: earner),
                         ],
                       ],
                     ),
@@ -162,8 +162,9 @@ class _BigStat extends StatelessWidget {
   }
 }
 
-class _StatTile extends StatelessWidget {
-  const _StatTile({
+class StatTile extends StatelessWidget {
+  const StatTile({
+    super.key,
     required this.icon,
     required this.label,
     required this.value,
@@ -206,8 +207,9 @@ class _StatTile extends StatelessWidget {
   }
 }
 
-class _EarnerCard extends StatelessWidget {
-  const _EarnerCard({
+class EarnerCard extends StatelessWidget {
+  const EarnerCard({
+    super.key,
     required this.i18n,
     required this.stats,
     required this.earner,

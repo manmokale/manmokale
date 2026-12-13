@@ -3,15 +3,20 @@ import 'package:provider/provider.dart';
 
 import '../services/friends.dart';
 import '../services/i18n.dart';
+import '../services/session.dart';
 import '../theme.dart';
+import '../widgets/fancy.dart';
+import '../widgets/top_bar.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
+import 'language_screen.dart';
 import 'profile_screen.dart';
+import 'stats_screen.dart';
+import 'wallet_screen.dart';
 
-/// The signed-in app. On phones: Home, Friends and Profile in a bottom bar,
-/// so the home header has room for the name (the wallet is the balance pill
-/// in the header). On wide screens (browser, tablet) the home header keeps
-/// its buttons and there is no bar.
+/// The signed-in app: Home, Friends, Wallet and Profile under one top bar
+/// that stays in the same place on every page. Wide screens switch pages
+/// from the top bar; phones also get a bottom bar.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -23,72 +28,114 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _tab = 0;
-  final _visited = <int>{0}; // tabs are built the first time they're opened
+  AppTab _tab = AppTab.home;
+  final _visited = <AppTab>{AppTab.home}; // built the first time they're opened
+
+  void _go(AppTab t) => setState(() {
+    _tab = t;
+    _visited.add(t);
+  });
+
+  void _menu(String v) {
+    switch (v) {
+      case 'profile':
+        _go(AppTab.profile);
+      case 'stats':
+        _push(const StatsScreen());
+      case 'language':
+        _push(const LanguageScreen(popOnDone: true));
+      case 'logout':
+        context.read<Session>().logout();
+    }
+  }
+
+  void _push(Widget page) =>
+      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+
+  Widget _page(AppTab t) => switch (t) {
+    AppTab.home => const HomeScreen(),
+    AppTab.friends => const FriendsScreen(),
+    AppTab.wallet => const WalletScreen(embedded: true),
+    AppTab.profile => const ProfileScreen(tab: true),
+  };
 
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= HomeShell.breakpoint;
-    if (wide) return const HomeScreen();
+    return Scaffold(
+      body: AuroraBackground(
+        child: SafeArea(
+          bottom: wide,
+          child: Column(
+            children: [
+              TopBar(tab: _tab, onTab: _go, wide: wide, onMenu: _menu),
+              Expanded(
+                child: IndexedStack(
+                  index: _tab.index,
+                  children: [
+                    for (final t in AppTab.values)
+                      _visited.contains(t) ? _page(t) : const SizedBox.shrink(),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: wide ? null : _BottomBar(tab: _tab, onTab: _go),
+    );
+  }
+}
 
+class _BottomBar extends StatelessWidget {
+  const _BottomBar({required this.tab, required this.onTab});
+  final AppTab tab;
+  final ValueChanged<AppTab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final badge = context.watch<FriendsService>().badge;
-    final pages = <Widget>[
-      const HomeScreen(compact: true),
-      const FriendsScreen(),
-      const ProfileScreen(tab: true),
-    ];
-    return Scaffold(
-      body: IndexedStack(
-        index: _tab,
-        children: [
-          for (var i = 0; i < pages.length; i++)
-            _visited.contains(i) ? pages[i] : const SizedBox.shrink(),
-        ],
+    Widget friends(bool selected) => Badge(
+      isLabelVisible: badge > 0,
+      label: Text(badge > 99 ? '99+' : '$badge'),
+      backgroundColor: AppColors.rose,
+      child: Icon(
+        selected ? Icons.people_alt_rounded : Icons.people_alt_outlined,
+        color: selected ? AppColors.rose : null,
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        height: 68,
-        backgroundColor: Colors.white,
-        indicatorColor: AppColors.rose.withValues(alpha: 0.14),
-        onDestinationSelected: (i) => setState(() {
-          _tab = i;
-          _visited.add(i);
-        }),
-        destinations: [
-          NavigationDestination(
-            icon: const Icon(Icons.home_outlined),
-            selectedIcon: const Icon(Icons.home_rounded, color: AppColors.rose),
-            label: i18n.t('nav_home'),
+    );
+    return NavigationBar(
+      selectedIndex: tab.index,
+      height: 68,
+      backgroundColor: Colors.white,
+      indicatorColor: AppColors.rose.withValues(alpha: 0.14),
+      onDestinationSelected: (i) => onTab(AppTab.values[i]),
+      destinations: [
+        NavigationDestination(
+          icon: const Icon(Icons.home_outlined),
+          selectedIcon: const Icon(Icons.home_rounded, color: AppColors.rose),
+          label: i18n.t('nav_home'),
+        ),
+        NavigationDestination(
+          icon: friends(false),
+          selectedIcon: friends(true),
+          label: i18n.t('friends_title'),
+        ),
+        NavigationDestination(
+          icon: const Icon(Icons.account_balance_wallet_outlined),
+          selectedIcon: const Icon(
+            Icons.account_balance_wallet_rounded,
+            color: AppColors.rose,
           ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: badge > 0,
-              label: Text(badge > 99 ? '99+' : '$badge'),
-              backgroundColor: AppColors.rose,
-              child: const Icon(Icons.people_alt_outlined),
-            ),
-            selectedIcon: Badge(
-              isLabelVisible: badge > 0,
-              label: Text(badge > 99 ? '99+' : '$badge'),
-              backgroundColor: AppColors.rose,
-              child: const Icon(
-                Icons.people_alt_rounded,
-                color: AppColors.rose,
-              ),
-            ),
-            label: i18n.t('friends_title'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.person_outline_rounded),
-            selectedIcon: const Icon(
-              Icons.person_rounded,
-              color: AppColors.rose,
-            ),
-            label: i18n.t('nav_profile'),
-          ),
-        ],
-      ),
+          label: i18n.t('wallet_title'),
+        ),
+        NavigationDestination(
+          icon: const Icon(Icons.person_outline_rounded),
+          selectedIcon: const Icon(Icons.person_rounded, color: AppColors.rose),
+          label: i18n.t('nav_profile'),
+        ),
+      ],
     );
   }
 }

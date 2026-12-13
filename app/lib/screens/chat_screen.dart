@@ -178,8 +178,13 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     }
 
+    // Inside the desktop Friends page: let the pane's tint show through.
+    final embedded = widget.onClose != null;
     return Scaffold(
+      backgroundColor: embedded ? Colors.transparent : null,
       appBar: AppBar(
+        backgroundColor: embedded ? Colors.white.withValues(alpha: 0.6) : null,
+        surfaceTintColor: embedded ? Colors.transparent : null,
         automaticallyImplyLeading: widget.onClose == null,
         titleSpacing: widget.onClose == null ? 0 : 16,
         title: Row(

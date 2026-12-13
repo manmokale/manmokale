@@ -4,11 +4,16 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
+import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../widgets/top_bar.dart';
+import 'call_screen.dart' show formatDuration;
 import 'crop_screen.dart';
+import 'stats_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
@@ -30,17 +35,56 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _busy = false;
   bool _photoBusy = false;
 
+  /// The Profile tab opens read-only; first-time setup is a form at once.
+  late bool _editing = !widget.tab;
+
+  // Talk and earning stats, shown on the Profile tab.
+  Future<Map<String, dynamic>>? _stats;
+  CallService? _calls;
+  CallPhase _lastPhase = CallPhase.idle;
+
   @override
   void initState() {
     super.initState();
+    _loadFields();
+    if (widget.tab) {
+      _stats = context.read<Session>().stats();
+      // New totals after every call.
+      _calls = context.read<CallService>()..addListener(_onCall);
+    }
+  }
+
+  void _onCall() {
+    final p = _calls!.phase;
+    if (p == CallPhase.ended && _lastPhase != CallPhase.ended && mounted) {
+      setState(() => _stats = context.read<Session>().stats());
+    }
+    _lastPhase = p;
+  }
+
+  @override
+  void dispose() {
+    _calls?.removeListener(_onCall);
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _loadFields() {
     final me = context.read<Session>().me;
     if (me != null) {
       _name.text = me.displayName;
       _gender = me.gender.isEmpty ? null : me.gender;
       _birthYear = me.birthYear > 0 ? me.birthYear : null;
-      _langs.addAll(me.languages);
+      _langs
+        ..clear()
+        ..addAll(me.languages);
     }
   }
+
+  void _cancelEdit() => setState(() {
+    _loadFields();
+    _editing = false;
+  });
 
   bool get _ready =>
       _name.text.trim().isNotEmpty &&
@@ -64,6 +108,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
         uiLanguage: i18n.lang ?? 'en',
       );
       if (widget.popOnDone) nav.pop();
+      if (widget.tab && mounted) {
+        setState(() => _editing = false);
+        messenger.showSnackBar(
+          SnackBar(content: Text(i18n.t('profile_saved'))),
+        );
+      }
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
     } finally {
@@ -140,184 +190,541 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final thisYear = DateTime.now().year;
     final name = _name.text.trim();
 
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: AppBar(
-        title: Text(
-          i18n.t(
-            widget.popOnDone || widget.tab ? 'my_profile' : 'profile_title',
-          ),
-        ),
-      ),
-      body: AuroraBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                children: [
-                  Center(
-                    child: GestureDetector(
-                      onTap: _photoBusy ? null : _pickPhoto,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          GradientAvatar(
-                            name: name,
-                            size: 112,
-                            imageUrl: avatarUrl,
-                          ),
-                          if (_photoBusy)
-                            const Positioned.fill(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.black38,
-                                ),
-                                child: Center(
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            right: -2,
-                            bottom: -2,
-                            child: Container(
-                              padding: const EdgeInsets.all(8),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: const LinearGradient(
-                                  colors: [AppColors.rose, AppColors.violet],
-                                ),
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 3,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.photo_camera_rounded,
-                                size: 18,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                        ],
+    final photo = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: GestureDetector(
+            onTap: _photoBusy ? null : _pickPhoto,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                GradientAvatar(name: name, size: 112, imageUrl: avatarUrl),
+                if (_photoBusy)
+                  const Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.black38,
+                      ),
+                      child: Center(
+                        child: CircularProgressIndicator(color: Colors.white),
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Center(
-                    child: TextButton(
-                      onPressed: _photoBusy ? null : _pickPhoto,
-                      child: Text(
-                        i18n.t(
-                          (avatarUrl ?? '').isEmpty
-                              ? 'add_photo'
-                              : 'change_photo',
-                        ),
+                Positioned(
+                  right: -2,
+                  bottom: -2,
+                  child: Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [AppColors.rose, AppColors.violet],
                       ),
+                      border: Border.all(color: Colors.white, width: 3),
+                    ),
+                    child: const Icon(
+                      Icons.photo_camera_rounded,
+                      size: 18,
+                      color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SectionLabel(i18n.t('display_name')),
-                        TextField(
-                          controller: _name,
-                          maxLength: 30,
-                          style: text.titleMedium,
-                          decoration: const InputDecoration(
-                            prefixIcon: Icon(Icons.person_rounded),
-                            counterText: '',
-                          ),
-                          onChanged: (_) => setState(() {}),
-                        ),
-                        const SizedBox(height: 20),
-                        SectionLabel(i18n.t('gender')),
-                        Row(
-                          children: [
-                            for (final (g, icon) in [
-                              ('male', Icons.male_rounded),
-                              ('female', Icons.female_rounded),
-                              ('other', Icons.transgender_rounded),
-                            ]) ...[
-                              Expanded(
-                                child: ChoiceTile(
-                                  label: i18n.t('gender_$g'),
-                                  icon: icon,
-                                  selected: _gender == g,
-                                  onTap: () => setState(() => _gender = g),
-                                ),
-                              ),
-                              if (g != 'other') const SizedBox(width: 10),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 20),
-                        SectionLabel(i18n.t('birth_year')),
-                        DropdownButtonFormField<int>(
-                          initialValue: _birthYear,
-                          borderRadius: BorderRadius.circular(16),
-                          menuMaxHeight: 320,
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.cake_rounded),
-                            helperText: i18n.t('age_error'),
-                            helperMaxLines: 2,
-                          ),
-                          items: [
-                            for (var y = thisYear - 18; y >= thisYear - 80; y--)
-                              DropdownMenuItem(value: y, child: Text('$y')),
-                          ],
-                          onChanged: (v) => setState(() => _birthYear = v),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  GlassCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SectionLabel(i18n.t('languages_you_speak')),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final l in i18n.talkLanguages)
-                              FilterChip(
-                                label: Text(l.native),
-                                selected: _langs.contains(l.code),
-                                onSelected: (on) => setState(() {
-                                  if (on && _langs.length < 5) {
-                                    _langs.add(l.code);
-                                  } else {
-                                    _langs.remove(l.code);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  GradientButton(
-                    label: i18n.t('save'),
-                    icon: Icons.check_rounded,
-                    loading: _busy,
-                    onPressed: _ready ? _save : null,
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
+        const SizedBox(height: 8),
+        Center(
+          child: TextButton(
+            onPressed: _photoBusy ? null : _pickPhoto,
+            child: Text(
+              i18n.t((avatarUrl ?? '').isEmpty ? 'add_photo' : 'change_photo'),
+            ),
+          ),
+        ),
+      ],
+    );
+    final basics = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(i18n.t('display_name')),
+          TextField(
+            controller: _name,
+            maxLength: 30,
+            style: text.titleMedium,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.person_rounded),
+              counterText: '',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 20),
+          SectionLabel(i18n.t('gender')),
+          Row(
+            children: [
+              for (final (g, icon) in [
+                ('male', Icons.male_rounded),
+                ('female', Icons.female_rounded),
+                ('other', Icons.transgender_rounded),
+              ]) ...[
+                Expanded(
+                  child: ChoiceTile(
+                    label: i18n.t('gender_$g'),
+                    icon: icon,
+                    selected: _gender == g,
+                    onTap: () => setState(() => _gender = g),
+                  ),
+                ),
+                if (g != 'other') const SizedBox(width: 10),
+              ],
+            ],
+          ),
+          const SizedBox(height: 20),
+          SectionLabel(i18n.t('birth_year')),
+          DropdownButtonFormField<int>(
+            initialValue: _birthYear,
+            borderRadius: BorderRadius.circular(16),
+            menuMaxHeight: 320,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.cake_rounded),
+              helperText: i18n.t('age_error'),
+              helperMaxLines: 2,
+            ),
+            items: [
+              for (var y = thisYear - 18; y >= thisYear - 80; y--)
+                DropdownMenuItem(value: y, child: Text('$y')),
+            ],
+            onChanged: (v) => setState(() => _birthYear = v),
+          ),
+        ],
       ),
+    );
+    final langs = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(i18n.t('languages_you_speak')),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final l in i18n.talkLanguages)
+                FilterChip(
+                  label: Text(l.native),
+                  selected: _langs.contains(l.code),
+                  onSelected: (on) => setState(() {
+                    if (on && _langs.length < 5) {
+                      _langs.add(l.code);
+                    } else {
+                      _langs.remove(l.code);
+                    }
+                  }),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+    final save = GradientButton(
+      label: i18n.t('save'),
+      icon: Icons.check_rounded,
+      loading: _busy,
+      onPressed: _ready ? _save : null,
+    );
+    if (widget.tab && !_editing) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: _view(i18n, text, photo),
+      );
+    }
+    final actions = widget.tab
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              save,
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _busy ? null : _cancelEdit,
+                child: Text(i18n.t('cancel')),
+              ),
+            ],
+          )
+        : save;
+
+    final wide = widget.tab && MediaQuery.sizeOf(context).width >= kWideLayout;
+    final Widget content;
+    if (wide) {
+      // Desktop: photo and basics on the left, languages and save on the right.
+      content = Frame(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: kSideWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [photo, const SizedBox(height: 24), basics],
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [langs, const SizedBox(height: 28), actions],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    } else {
+      content = Frame(
+        maxWidth: widget.tab ? kColumnWidth : 560,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+          children: [
+            photo,
+            const SizedBox(height: 24),
+            basics,
+            const SizedBox(height: 16),
+            langs,
+            const SizedBox(height: 28),
+            actions,
+          ],
+        ),
+      );
+    }
+
+    // As a tab, HomeShell draws the top bar and the background.
+    if (widget.tab) {
+      return Scaffold(backgroundColor: Colors.transparent, body: content);
+    }
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        title: Text(i18n.t(widget.popOnDone ? 'my_profile' : 'profile_title')),
+      ),
+      body: AuroraBackground(child: SafeArea(child: content)),
+    );
+  }
+
+  /// Read-only profile with an Edit button (the Profile tab).
+  Widget _view(I18n i18n, TextTheme text, Widget photo) {
+    final me = context.watch<Session>().me!;
+    final age = me.birthYear > 0 ? DateTime.now().year - me.birthYear : null;
+    final subtitle = [
+      if (me.gender.isNotEmpty) i18n.t('gender_${me.gender}'),
+      if (age != null) i18n.t('age_years', {'age': '$age'}),
+    ].join(' · ');
+
+    final summary = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          photo,
+          const SizedBox(height: 8),
+          Text(
+            me.displayName,
+            textAlign: TextAlign.center,
+            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          if (subtitle.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: text.bodyLarge?.copyWith(color: AppColors.muted),
+            ),
+          ],
+          const SizedBox(height: 22),
+          GradientButton(
+            label: i18n.t('edit_profile'),
+            icon: Icons.edit_rounded,
+            onPressed: () => setState(() => _editing = true),
+          ),
+        ],
+      ),
+    );
+
+    Widget row(IconData icon, String label, Widget value) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.violet.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 20, color: AppColors.violet),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  label,
+                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+                ),
+                const SizedBox(height: 4),
+                value,
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    final value = text.titleMedium?.copyWith(fontWeight: FontWeight.w600);
+    final divider = Divider(
+      height: 1,
+      color: AppColors.muted.withValues(alpha: 0.15),
+    );
+    final details = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          row(
+            Icons.person_rounded,
+            i18n.t('display_name'),
+            Text(me.displayName, style: value),
+          ),
+          divider,
+          row(
+            Icons.wc_rounded,
+            i18n.t('gender_label'),
+            Text(
+              me.gender.isEmpty ? '—' : i18n.t('gender_${me.gender}'),
+              style: value,
+            ),
+          ),
+          divider,
+          row(
+            Icons.cake_rounded,
+            i18n.t('birth_year'),
+            Text(
+              age == null
+                  ? '—'
+                  : '${me.birthYear} · ${i18n.t('age_years', {'age': '$age'})}',
+              style: value,
+            ),
+          ),
+          divider,
+          row(
+            Icons.translate_rounded,
+            i18n.t('languages_you_speak'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final l in me.languages)
+                  Chip(
+                    label: Text(i18n.languageName(l)),
+                    backgroundColor: AppColors.rose.withValues(alpha: 0.08),
+                    side: BorderSide(
+                      color: AppColors.rose.withValues(alpha: 0.25),
+                    ),
+                    shape: const StadiumBorder(),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
+    Widget part(bool earnings) => FutureBuilder<Map<String, dynamic>>(
+      future: _stats,
+      builder: (context, snap) => snap.hasData
+          ? _statsSection(
+              i18n,
+              text,
+              snap.data!,
+              earnings: earnings,
+              // On desktop "Your stats" heads the right column.
+              flushTop: wide && !earnings,
+            )
+          : const SizedBox.shrink(),
+    );
+    final stats = part(false);
+    final earnings = part(true);
+
+    if (wide) {
+      return Frame(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: kSideWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [summary, const SizedBox(height: 16), details],
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [stats, earnings],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+    return Frame(
+      maxWidth: kColumnWidth,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+        children: [
+          summary,
+          const SizedBox(height: 16),
+          details,
+          stats,
+          earnings,
+        ],
+      ),
+    );
+  }
+
+  /// Talk totals and how close I am to earning.
+  Widget _statsSection(
+    I18n i18n,
+    TextTheme text,
+    Map<String, dynamic> d, {
+    required bool earnings,
+    bool flushTop = false,
+  }) {
+    final st = Map<String, dynamic>.from(d['stats'] ?? const {});
+    final earner = d['earner'] == null
+        ? null
+        : Map<String, dynamic>.from(d['earner']);
+    final gifts = Map<String, dynamic>.from(d['gifts'] ?? const {});
+    final wallet = context.watch<WalletService>();
+    int n(Map m, String k) => (m[k] as num?)?.toInt() ?? 0;
+    final earned = n(gifts, 'earned');
+    final received = n(gifts, 'received');
+    final keepPct = (10000 - wallet.platformCutBps) ~/ 100;
+
+    Widget pair(Widget a, Widget b) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: a),
+        const SizedBox(width: 14),
+        Expanded(child: b),
+      ],
+    );
+    Widget heading(String t, {bool first = false}) => Padding(
+      padding: EdgeInsets.fromLTRB(4, first ? 4 : 24, 4, 12),
+      child: Text(
+        t,
+        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    );
+
+    if (!earnings) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading(i18n.t('your_stats'), first: flushTop),
+          pair(
+            StatTile(
+              icon: Icons.graphic_eq_rounded,
+              label: i18n.t('total_talk'),
+              value: formatDuration(n(st, 'total_seconds')),
+              colors: AppColors.forName('a'),
+            ),
+            StatTile(
+              icon: Icons.call_rounded,
+              label: i18n.t('calls_count'),
+              value: '${n(st, 'calls_count')}',
+              colors: AppColors.forName('b'),
+            ),
+          ),
+          const SizedBox(height: 14),
+          pair(
+            StatTile(
+              icon: Icons.star_rounded,
+              label: i18n.t('long_calls'),
+              value: '${n(st, 'long_calls_count')}',
+              colors: AppColors.forName('c'),
+            ),
+            StatTile(
+              icon: Icons.timer_rounded,
+              label: i18n.t('longest_call'),
+              value: formatDuration(n(st, 'longest_call_seconds')),
+              colors: AppColors.forName('d'),
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        heading(i18n.t('earnings')),
+        if (wallet.giftsEnabled)
+          GlassCard(
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.warm,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text('🎁', style: TextStyle(fontSize: 26)),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i18n.t('gifts_earned'),
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                      Text(
+                        wallet.format(earned),
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        received == 0
+                            ? '${i18n.t('earn_with_gifts')} ${i18n.t('gift_share', {'pct': '$keepPct'})}'
+                            : '${i18n.t('gifts_received_n', {'n': '$received'})} · ${i18n.t('gift_share', {'pct': '$keepPct'})}',
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        if (earner != null) ...[
+          const SizedBox(height: 14),
+          EarnerCard(i18n: i18n, stats: st, earner: earner),
+        ],
+      ],
     );
   }
 }

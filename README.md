@@ -24,6 +24,14 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
 ### Run in the browser instead
 
 ```bash
+make dev     # backend in Docker + app in Chrome with hot reload (http://localhost:5050)
+make web     # same, but a release web build served at http://localhost:5050
+make stop    # stop the backend; see the Makefile for logs, test, e2e and ports
+```
+
+Or by hand:
+
+```bash
 BACKEND_PORT=8095 docker compose -f deploy/docker-compose.yml up -d --build   # pick any free port
 cd app
 flutter build web --dart-define=API_BASE_URL=http://localhost:8095

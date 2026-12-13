@@ -16,18 +16,11 @@ import '../theme.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
-import 'language_screen.dart';
-import 'profile_screen.dart';
-import 'friends_screen.dart';
-import 'wallet_screen.dart';
-import 'stats_screen.dart';
+import '../widgets/top_bar.dart';
 
+/// The Home page inside HomeShell (which draws the top bar).
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.compact = false});
-
-  /// Inside the phone layout's bottom bar: the header drops the buttons
-  /// that the bar already has.
-  final bool compact;
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -117,9 +110,6 @@ class _HomeScreenState extends State<HomeScreen> {
     await CallUi.open();
   }
 
-  void _open(Widget page) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
@@ -129,215 +119,133 @@ class _HomeScreenState extends State<HomeScreen> {
     _langs.removeWhere((l) => !me.languages.contains(l));
     if (_langs.isEmpty) _langs = List.of(me.languages);
 
-    return Scaffold(
-      body: AuroraBackground(
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: RefreshIndicator(
-                onRefresh: _refresh,
-                child: ListView(
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+    final prefs = GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SectionLabel(i18n.t('talk_to')),
+          Row(
+            children: [
+              for (final (w, icon, grad) in [
+                ('female', Icons.face_3_rounded, AppColors.brand),
+                (
+                  'male',
+                  Icons.face_6_rounded,
+                  const LinearGradient(
+                    colors: [AppColors.violet, Color(0xFF40C4FF)],
+                  ),
+                ),
+                ('any', Icons.diversity_3_rounded, AppColors.warm),
+              ]) ...[
+                Expanded(
+                  child: ChoiceTile(
+                    label: i18n.t('want_$w'),
+                    icon: icon,
+                    gradient: grad,
+                    selected: _want == w,
+                    onTap: () => setState(() => _want = w),
+                  ),
+                ),
+                if (w != 'any') const SizedBox(width: 10),
+              ],
+            ],
+          ),
+          const SizedBox(height: 22),
+          SectionLabel(i18n.t('talk_in')),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final code in me.languages)
+                FilterChip(
+                  label: Text(i18n.languageName(code)),
+                  selected: _langs.contains(code),
+                  onSelected: (on) => setState(() {
+                    if (on) {
+                      _langs.add(code);
+                    } else if (_langs.length > 1) {
+                      _langs.remove(code);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 22),
+          SectionLabel(i18n.t('distance')),
+          _DistanceToggle(
+            nearby: _nearby,
+            nearbyLabel: i18n.t('nearby'),
+            anywhereLabel: i18n.t('anywhere'),
+            onChanged: (v) => setState(() => _nearby = v),
+          ),
+        ],
+      ),
+    );
+    final find = _PulsingGlow(
+      child: GradientButton(
+        label: i18n.t('find_someone'),
+        icon: Icons.call_rounded,
+        height: 64,
+        onPressed: _find,
+      ),
+    );
+    const online = Align(alignment: Alignment.centerLeft, child: OnlineBadge());
+
+    final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
+    final Widget body = wide
+        // Desktop: the call side on the left, who to talk to on the right.
+        ? Frame(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _header(i18n, me, text),
-                    const SizedBox(height: 16),
-                    const Align(
-                      alignment: Alignment.centerLeft,
-                      child: OnlineBadge(),
-                    ),
-                    const SizedBox(height: 16),
-                    _hero(i18n, text),
-                    const SizedBox(height: 22),
-                    GlassCard(
+                    SizedBox(
+                      width: kSideWidth,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SectionLabel(i18n.t('talk_to')),
-                          Row(
-                            children: [
-                              for (final (w, icon, grad) in [
-                                (
-                                  'female',
-                                  Icons.face_3_rounded,
-                                  AppColors.brand,
-                                ),
-                                (
-                                  'male',
-                                  Icons.face_6_rounded,
-                                  const LinearGradient(
-                                    colors: [
-                                      AppColors.violet,
-                                      Color(0xFF40C4FF),
-                                    ],
-                                  ),
-                                ),
-                                (
-                                  'any',
-                                  Icons.diversity_3_rounded,
-                                  AppColors.warm,
-                                ),
-                              ]) ...[
-                                Expanded(
-                                  child: ChoiceTile(
-                                    label: i18n.t('want_$w'),
-                                    icon: icon,
-                                    gradient: grad,
-                                    selected: _want == w,
-                                    onTap: () => setState(() => _want = w),
-                                  ),
-                                ),
-                                if (w != 'any') const SizedBox(width: 10),
-                              ],
-                            ],
-                          ),
-                          const SizedBox(height: 22),
-                          SectionLabel(i18n.t('talk_in')),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final code in me.languages)
-                                FilterChip(
-                                  label: Text(i18n.languageName(code)),
-                                  selected: _langs.contains(code),
-                                  onSelected: (on) => setState(() {
-                                    if (on) {
-                                      _langs.add(code);
-                                    } else if (_langs.length > 1) {
-                                      _langs.remove(code);
-                                    }
-                                  }),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 22),
-                          SectionLabel(i18n.t('distance')),
-                          _DistanceToggle(
-                            nearby: _nearby,
-                            nearbyLabel: i18n.t('nearby'),
-                            anywhereLabel: i18n.t('anywhere'),
-                            onChanged: (v) => setState(() => _nearby = v),
-                          ),
+                          online,
+                          const SizedBox(height: 16),
+                          _hero(i18n, text),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 28),
-                    _PulsingGlow(
-                      child: GradientButton(
-                        label: i18n.t('find_someone'),
-                        icon: Icons.call_rounded,
-                        height: 64,
-                        onPressed: _find,
+                    const SizedBox(width: 24),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [prefs, const SizedBox(height: 28), find],
                       ),
                     ),
                   ],
                 ),
-              ),
+              ],
             ),
-          ),
-        ),
-      ),
+          )
+        : Frame(
+            maxWidth: kColumnWidth,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+              children: [
+                online,
+                const SizedBox(height: 16),
+                _hero(i18n, text),
+                const SizedBox(height: 22),
+                prefs,
+                const SizedBox(height: 28),
+                find,
+              ],
+            ),
+          );
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: RefreshIndicator(onRefresh: _refresh, child: body),
     );
   }
-
-  Widget _header(I18n i18n, Me me, TextTheme text) => Row(
-    children: [
-      // Tapping your photo or name opens your profile.
-      Expanded(
-        child: Tooltip(
-          message: i18n.t('my_profile'),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(32),
-            onTap: () => _open(const ProfileScreen(popOnDone: true)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Row(
-                children: [
-                  GradientAvatar(
-                    name: me.displayName,
-                    size: 48,
-                    ring: false,
-                    imageUrl: me.avatarUrl,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          i18n.t('app_name'),
-                          style: text.bodySmall?.copyWith(
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        Text(
-                          me.displayName,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-      // On phones Friends and Wallet live in the bottom bar (HomeShell),
-      // which leaves the header room for the name.
-      if (!widget.compact) ...[
-        _CircleIcon(
-          icon: Icons.people_alt_rounded,
-          tooltip: i18n.t('friends_title'),
-          badge: context.watch<FriendsService>().badge,
-          onTap: () => _open(const FriendsScreen()),
-        ),
-        const SizedBox(width: 8),
-      ],
-      // Wallet balance, always in view; tap for the wallet.
-      _BalancePill(onTap: () => _open(const WalletScreen())),
-      const SizedBox(width: 8),
-      PopupMenuButton<String>(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-        onSelected: (v) {
-          switch (v) {
-            case 'profile':
-              _open(const ProfileScreen(popOnDone: true));
-            case 'stats':
-              _open(const StatsScreen());
-            case 'language':
-              _open(const LanguageScreen(popOnDone: true));
-            case 'logout':
-              context.read<Session>().logout();
-          }
-        },
-        itemBuilder: (_) => [
-          _menu('profile', Icons.person_rounded, i18n.t('my_profile')),
-          _menu('stats', Icons.insights_rounded, i18n.t('stats_title')),
-          _menu('language', Icons.translate_rounded, i18n.t('choose_language')),
-          _menu('logout', Icons.logout_rounded, i18n.t('logout')),
-        ],
-        child: const _CircleIcon(icon: Icons.more_horiz_rounded),
-      ),
-    ],
-  );
-
-  PopupMenuItem<String> _menu(String v, IconData icon, String label) =>
-      PopupMenuItem(
-        value: v,
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: AppColors.violet),
-            const SizedBox(width: 12),
-            Text(label),
-          ],
-        ),
-      );
 
   Widget _hero(I18n i18n, TextTheme text) => Container(
     padding: const EdgeInsets.all(22),
@@ -386,76 +294,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     ),
   );
-}
-
-class _CircleIcon extends StatelessWidget {
-  const _CircleIcon({
-    required this.icon,
-    this.onTap,
-    this.tooltip,
-    this.badge = 0,
-  });
-  final IconData icon;
-  final VoidCallback? onTap;
-  final String? tooltip;
-  final int badge;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.85),
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.violet.withValues(alpha: 0.1),
-            blurRadius: 12,
-          ),
-        ],
-      ),
-      child: Icon(icon, color: AppColors.ink),
-    );
-    final Widget w = badge <= 0
-        ? c
-        : Stack(
-            clipBehavior: Clip.none,
-            children: [
-              c,
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  constraints: const BoxConstraints(minWidth: 20),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.brand,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.white, width: 1.5),
-                  ),
-                  child: Text(
-                    badge > 99 ? '99+' : '$badge',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          );
-    if (onTap == null) return w;
-    return Tooltip(
-      message: tooltip ?? '',
-      child: GestureDetector(onTap: onTap, child: w),
-    );
-  }
 }
 
 class _DistanceToggle extends StatelessWidget {
@@ -579,56 +417,3 @@ class _PulsingGlowState extends State<_PulsingGlow>
 }
 
 /// The wallet balance as a pill in the home header.
-class _BalancePill extends StatelessWidget {
-  const _BalancePill({required this.onTap});
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final wallet = context.watch<WalletService>();
-    if (!wallet.loaded || !wallet.enabled) return const SizedBox.shrink();
-    return Tooltip(
-      message: context.read<I18n>().t('wallet_title'),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(22),
-          onTap: onTap,
-          child: Ink(
-            height: 44,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(22),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.violet.withValues(alpha: 0.1),
-                  blurRadius: 12,
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.account_balance_wallet_rounded,
-                  size: 20,
-                  color: Color(0xFFE0A100),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  wallet.format(wallet.balance),
-                  style: const TextStyle(
-                    color: AppColors.ink,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}

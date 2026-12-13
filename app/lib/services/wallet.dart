@@ -29,6 +29,9 @@ class WalletService extends ChangeNotifier {
   bool enabled = false;
   bool testMode = false;
   bool giftsEnabled = false;
+
+  /// Share of a gift's price the platform keeps (basis points).
+  int platformCutBps = 0;
   int balance = 0;
   String currency = 'INR';
   List<int> topupAmounts = [];
@@ -41,6 +44,7 @@ class WalletService extends ChangeNotifier {
     enabled = d['enabled'] == true;
     testMode = d['test_mode'] == true;
     giftsEnabled = d['gifts_enabled'] == true;
+    platformCutBps = (d['platform_cut_bps'] as num?)?.toInt() ?? 0;
     balance = (d['balance'] as num).toInt();
     currency = d['currency'] ?? 'INR';
     topupAmounts = [

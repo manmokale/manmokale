@@ -203,6 +203,15 @@ func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
 	return &p, err
 }
 
+// GiftTotals: gifts received in calls and what they paid out (after the
+// platform cut; pending gifts are paid when their call ends).
+func (r *Repo) GiftTotals(ctx context.Context, id string) (received int, earned int64, err error) {
+	err = r.Pool.QueryRow(ctx, `
+		SELECT count(*), COALESCE(sum(net) FILTER (WHERE status='settled'), 0)
+		FROM gifts WHERE to_user=$1`, id).Scan(&received, &earned)
+	return received, earned, err
+}
+
 func (r *Repo) Stats(ctx context.Context, id string) (*Stats, error) {
 	var s Stats
 	err := r.Pool.QueryRow(ctx, `
