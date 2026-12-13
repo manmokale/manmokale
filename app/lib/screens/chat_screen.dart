@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'person_screen.dart';
+
 import '../services/call_service.dart';
 import '../services/friends.dart';
 import '../services/i18n.dart';
@@ -191,37 +193,47 @@ class _ChatScreenState extends State<ChatScreen> {
         surfaceTintColor: embedded ? Colors.transparent : null,
         automaticallyImplyLeading: widget.onClose == null,
         titleSpacing: widget.onClose == null ? 0 : 16,
-        title: Row(
-          children: [
-            GradientAvatar(
-              name: f.person.name,
-              size: 40,
-              ring: false,
-              imageUrl: f.person.avatarUrl,
+        // Tap the name or photo for their profile and stories.
+        title: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  PersonScreen(userId: f.person.id, name: f.person.name),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    f.person.name,
-                    style: text.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Text(
-                    i18n.t(f.online ? 'online' : 'offline'),
-                    style: text.bodySmall?.copyWith(
-                      color: f.online
-                          ? const Color(0xFF12A37A)
-                          : AppColors.muted,
-                    ),
-                  ),
-                ],
+          ),
+          child: Row(
+            children: [
+              GradientAvatar(
+                name: f.person.name,
+                size: 40,
+                ring: false,
+                imageUrl: f.person.avatarUrl,
               ),
-            ),
-          ],
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      f.person.name,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      i18n.t(f.online ? 'online' : 'offline'),
+                      style: text.bodySmall?.copyWith(
+                        color: f.online
+                            ? const Color(0xFF12A37A)
+                            : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           _CallAction(

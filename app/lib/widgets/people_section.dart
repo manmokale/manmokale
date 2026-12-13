@@ -7,9 +7,11 @@ import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/wallet.dart';
+import '../screens/person_screen.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
+import '../widgets/story_viewer.dart';
 
 /// A public profile: anyone can call them, at their rate, while they take calls.
 class PublicPerson {
@@ -27,6 +29,8 @@ class PublicPerson {
   bool get online => json['online'] == true;
   bool get available => json['available'] == true;
   bool get friend => json['friend'] == true;
+  int get stories => (json['stories'] as num?)?.toInt() ?? 0;
+  bool get unseenStories => json['unseen_stories'] == true;
 
   Peer get peer => Peer(id, name, gender, avatarUrl, rate);
 }
@@ -80,19 +84,15 @@ class PeopleSectionState extends State<PeopleSection> {
 
   void _call(PublicPerson p) => startDirectCall(context, p.peer);
 
-  void _open(PublicPerson p) => showModalBottomSheet(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    constraints: const BoxConstraints(maxWidth: 520),
-    builder: (_) => _ProfileSheet(
-      person: p,
-      onCall: () {
-        Navigator.pop(context);
-        _call(p);
-      },
-    ),
-  );
+  /// Opens their profile; back on Home, the list refreshes (story rings).
+  Future<void> _open(PublicPerson p) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PersonScreen(userId: p.id, name: p.name),
+      ),
+    );
+    reload();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -214,80 +214,6 @@ class _PersonCard extends StatelessWidget {
   }
 }
 
-class _ProfileSheet extends StatelessWidget {
-  const _ProfileSheet({required this.person, required this.onCall});
-  final PublicPerson person;
-  final VoidCallback onCall;
-
-  @override
-  Widget build(BuildContext context) {
-    final i18n = context.watch<I18n>();
-    final text = Theme.of(context).textTheme;
-    final p = person;
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        24,
-        12,
-        24,
-        24 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: AppColors.muted.withValues(alpha: 0.3),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 20),
-          _Avatar(person: p, size: 96),
-          const SizedBox(height: 12),
-          Text(
-            p.age > 0 ? '${p.name}, ${p.age}' : p.name,
-            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          _Status(person: p, center: true),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            alignment: WrapAlignment.center,
-            children: [
-              _RateChip(rate: p.rate),
-              for (final l in p.languages)
-                Chip(
-                  label: Text(i18n.languageName(l)),
-                  visualDensity: VisualDensity.compact,
-                ),
-            ],
-          ),
-          if (p.bio.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              p.bio,
-              textAlign: TextAlign.center,
-              style: text.bodyLarge?.copyWith(color: AppColors.ink),
-            ),
-          ],
-          const SizedBox(height: 22),
-          SizedBox(
-            width: double.infinity,
-            child: _CallButton(person: p, onCall: onCall, big: true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Avatar extends StatelessWidget {
   const _Avatar({required this.person, required this.size});
   final PublicPerson person;
@@ -296,7 +222,13 @@ class _Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Stack(
     children: [
-      GradientAvatar(name: person.name, size: size, imageUrl: person.avatarUrl),
+      StoryRingAvatar(
+        name: person.name,
+        size: size,
+        imageUrl: person.avatarUrl,
+        stories: person.stories,
+        unseen: person.unseenStories,
+      ),
       if (person.online)
         Positioned(
           right: size * 0.02,
@@ -316,9 +248,8 @@ class _Avatar extends StatelessWidget {
 }
 
 class _Status extends StatelessWidget {
-  const _Status({required this.person, this.center = false});
+  const _Status({required this.person});
   final PublicPerson person;
-  final bool center;
 
   @override
   Widget build(BuildContext context) {
@@ -330,7 +261,6 @@ class _Status extends StatelessWidget {
         : (i18n.t('people_offline'), AppColors.muted);
     return Text(
       label,
-      textAlign: center ? TextAlign.center : null,
       style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13),
     );
   }
@@ -363,14 +293,9 @@ class _RateChip extends StatelessWidget {
 }
 
 class _CallButton extends StatelessWidget {
-  const _CallButton({
-    required this.person,
-    required this.onCall,
-    this.big = false,
-  });
+  const _CallButton({required this.person, required this.onCall});
   final PublicPerson person;
   final VoidCallback onCall;
-  final bool big;
 
   @override
   Widget build(BuildContext context) {
@@ -384,9 +309,7 @@ class _CallButton extends StatelessWidget {
     if (!p.available) {
       return OutlinedButton.icon(
         onPressed: null,
-        style: OutlinedButton.styleFrom(
-          minimumSize: Size.fromHeight(big ? 52 : 40),
-        ),
+        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
         icon: const Icon(Icons.call_end_rounded, size: 18),
         label: Text(
           p.online
@@ -400,7 +323,7 @@ class _CallButton extends StatelessWidget {
     return GradientButton(
       label: label,
       icon: Icons.call_rounded,
-      height: big ? 52 : 40,
+      height: 40,
       onPressed: onCall,
     );
   }

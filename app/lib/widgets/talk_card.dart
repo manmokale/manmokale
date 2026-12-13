@@ -7,8 +7,8 @@ import '../services/wallet.dart';
 import '../theme.dart';
 import 'fancy.dart';
 
-/// How I take paid calls: listed on People, my per-minute rate, and a short
-/// intro people see. ("Take calls" itself is switched on Home.)
+/// How I take paid calls: listed on People and my per-minute rate. ("Take
+/// calls" is switched on Home; the intro is edited with the profile.)
 class TalkCard extends StatefulWidget {
   const TalkCard({super.key});
 
@@ -19,37 +19,27 @@ class TalkCard extends StatefulWidget {
 class _TalkCardState extends State<TalkCard> {
   late bool _public;
   late int _rate;
-  final _bio = TextEditingController();
   bool _saving = false;
 
   @override
   void initState() {
     super.initState();
     _fromMe();
-    _bio.addListener(() => setState(() {}));
   }
 
   void _fromMe() {
     final me = context.read<Session>().me!;
     _public = me.publicProfile;
     _rate = me.ratePerMinute;
-    _bio.text = me.bio;
   }
-
-  void _resetBio() => _bio.text = context.read<Session>().me!.bio;
 
   @override
   void dispose() {
-    _bio.dispose();
     super.dispose();
   }
 
-  /// Only the intro needs Save; the switch and the rate save as they change.
-  bool get _dirty => _bio.text.trim() != context.read<Session>().me!.bio;
-
-  /// Saves at once. [bio] is the saved intro unless Save was pressed, so an
-  /// intro still being typed isn't sent by flipping the switch.
-  Future<void> _save({bool? public, int? rate, bool withBio = false}) async {
+  /// Saves the switch or the rate as soon as it changes.
+  Future<void> _save({bool? public, int? rate}) async {
     final i18n = context.read<I18n>();
     final session = context.read<Session>();
     final messenger = ScaffoldMessenger.of(context);
@@ -63,7 +53,7 @@ class _TalkCardState extends State<TalkCard> {
       await session.saveTalk(
         public: _public,
         rate: _rate,
-        bio: withBio ? _bio.text.trim() : session.me!.bio,
+        bio: session.me!.bio,
       );
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('talk_saved'))));
@@ -158,37 +148,6 @@ class _TalkCardState extends State<TalkCard> {
             Text(
               i18n.t('talk_rate_hint', {'pct': '$keepPct'}),
               style: text.bodySmall?.copyWith(color: AppColors.muted),
-            ),
-          ],
-          const SizedBox(height: 16),
-          TextField(
-            controller: _bio,
-            maxLength: 200,
-            minLines: 2,
-            maxLines: 4,
-            decoration: InputDecoration(
-              labelText: i18n.t('talk_bio'),
-              hintText: i18n.t('talk_bio_hint'),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-            ),
-          ),
-          if (_dirty) ...[
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                TextButton(
-                  onPressed: _saving ? null : () => setState(_resetBio),
-                  child: Text(i18n.t('cancel')),
-                ),
-                const Spacer(),
-                FilledButton.icon(
-                  onPressed: _saving ? null : () => _save(withBio: true),
-                  icon: const Icon(Icons.check_rounded),
-                  label: Text(i18n.t('save')),
-                ),
-              ],
             ),
           ],
         ],

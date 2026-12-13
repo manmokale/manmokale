@@ -164,6 +164,10 @@ func run(cfgPath string) error {
 	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub}
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
+	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}
+	if store != nil {
+		go socialSvc.RunStoryExpiry(ctx, store)
+	}
 	walletH := &wallet.Handler{Svc: wallets, Ledger: ledger}
 
 	r := chi.NewRouter()
@@ -192,6 +196,11 @@ func run(cfgPath string) error {
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Put("/me/talk", userH.UpdateTalk)
 			r.Get("/people", socialH.People)
+			r.Get("/users/{id}/profile", socialH.Profile)
+			r.Get("/me/stories", storyH.Mine)
+			r.Post("/me/stories", storyH.Add)
+			r.Delete("/me/stories/{id}", storyH.Delete)
+			r.Post("/stories/{id}/seen", storyH.Seen)
 			r.Get("/me/stats", userH.GetStats)
 			r.Post("/me/avatar", userH.UploadAvatar)
 			r.Delete("/me/avatar", userH.DeleteAvatar)

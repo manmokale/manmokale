@@ -10,6 +10,7 @@ import '../services/session.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../widgets/my_stories.dart';
 import '../widgets/talk_card.dart';
 import '../widgets/top_bar.dart';
 import 'call_screen.dart' show formatDuration;
@@ -19,11 +20,19 @@ import 'stats_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.popOnDone = false, this.tab = false});
+  const ProfileScreen({
+    super.key,
+    this.popOnDone = false,
+    this.tab = false,
+    this.active = false,
+  });
   final bool popOnDone;
 
   /// Shown as the Profile tab of the bottom bar (editing, not first setup).
   final bool tab;
+
+  /// The Profile tab is the one on screen: stats reload each time it opens.
+  final bool active;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -31,6 +40,7 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final _name = TextEditingController();
+  final _bio = TextEditingController();
   String? _gender;
   int? _birthYear;
   final List<String> _langs = [];
@@ -56,6 +66,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
+  @override
+  void didUpdateWidget(ProfileScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.tab && widget.active && !old.active) _reloadStats();
+  }
+
+  void _reloadStats() =>
+      setState(() => _stats = context.read<Session>().stats());
+
   void _onCall() {
     final p = _calls!.phase;
     if (p == CallPhase.ended && _lastPhase != CallPhase.ended && mounted) {
@@ -68,6 +87,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void dispose() {
     _calls?.removeListener(_onCall);
     _name.dispose();
+    _bio.dispose();
     super.dispose();
   }
 
@@ -75,6 +95,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final me = context.read<Session>().me;
     if (me != null) {
       _name.text = me.displayName;
+      _bio.text = me.bio;
       _gender = me.gender.isEmpty ? null : me.gender;
       _birthYear = me.birthYear > 0 ? me.birthYear : null;
       _langs
@@ -109,6 +130,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
         languages: _langs,
         uiLanguage: i18n.lang ?? 'en',
       );
+      final me = session.me!;
+      if (_bio.text.trim() != me.bio) {
+        await session.saveTalk(
+          public: me.publicProfile,
+          rate: me.ratePerMinute,
+          bio: _bio.text.trim(),
+        );
+      }
       if (widget.popOnDone) nav.pop();
       if (widget.tab && mounted) {
         setState(() => _editing = false);
@@ -264,6 +293,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 20),
+          SectionLabel(i18n.t('talk_bio')),
+          TextField(
+            controller: _bio,
+            maxLength: 200,
+            minLines: 2,
+            maxLines: 4,
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.format_quote_rounded),
+              hintText: i18n.t('talk_bio_hint'),
+            ),
+          ),
+          const SizedBox(height: 12),
           SectionLabel(i18n.t('gender')),
           Row(
             children: [
@@ -445,6 +486,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
               style: text.bodyLarge?.copyWith(color: AppColors.muted),
             ),
           ],
+          if (me.bio.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              me.bio,
+              textAlign: TextAlign.center,
+              style: text.bodyLarge?.copyWith(
+                color: AppColors.ink,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ],
           const SizedBox(height: 22),
           GradientButton(
             label: i18n.t('edit_profile'),
@@ -597,16 +649,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
     Widget part(bool earnings) => FutureBuilder<Map<String, dynamic>>(
       future: _stats,
-      builder: (context, snap) => snap.hasData
-          ? _statsSection(
-              i18n,
-              text,
-              snap.data!,
-              earnings: earnings,
-              // On desktop "Your stats" heads the right column.
-              flushTop: wide && !earnings,
-            )
-          : const SizedBox.shrink(),
+      builder: (context, snap) {
+        if (snap.hasData) {
+          return _statsSection(
+            i18n,
+            text,
+            snap.data!,
+            earnings: earnings,
+            // On desktop "Your stats" heads the right column.
+            flushTop: wide && !earnings,
+          );
+        }
+        // Loading shows nothing; a failure says so once (on the stats part).
+        if (!snap.hasError || earnings) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 16),
+          child: GlassCard(
+            padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    i18n.t('error_generic'),
+                    style: text.bodyMedium?.copyWith(color: AppColors.muted),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _reloadStats,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: Text(i18n.t('try_again')),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     final stats = part(false);
     final earnings = part(true);
@@ -625,6 +702,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       summary,
+                      const SizedBox(height: 16),
+                      const MyStoriesCard(),
                       const SizedBox(height: 16),
                       details,
                       const SizedBox(height: 16),
@@ -649,19 +728,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
     return Frame(
       maxWidth: kColumnWidth,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
-        children: [
-          summary,
-          const SizedBox(height: 16),
-          details,
-          const SizedBox(height: 16),
-          const TalkCard(),
-          stats,
-          earnings,
-          const SizedBox(height: 16),
-          settings,
-        ],
+      child: RefreshIndicator(
+        onRefresh: () async {
+          _reloadStats();
+          await _stats;
+        },
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+          children: [
+            summary,
+            const SizedBox(height: 16),
+            const MyStoriesCard(),
+            const SizedBox(height: 16),
+            details,
+            const SizedBox(height: 16),
+            const TalkCard(),
+            stats,
+            earnings,
+            const SizedBox(height: 16),
+            settings,
+          ],
+        ),
       ),
     );
   }

@@ -52,12 +52,17 @@ func (s *Store) PublicBase() string {
 
 // PutAvatar stores an image under a fresh unguessable key and returns the key.
 func (s *Store) PutAvatar(ctx context.Context, userID string, data []byte, contentType, ext string) (string, error) {
+	return s.PutImage(ctx, "avatars", userID, data, contentType, ext)
+}
+
+// PutImage stores an image under <prefix>/<user>/<random><ext> and returns the key.
+func (s *Store) PutImage(ctx context.Context, prefix, userID string, data []byte, contentType, ext string) (string, error) {
 	if s == nil {
 		return "", ErrDisabled
 	}
 	b := make([]byte, 12)
 	_, _ = rand.Read(b)
-	key := fmt.Sprintf("avatars/%s/%s%s", userID, hex.EncodeToString(b), ext)
+	key := fmt.Sprintf("%s/%s/%s%s", prefix, userID, hex.EncodeToString(b), ext)
 	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{
 		ContentType:  contentType,
 		CacheControl: "public, max-age=31536000, immutable", // a new picture gets a new key

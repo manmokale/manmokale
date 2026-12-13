@@ -37,7 +37,7 @@ class _HomeShellState extends State<HomeShell> {
     AppTab.home => const HomeScreen(),
     AppTab.friends => const FriendsScreen(),
     AppTab.wallet => const WalletScreen(embedded: true),
-    AppTab.profile => const ProfileScreen(tab: true),
+    AppTab.profile => ProfileScreen(tab: true, active: _tab == AppTab.profile),
   };
 
   @override

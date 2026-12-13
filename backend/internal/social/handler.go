@@ -16,6 +16,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, ErrBlocked):
 		httpx.Error(w, http.StatusForbidden, "blocked", "blocked")
+	case errors.Is(err, ErrPrivate):
+		httpx.Error(w, http.StatusForbidden, "profile_private", "this profile is private")
 	case errors.Is(err, ErrNotFriends):
 		httpx.Error(w, http.StatusForbidden, "not_friends", "you are not friends")
 	case errors.Is(err, ErrBadMessage):

@@ -183,6 +183,20 @@ ledger entry), earner KYC and UPI details, a payout request/approval flow over t
   - `call.ended` adds `talk_minutes`, `talk_spent` and `talk_earned`.
   - Wallet history groups a call's minutes into one line.
 
+## Profiles and stories (`internal/social/people.go`, `stories.go`)
+
+- **Profile page**: `GET /v1/users/{id}/profile` returns the profile and live stories. It's open to anyone
+  when the profile is public, and to friends always; otherwise `403 profile_private` (blocked users too).
+  People cards and a chat's header open it.
+- **Stories** are photos, gone after `StoryTTL` (24 h). There are at most `MaxStories` (20) live per person.
+  - `POST /v1/me/stories` uploads a photo (multipart `file`). The bucket and limits match profile photos;
+    the key is `stories/<user>/<random>`.
+  - `GET /v1/me/stories` returns my stories with a view count on each; `DELETE /v1/me/stories/{id}`
+    removes one.
+  - `POST /v1/stories/{id}/seen` records a view in `story_views`. That drives the unseen ring
+    (`unseen_stories` on People and the profile) and the owner's count.
+  - `RunStoryExpiry` deletes expired rows and their photos every 5 minutes.
+
 ## Safety and compliance (do before public launch)
 
 - **18+ only**: a self-declared birth year is not enough at scale. Add stronger age checks, act fast on
