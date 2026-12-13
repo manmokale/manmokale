@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: web
-          image: ghcr.io/pavanyewale/manmokale-web:pilot-cfb3bab
+          image: ghcr.io/pavanyewale/manmokale-web:pilot-01f2911
           imagePullPolicy: Always
           ports:
             - name: http
