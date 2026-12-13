@@ -165,6 +165,8 @@ strings:
     audio_waiting: "Connecting audio…"
     audio_paused: "Audio paused"
     remove_gift: "Remove"
+    nav_home: "Home"
+    nav_profile: "Profile"
   hi:
     app_name: "मनमोकळे"
     choose_language: "ऐप की भाषा चुनें"
@@ -313,6 +315,8 @@ strings:
     audio_waiting: "आवाज़ जुड़ रही है…"
     audio_paused: "आवाज़ रुकी हुई है"
     remove_gift: "हटाएं"
+    nav_home: "होम"
+    nav_profile: "प्रोफ़ाइल"
   mr:
     app_name: "मनमोकळे"
     choose_language: "अ‍ॅपची भाषा निवडा"
@@ -461,3 +465,5 @@ strings:
     audio_waiting: "आवाज जोडत आहे…"
     audio_paused: "आवाज थांबला आहे"
     remove_gift: "काढा"
+    nav_home: "होम"
+    nav_profile: "प्रोफाइल"

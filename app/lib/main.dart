@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import 'screens/home_screen.dart';
+import 'screens/home_shell.dart';
 import 'screens/language_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/profile_screen.dart';
@@ -102,7 +102,7 @@ class RootGate extends StatelessWidget {
     }
     if (!session.me!.profileComplete) return const ProfileScreen();
     rt.connect(session.api.token!);
-    return const HomeScreen();
+    return const HomeShell();
   }
 }
 

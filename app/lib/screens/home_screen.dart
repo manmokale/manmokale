@@ -23,7 +23,11 @@ import 'wallet_screen.dart';
 import 'stats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.compact = false});
+
+  /// Inside the phone layout's bottom bar: the header drops the buttons
+  /// that the bar already has.
+  final bool compact;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -295,19 +299,23 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      _CircleIcon(
-        icon: Icons.people_alt_rounded,
-        tooltip: i18n.t('friends_title'),
-        badge: context.watch<FriendsService>().badge,
-        onTap: () => _open(const FriendsScreen()),
-      ),
-      const SizedBox(width: 8),
-      _CircleIcon(
-        icon: Icons.account_balance_wallet_rounded,
-        tooltip: i18n.t('wallet_title'),
-        onTap: () => _open(const WalletScreen()),
-      ),
-      const SizedBox(width: 8),
+      // On phones Friends and Wallet live in the bottom bar (HomeShell),
+      // which leaves the header room for the name.
+      if (!widget.compact) ...[
+        _CircleIcon(
+          icon: Icons.people_alt_rounded,
+          tooltip: i18n.t('friends_title'),
+          badge: context.watch<FriendsService>().badge,
+          onTap: () => _open(const FriendsScreen()),
+        ),
+        const SizedBox(width: 8),
+        _CircleIcon(
+          icon: Icons.account_balance_wallet_rounded,
+          tooltip: i18n.t('wallet_title'),
+          onTap: () => _open(const WalletScreen()),
+        ),
+        const SizedBox(width: 8),
+      ],
       PopupMenuButton<String>(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         onSelected: (v) {

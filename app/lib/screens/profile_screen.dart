@@ -12,8 +12,11 @@ import 'crop_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.popOnDone = false});
+  const ProfileScreen({super.key, this.popOnDone = false, this.tab = false});
   final bool popOnDone;
+
+  /// Shown as the Profile tab of the bottom bar (editing, not first setup).
+  final bool tab;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -140,7 +143,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
-        title: Text(i18n.t(widget.popOnDone ? 'my_profile' : 'profile_title')),
+        title: Text(
+          i18n.t(
+            widget.popOnDone || widget.tab ? 'my_profile' : 'profile_title',
+          ),
+        ),
       ),
       body: AuroraBackground(
         child: SafeArea(
