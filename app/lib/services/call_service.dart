@@ -19,17 +19,32 @@ enum CallPhase {
   error,
 }
 
-/// A friend calling me, not yet answered.
+/// Someone calling me directly (a friend, or from People), not yet answered.
 class IncomingRing {
-  const IncomingRing(this.id, this.from);
+  const IncomingRing(this.id, this.from, {this.rate = 0, this.friend = true});
   final String id;
   final Peer from;
+
+  /// What they pay me per minute (0 = free).
+  final int rate;
+  final bool friend;
 }
 
 class Peer {
-  Peer(this.id, this.name, this.gender, [this.avatarUrl]);
+  Peer(this.id, this.name, this.gender, [this.avatarUrl, this.rate = 0]);
   final String id, name, gender;
   final String? avatarUrl;
+
+  /// What calling them costs per minute, in paise (0 = free).
+  final int rate;
+
+  factory Peer.fromJson(Map<String, dynamic> p) => Peer(
+    p['id'],
+    p['display_name'] ?? '',
+    p['gender'] ?? '',
+    p['avatar_url'],
+    (p['rate_per_minute'] as num?)?.toInt() ?? 0,
+  );
 }
 
 class MatchPrefs {
@@ -81,6 +96,27 @@ class CallService extends ChangeNotifier {
   List<String> commonLanguages = [];
   DateTime? startedAt;
   int maxSeconds = 0;
+
+  /// Paid call: the rate per minute, and whether I pay it (else I earn it).
+  int rate = 0;
+  bool iPay = false;
+
+  /// Minutes charged so far; for the payer, their balance and when the
+  /// paid time runs out (the call is cut then unless the next minute is paid).
+  int paidMinutes = 0;
+  int balance = 0;
+  DateTime? paidUntil;
+  int earned = 0;
+
+  /// Seconds of talk left on my money (payer of a paid call), or null.
+  int? get secondsLeft {
+    if (!iPay || rate == 0 || paidUntil == null) return null;
+    final extra = balance ~/ rate * 60;
+    return paidUntil!.difference(DateTime.now()).inSeconds + extra;
+  }
+
+  String? lastReason;
+  int lastTalkMinutes = 0, lastTalkSpent = 0, lastTalkEarned = 0;
   int lastDuration = 0;
   bool endedByMe = false;
   bool muted = false;
@@ -283,6 +319,11 @@ class CallService extends ChangeNotifier {
         : DateTime.now().difference(startedAt!).inSeconds;
     endedByMe = true;
     lastGiftsEarned = lastGiftsReceived = lastGiftsSpent = lastGiftsSent = 0;
+    lastReason = null;
+    // Until the server's call.ended fills in the exact totals.
+    lastTalkMinutes = paidMinutes;
+    lastTalkSpent = iPay ? paidMinutes * rate : 0;
+    lastTalkEarned = iPay ? 0 : earned;
     _disconnectedTimer?.cancel();
     _set(CallPhase.ended);
     await _collectStats();
@@ -362,15 +403,11 @@ class CallService extends ChangeNotifier {
           _set(CallPhase.connecting);
         }
       case 'ring.incoming':
-        final p = Map<String, dynamic>.from(m['from']);
         incoming = IncomingRing(
           m['ring_id'],
-          Peer(
-            p['id'],
-            p['display_name'] ?? '',
-            p['gender'] ?? '',
-            p['avatar_url'],
-          ),
+          Peer.fromJson(Map<String, dynamic>.from(m['from'])),
+          rate: (m['rate_per_minute'] as num?)?.toInt() ?? 0,
+          friend: m['friend'] != false,
         );
         notifyListeners();
       case 'ring.ended':
@@ -406,6 +443,16 @@ class CallService extends ChangeNotifier {
         if (m['call_id'] == callId && reactionEmojis.contains(m['emoji'])) {
           _reactions.add(Reaction(m['emoji'] as String, mine: false));
         }
+      case 'call.billing':
+        if (m['call_id'] == callId) {
+          int n(String k) => (m[k] as num?)?.toInt() ?? 0;
+          paidMinutes = n('minutes');
+          if (m['balance'] != null) balance = n('balance');
+          if (m['earned'] != null) earned = n('earned');
+          final until = m['paid_until'];
+          if (until is String) paidUntil = DateTime.tryParse(until)?.toLocal();
+          notifyListeners();
+        }
       case 'call.started':
         if (m['call_id'] == callId) {
           startedAt = DateTime.now();
@@ -425,6 +472,10 @@ class CallService extends ChangeNotifier {
           lastGiftsReceived = n('gifts_received');
           lastGiftsSpent = n('gifts_spent');
           lastGiftsSent = n('gifts_sent');
+          lastReason = m['reason'];
+          lastTalkMinutes = n('talk_minutes');
+          lastTalkSpent = n('talk_spent');
+          lastTalkEarned = n('talk_earned');
           // Phase first: closing the peer connection below fires its
           // "closed" state, which must not look like a hang-up from us.
           _set(CallPhase.ended);
@@ -465,15 +516,11 @@ class CallService extends ChangeNotifier {
 
   Future<void> _onMatched(Map<String, dynamic> m) async {
     callId = m['call_id'];
-    final p = m['peer'];
-    peer = Peer(
-      p['id'],
-      p['display_name'] ?? '',
-      p['gender'] ?? '',
-      p['avatar_url'],
-    );
+    peer = Peer.fromJson(Map<String, dynamic>.from(m['peer']));
     commonLanguages = List<String>.from(m['common_languages'] ?? const []);
     maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
+    rate = (m['rate_per_minute'] as num?)?.toInt() ?? 0;
+    iPay = m['i_pay'] == true;
     _isCaller = m['role'] == 'caller';
     _set(CallPhase.connecting);
 
@@ -722,6 +769,12 @@ class CallService extends ChangeNotifier {
     errorCode = null;
     startedAt = null;
     maxSeconds = 0;
+    rate = 0;
+    iPay = false;
+    paidMinutes = balance = earned = 0;
+    paidUntil = null;
+    lastReason = null;
+    lastTalkMinutes = lastTalkSpent = lastTalkEarned = 0;
     muted = false;
     _reportedConnected = false;
     _remoteSet = false;

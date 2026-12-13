@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -36,7 +37,13 @@ type Options struct {
 	// OnEnded runs when a call ends, before call.ended is sent (gift settlement).
 	// What it returns per user is merged into that user's call.ended message.
 	OnEnded func(ctx context.Context, callID string) map[string]map[string]any
+	// ChargeMinute charges minute n of a paid call (safe to repeat). It
+	// returns ErrCantPay when the payer can't pay it: the call is cut.
+	ChargeMinute func(ctx context.Context, callID, payer, host string, rate int64, n int) (balance, earned int64, err error)
 }
+
+// ErrCantPay: the payer of a paid call has no money for the next minute.
+var ErrCantPay = errors.New("cant_pay")
 
 type session struct {
 	id         string
@@ -46,7 +53,15 @@ type session struct {
 	maxSeconds int64
 	timer      *time.Timer // connect timeout, then max-duration cutoff
 	grace      map[string]*time.Timer
+
+	// Paid call: payer pays rate per started minute to the other person.
+	rate    int64
+	payer   string
+	charged int         // minutes paid so far
+	bill    *time.Timer // charges the next minute
 }
+
+func (s *session) host() string { return otherOf(s, s.payer) }
 
 func (s *session) peer(uid string) (Participant, bool) {
 	switch uid {
@@ -108,8 +123,15 @@ func (m *Manager) OnMatch(mt matching.Match) {
 		matchedAt: m.now(),
 		grace:     map[string]*time.Timer{},
 	}
+	if mt.Rate > 0 && m.opt.ChargeMinute != nil && (mt.Payer == s.a.UserID || mt.Payer == s.b.UserID) {
+		s.rate, s.payer = mt.Rate, mt.Payer
+	}
 	// Balance caps call length; the tighter payer limit wins (0 = unlimited).
+	// A paid call is charged by the minute instead.
 	for _, p := range []Participant{s.a, s.b} {
+		if s.rate > 0 {
+			break
+		}
 		max, err := m.auth.Authorize(ctx, p.UserID, p.Gender)
 		if err != nil {
 			slog.Info("match dropped: not authorized", "user", p.UserID, "err", err)
@@ -127,7 +149,7 @@ func (m *Manager) OnMatch(mt matching.Match) {
 	if len(mt.CommonLanguages) > 0 {
 		lang = mt.CommonLanguages[0]
 	}
-	if err := m.repo.Create(ctx, s.id, s.a.UserID, s.b.UserID, lang, s.matchedAt); err != nil {
+	if err := m.repo.Create(ctx, s.id, s.a.UserID, s.b.UserID, lang, s.matchedAt, s.rate, s.payer); err != nil {
 		slog.Error("create call", "err", err)
 		m.notify.Send(s.a.UserID, map[string]any{"type": "match.retry"})
 		m.notify.Send(s.b.UserID, map[string]any{"type": "match.retry"})
@@ -149,10 +171,18 @@ func (m *Manager) OnMatch(mt matching.Match) {
 	m.mu.Unlock()
 
 	msg := func(role string, peer *user.PublicProfile) map[string]any {
-		return map[string]any{
+		out := map[string]any{
 			"type": "match.found", "call_id": s.id, "role": role, "peer": peer,
 			"common_languages": mt.CommonLanguages, "ice_servers": m.opt.ICEServers, "max_seconds": s.maxSeconds,
 		}
+		if s.rate > 0 {
+			me := s.a.UserID
+			if role == "callee" {
+				me = s.b.UserID
+			}
+			out["rate_per_minute"], out["i_pay"] = s.rate, me == s.payer
+		}
+		return out
 	}
 	slog.Info("matched", "call", s.id, "caller", s.a.UserID, "callee", s.b.UserID,
 		"languages", mt.CommonLanguages, "caller_waited", s.matchedAt.Sub(mt.A.EnqueuedAt).Round(time.Second).String())
@@ -217,8 +247,17 @@ func (m *Manager) Restore(ctx context.Context, grace time.Duration) (int, error)
 	for _, c := range calls {
 		s := &session{id: c.ID, a: c.A, b: c.B, matchedAt: c.StartedAt, startedAt: c.StartedAt,
 			grace: map[string]*time.Timer{}}
+		if c.Rate > 0 && c.Payer != "" && m.opt.ChargeMinute != nil {
+			// Charges every minute due so far (those already paid are skipped).
+			s.rate, s.payer = c.Rate, c.Payer
+			id := c.ID
+			s.bill = time.AfterFunc(0, func() { m.bill(id) })
+		}
 		// Balance limits apply again from now (0 = unlimited).
 		for _, p := range []Participant{s.a, s.b} {
+			if s.rate > 0 {
+				break
+			}
 			if max, err := m.auth.Authorize(ctx, p.UserID, p.Gender); err == nil && max > 0 &&
 				(s.maxSeconds == 0 || max < s.maxSeconds) {
 				s.maxSeconds = max
@@ -280,6 +319,59 @@ func (m *Manager) Connected(uid, callID string) {
 	ev := map[string]any{"type": "call.started", "call_id": callID, "started_at": started.UTC(), "max_seconds": s.maxSeconds}
 	m.notify.Send(s.a.UserID, ev)
 	m.notify.Send(s.b.UserID, ev)
+	if s.rate > 0 {
+		m.bill(callID)
+	}
+}
+
+// bill charges every minute of a paid call that has started and isn't paid
+// yet (the first one as soon as audio connects), then waits for the next.
+// If the payer can't pay a minute, the call ends.
+func (m *Manager) bill(callID string) {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	if !ok || s.rate == 0 || s.startedAt.IsZero() {
+		m.mu.Unlock()
+		return
+	}
+	due := int(m.now().Sub(s.startedAt)/time.Minute) + 1
+	from, payer, host, rate, started := s.charged+1, s.payer, s.host(), s.rate, s.startedAt
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	next := started.Add(time.Duration(due) * time.Minute)
+	for n := from; n <= due; n++ {
+		bal, earned, err := m.opt.ChargeMinute(ctx, callID, payer, host, rate, n)
+		if errors.Is(err, ErrCantPay) {
+			slog.Info("paid call out of money", "call", callID, "minute", n)
+			m.End(callID, "", "balance_exhausted")
+			return
+		}
+		if err != nil {
+			// Try again shortly; the minute is charged once it goes through.
+			slog.Error("charge minute", "call", callID, "minute", n, "err", err)
+			next = m.now().Add(10 * time.Second)
+			break
+		}
+		m.mu.Lock()
+		if s.charged < n {
+			s.charged = n
+		}
+		m.mu.Unlock()
+		m.notify.Send(payer, map[string]any{"type": "call.billing", "call_id": callID, "minutes": n,
+			"rate_per_minute": rate, "balance": bal, "paid_until": started.Add(time.Duration(n) * time.Minute).UTC()})
+		m.notify.Send(host, map[string]any{"type": "call.billing", "call_id": callID, "minutes": n,
+			"rate_per_minute": rate, "earned": int64(n) * earned})
+	}
+	m.mu.Lock()
+	if _, live := m.sessions[callID]; live {
+		if s.bill != nil {
+			s.bill.Stop()
+		}
+		s.bill = time.AfterFunc(max(next.Sub(m.now()), 0), func() { m.bill(callID) })
+	}
+	m.mu.Unlock()
 }
 
 // End finishes a call. by is the user who hung up, or "" for a server decision.
@@ -292,6 +384,9 @@ func (m *Manager) End(callID, by, reason string) {
 		delete(m.byUser, s.b.UserID)
 		if s.timer != nil {
 			s.timer.Stop()
+		}
+		if s.bill != nil {
+			s.bill.Stop()
 		}
 		for _, t := range s.grace {
 			t.Stop()
@@ -321,7 +416,7 @@ func (m *Manager) End(callID, by, reason string) {
 	defer cancel()
 	if err := m.repo.End(ctx, EndParams{
 		CallID: callID, A: s.a, B: s.b, EndedAt: endedAt, DurationSeconds: dur,
-		Reason: reason, EndedBy: endedBy, LongCallSeconds: m.opt.LongCallSeconds,
+		Reason: reason, EndedBy: endedBy, LongCallSeconds: m.opt.LongCallSeconds, Paid: s.rate > 0,
 	}); err != nil {
 		slog.Error("end call", "call", callID, "err", err)
 	}

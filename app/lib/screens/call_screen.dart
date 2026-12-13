@@ -591,6 +591,10 @@ class _InCallState extends State<_InCall> {
             ),
           ),
         ],
+        if (calls.rate > 0 && live) ...[
+          const SizedBox(height: 18),
+          _PaidMeter(calls: calls, i18n: i18n),
+        ],
         const Spacer(),
         if (live) ...[
           Row(
@@ -845,7 +849,11 @@ class _Ended extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         Text(
-          calls.endedByMe || name.isEmpty
+          calls.lastReason == 'balance_exhausted' && calls.rate > 0
+              ? i18n.t(
+                  calls.iPay ? 'ended_no_money_payer' : 'ended_no_money_host',
+                )
+              : calls.endedByMe || name.isEmpty
               ? i18n.t('call_ended')
               : i18n.t('peer_left', {'name': name}),
           textAlign: TextAlign.center,
@@ -875,6 +883,45 @@ class _Ended extends StatelessWidget {
             ),
           ),
         ),
+        if (calls.lastTalkMinutes > 0) ...[
+          const SizedBox(height: 16),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.mint.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.mint.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.payments_rounded, color: AppColors.mint),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      calls.lastTalkEarned > 0
+                          ? i18n.t('talk_earned', {
+                              'amount': wallet.format(calls.lastTalkEarned),
+                              'n': '${calls.lastTalkMinutes}',
+                            })
+                          : i18n.t('talk_spent', {
+                              'amount': wallet.format(calls.lastTalkSpent),
+                              'n': '${calls.lastTalkMinutes}',
+                            }),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
         if (calls.lastGiftsEarned > 0 || calls.lastGiftsSent > 0) ...[
           const SizedBox(height: 16),
           Center(
@@ -1126,6 +1173,105 @@ class _FriendChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Paid call: what it costs me and how long my money lasts, or what I've
+/// earned so far. Warns the payer in the last minute, with a way to top up.
+class _PaidMeter extends StatefulWidget {
+  const _PaidMeter({required this.calls, required this.i18n});
+  final CallService calls;
+  final I18n i18n;
+
+  @override
+  State<_PaidMeter> createState() => _PaidMeterState();
+}
+
+class _PaidMeterState extends State<_PaidMeter> {
+  late final Timer _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final calls = widget.calls, i18n = widget.i18n;
+    final wallet = context.watch<WalletService>();
+    final rate = wallet.format(calls.rate);
+    final left = calls.secondsLeft;
+    final low = left != null && left < 60;
+    final label = calls.iPay
+        ? i18n.t('call_cost', {
+            'amount': rate,
+            'left': left == null ? '…' : formatDuration(left.clamp(0, 1 << 30)),
+          })
+        : i18n.t('call_earning', {
+            'amount': rate,
+            'earned': wallet.format(calls.earned),
+          });
+    return Column(
+      children: [
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: (low ? AppColors.coral : AppColors.mint).withValues(
+                alpha: 0.16,
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: (low ? AppColors.coral : AppColors.mint).withValues(
+                  alpha: 0.45,
+                ),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  calls.iPay ? Icons.payments_rounded : Icons.savings_rounded,
+                  size: 18,
+                  color: low ? AppColors.coral : AppColors.mint,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (low) ...[
+          const SizedBox(height: 10),
+          Text(
+            i18n.t('low_balance'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Color(0xFFFFCCBC)),
+          ),
+          const SizedBox(height: 6),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(i18n.t('add_money')),
+          ),
+        ],
+      ],
     );
   }
 }

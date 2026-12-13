@@ -22,7 +22,11 @@ func TestDummySignature(t *testing.T) {
 	if !d.Verify(ref, pay, sig) {
 		t.Fatal("valid signature rejected")
 	}
-	if d.Verify(ref, pay, sig[:len(sig)-1]+"0") || d.Verify("other", pay, sig) {
+	last := "0"
+	if sig[len(sig)-1] == '0' {
+		last = "1"
+	}
+	if d.Verify(ref, pay, sig[:len(sig)-1]+last) || d.Verify("other", pay, sig) {
 		t.Fatal("forged signature accepted")
 	}
 	if (Dummy{Secret: []byte("x")}).Verify(ref, pay, sig) {

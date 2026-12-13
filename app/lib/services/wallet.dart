@@ -39,6 +39,14 @@ class WalletService extends ChangeNotifier {
   List<GiftItem> gifts = [];
   List<Map<String, dynamic>> history = [];
 
+  /// Paid talk: the per-minute rates people can pick, and the platform's cut.
+  bool talkEnabled = false;
+  List<int> talkRates = [];
+  int talkCutBps = 0;
+
+  /// What the person called gets of a rate, after the platform's cut.
+  int talkNet(int rate) => rate - rate * talkCutBps ~/ 10000;
+
   Future<void> refresh() async {
     final d = await _api.get('/v1/wallet') as Map<String, dynamic>;
     enabled = d['enabled'] == true;
@@ -59,6 +67,10 @@ class WalletService extends ChangeNotifier {
     history = [
       for (final e in d['history'] ?? const []) Map<String, dynamic>.from(e),
     ];
+    final t = Map<String, dynamic>.from(d['talk'] ?? const {});
+    talkEnabled = t['enabled'] == true;
+    talkRates = [for (final r in t['rates'] ?? const []) (r as num).toInt()];
+    talkCutBps = (t['platform_cut_bps'] as num?)?.toInt() ?? 0;
     loaded = true;
     notifyListeners();
   }
@@ -126,8 +138,15 @@ class WalletService extends ChangeNotifier {
       case 'gift.sent':
         balance = (m['balance'] as num).toInt();
         notifyListeners();
+      case 'call.billing':
+        if (m['balance'] != null) {
+          balance = (m['balance'] as num).toInt();
+          notifyListeners();
+        }
       case 'call.ended':
-        if (m['gifts_earned'] != null || m['gifts_spent'] != null) {
+        if (m['gifts_earned'] != null ||
+            m['gifts_spent'] != null ||
+            m['talk_minutes'] != null) {
           unawaited(refresh().catchError((_) {}));
         }
     }

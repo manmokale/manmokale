@@ -418,6 +418,10 @@ class _Tx extends StatelessWidget {
       'topup' => i18n.t('tx_topup'),
       'gift_sent' => i18n.t('tx_gift_sent'),
       'gift_earning' => i18n.t('tx_gift_earning'),
+      'talk_charge' =>
+        '${i18n.t('tx_talk_charge')} · ${meta['minutes'] ?? 1} min',
+      'talk_earning' =>
+        '${i18n.t('tx_talk_earning')} · ${meta['minutes'] ?? 1} min',
       _ => i18n.t('tx_other'),
     };
     final when = DateTime.tryParse(e['created_at'] ?? '')?.toLocal();

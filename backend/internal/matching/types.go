@@ -58,4 +58,8 @@ type Ticket struct {
 type Match struct {
 	A, B            *Ticket
 	CommonLanguages []string // ordered by A's preference
+	// Set for a paid direct call: Payer (one of A, B) pays Rate per minute
+	// to the other. The stranger queue never sets them.
+	Rate  int64
+	Payer string
 }

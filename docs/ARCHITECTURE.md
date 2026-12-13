@@ -154,6 +154,35 @@ ledger entry), earner KYC and UPI details, a payout request/approval flow over t
   (`match.found`, the caller sends the offer), so billing, gifts and minimizing work the same. Rings are in
   memory, like the queue.
 
+## Paid talk (config `wallet.talk`)
+
+- **Settings**: anyone can set a per-minute rate from `wallet.talk.rates` (or free), list themselves on
+  People, and write a short intro. These are stored in `users.rate_per_minute`, `users.public_profile` and
+  `users.bio`, and set with `PUT /v1/me/talk`. "Take calls" (`users.friend_calls`) is the one availability
+  switch for both friends and People.
+- **People** (`GET /v1/people`, `internal/social/people.go`): lists public, active profiles that aren't
+  blocked either way. Each entry has `online` and `available` (online and taking calls); the ones you can
+  call now come first.
+- **Who can ring**: `friend.call` reaches a friend, or anyone with a public profile.
+- **The rate is fixed when ringing starts**: the callee's rate goes into the ring (`rate_per_minute` on
+  `ring.outgoing` / `ring.incoming`). The caller must already have one minute's worth.
+- **Payment**: on accept, `matching.Match{Rate, Payer}` makes it a paid call. `calls.rate_per_minute` and
+  `calls.payer_id` are stored, so a restored call keeps billing.
+- **Per-minute billing** (`call.Manager.bill` → `wallet.ChargeMinute`):
+  - Minute 1 is charged when audio connects, and each later minute as it starts.
+  - The payer gets `talk_charge -rate`. The callee gets `talk_earning`, which is the rate minus
+    `platform_cut_bps`.
+  - The idempotency key `talk:<call>:<n>` makes a retry, or a catch-up after a restart, a no-op.
+  - Both sides get `call.billing`: the payer's message carries `balance` and `paid_until`, the callee's
+    carries `earned`.
+  - If the payer can't pay the next minute, the call ends with `balance_exhausted`.
+  - Topping up or sending gifts during the call takes effect at the next minute.
+- **Exclusions and display**:
+  - Paid calls skip the per-gender `billing:` settlement.
+  - Stranger calls from "Find someone" are always free.
+  - `call.ended` adds `talk_minutes`, `talk_spent` and `talk_earned`.
+  - Wallet history groups a call's minutes into one line.
+
 ## Safety and compliance (do before public launch)
 
 - **18+ only**: a self-declared birth year is not enough at scale. Add stronger age checks, act fast on

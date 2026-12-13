@@ -6,7 +6,9 @@ import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
+import '../services/wallet.dart';
 import '../widgets/call_overlay.dart';
+import '../widgets/paid_call.dart';
 import '../widgets/fancy.dart';
 
 /// Text chat with one friend.
@@ -145,8 +147,10 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       return;
     }
-    calls.callFriend(Peer(f.person.id, f.person.name, '', f.person.avatarUrl));
-    CallUi.open();
+    startDirectCall(
+      context,
+      Peer(f.person.id, f.person.name, '', f.person.avatarUrl, f.person.rate),
+    );
   }
 
   @override
@@ -223,7 +227,13 @@ class _ChatScreenState extends State<ChatScreen> {
           _CallAction(
             available: f.online && f.callsOpen,
             tooltip: f.online && f.callsOpen
-                ? i18n.t('call_friend')
+                ? (f.person.rate > 0
+                      ? i18n.t('call_rate', {
+                          'amount': context.read<WalletService>().format(
+                            f.person.rate,
+                          ),
+                        })
+                      : i18n.t('call_friend'))
                 : i18n.t('call_unavailable', {'name': f.person.name}),
             onTap: () => _call(f),
           ),

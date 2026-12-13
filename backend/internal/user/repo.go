@@ -25,6 +25,10 @@ type Profile struct {
 	Status          string   `json:"status"`
 	ProfileComplete bool     `json:"profile_complete"`
 	AvatarURL       string   `json:"avatar_url,omitempty"`
+	// Paid talk: listed for anyone to call, the rate callers pay, and an intro.
+	PublicProfile bool   `json:"public_profile"`
+	RatePerMinute int64  `json:"rate_per_minute"`
+	Bio           string `json:"bio"`
 }
 
 // MatchProfile is the server's view of a user when they ask for a match.
@@ -42,6 +46,8 @@ type PublicProfile struct {
 	DisplayName string `json:"display_name"`
 	Gender      string `json:"gender"`
 	AvatarURL   string `json:"avatar_url,omitempty"`
+	// What calling them directly costs per minute (0 = free).
+	RatePerMinute int64 `json:"rate_per_minute"`
 }
 
 type Stats struct {
@@ -99,10 +105,12 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
 		SELECT u.id, u.phone, u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
+		       u.public_profile, u.rate_per_minute, u.bio,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
-		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar, &p.Languages)
+		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar,
+			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -191,8 +199,8 @@ func (r *Repo) MatchProfile(ctx context.Context, id string) (*MatchProfile, erro
 func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
 	var p PublicProfile
 	var gender, avatar *string
-	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender, avatar_key FROM users WHERE id=$1`, id).
-		Scan(&p.ID, &p.DisplayName, &gender, &avatar)
+	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender, avatar_key, rate_per_minute FROM users WHERE id=$1`, id).
+		Scan(&p.ID, &p.DisplayName, &gender, &avatar, &p.RatePerMinute)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -222,4 +230,25 @@ func (r *Repo) Stats(ctx context.Context, id string) (*Stats, error) {
 		return &s, nil
 	}
 	return &s, err
+}
+
+// Talk is how someone takes paid calls.
+type Talk struct {
+	Public bool
+	Rate   int64
+	Bio    string
+}
+
+func (r *Repo) SetTalk(ctx context.Context, id string, t Talk) error {
+	_, err := r.Pool.Exec(ctx, `UPDATE users SET public_profile=$2, rate_per_minute=$3, bio=$4, updated_at=now() WHERE id=$1`,
+		id, t.Public, t.Rate, t.Bio)
+	return err
+}
+
+// TalkTotals: minutes of paid talk earned and what they paid out.
+func (r *Repo) TalkTotals(ctx context.Context, id string) (minutes int, earned int64, err error) {
+	err = r.Pool.QueryRow(ctx, `
+		SELECT count(*), COALESCE(sum(amount), 0) FROM ledger_entries WHERE user_id=$1 AND kind='talk_earning'`, id).
+		Scan(&minutes, &earned)
+	return minutes, earned, err
 }

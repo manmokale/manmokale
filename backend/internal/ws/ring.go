@@ -17,11 +17,14 @@ import (
 // RingTimeout is how long a friend call rings before it counts as missed.
 const RingTimeout = 30 * time.Second
 
-// A friend calling a friend directly, before it is answered. Once the callee
-// accepts, it becomes an ordinary call (call.Manager.OnMatch), so billing,
-// gifts and the rest work as for a matched call.
+// Someone calling a friend, or a public profile, directly, before it is
+// answered. Once the callee accepts, it becomes an ordinary call
+// (call.Manager.OnMatch), so gifts and the rest work as for a matched call.
+// If the callee charges for talk, the caller pays their rate, fixed when the
+// ring starts, by the minute.
 type ring struct {
 	id, from, to string
+	rate         int64
 	timer        *time.Timer
 }
 
@@ -100,7 +103,8 @@ func (h *Handler) ringEnded(g *ring, reason string) {
 	}
 }
 
-// startRing: uid calls friend "to" directly ("friend.call").
+// startRing: uid calls "to" directly ("friend.call"): a friend, or anyone
+// with a public profile.
 func (h *Handler) startRing(ctx context.Context, uid, to string) {
 	if h.Social == nil || to == "" || to == uid {
 		h.ringError(uid, to, "bad_request")
@@ -113,8 +117,11 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		return
 	}
 	if st != social.StatusFriends {
-		h.ringError(uid, to, "not_friends")
-		return
+		public, err := h.Social.IsPublic(ctx, to)
+		if err != nil || !public {
+			h.ringError(uid, to, "not_friends")
+			return
+		}
 	}
 	if h.Calls.InCall(uid) || h.rings.busy(uid) {
 		h.ringError(uid, to, "already_in_call")
@@ -141,12 +148,8 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		h.ringError(uid, to, "account_suspended")
 		return
 	}
-	if _, err := h.Ledger.Authorize(ctx, uid, p.Gender); err != nil {
-		if errors.Is(err, billing.ErrInsufficientBalance) {
-			h.ringError(uid, to, "insufficient_balance")
-		} else {
-			h.ringError(uid, to, "internal_error")
-		}
+	if _, blocked := p.Blocked[to]; blocked {
+		h.ringError(uid, to, "ring_unavailable")
 		return
 	}
 	me, err1 := h.Users.Public(ctx, uid)
@@ -155,8 +158,29 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		h.ringError(uid, to, "internal_error")
 		return
 	}
+	rate := them.RatePerMinute
+	if h.Wallet == nil || !h.Wallet.Cfg.Enabled || !h.Wallet.Cfg.Talk.Enabled {
+		rate = 0
+	}
+	if rate > 0 {
+		// The first minute is charged as soon as the call connects.
+		if bal, err := h.Ledger.Balance(ctx, uid); err != nil {
+			h.ringError(uid, to, "internal_error")
+			return
+		} else if bal < rate {
+			h.ringError(uid, to, "insufficient_balance")
+			return
+		}
+	} else if _, err := h.Ledger.Authorize(ctx, uid, p.Gender); err != nil {
+		if errors.Is(err, billing.ErrInsufficientBalance) {
+			h.ringError(uid, to, "insufficient_balance")
+		} else {
+			h.ringError(uid, to, "internal_error")
+		}
+		return
+	}
 
-	g := &ring{id: newID(), from: uid, to: to}
+	g := &ring{id: newID(), from: uid, to: to, rate: rate}
 	if !h.rings.add(g, func() {
 		if h.rings.take(g.id, g.to) != nil {
 			h.ringEnded(g, "missed")
@@ -165,9 +189,10 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		h.ringError(uid, to, "ring_busy")
 		return
 	}
-	slog.Info("friend call ringing", "ring", g.id, "from", uid, "to", to)
-	h.Hub.Send(uid, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": them})
-	h.Hub.Send(to, map[string]any{"type": "ring.incoming", "ring_id": g.id, "from": me})
+	slog.Info("friend call ringing", "ring", g.id, "from", uid, "to", to, "rate", rate)
+	h.Hub.Send(uid, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": them, "rate_per_minute": rate})
+	h.Hub.Send(to, map[string]any{"type": "ring.incoming", "ring_id": g.id, "from": me, "rate_per_minute": rate,
+		"friend": st == social.StatusFriends})
 }
 
 // answerRing: the callee accepts or declines; the caller can cancel.
@@ -216,6 +241,8 @@ func (h *Handler) connectRing(ctx context.Context, g *ring) {
 			EnqueuedAt: time.Now()},
 		B:               &matching.Ticket{UserID: b.ID, Gender: matching.Gender(b.Gender), Languages: b.Languages},
 		CommonLanguages: common(a.Languages, b.Languages),
+		Rate:            g.rate,
+		Payer:           g.from,
 	})
 }
 

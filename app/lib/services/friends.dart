@@ -7,15 +7,19 @@ import 'realtime.dart';
 import 'sounds.dart';
 
 class Person {
-  const Person(this.id, this.name, this.avatarUrl);
+  const Person(this.id, this.name, this.avatarUrl, [this.rate = 0]);
   final String id;
   final String name;
   final String? avatarUrl;
+
+  /// What calling them costs per minute, in paise (0 = free).
+  final int rate;
 
   factory Person.fromJson(Map<String, dynamic> j) => Person(
     j['id'],
     j['display_name'] ?? '',
     (j['avatar_url'] as String?)?.isEmpty == true ? null : j['avatar_url'],
+    (j['rate_per_minute'] as num?)?.toInt() ?? 0,
   );
 }
 

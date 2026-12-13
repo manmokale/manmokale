@@ -24,6 +24,22 @@ type Config struct {
 		DummySecret string `yaml:"dummy_secret"` // env PAYMENT_DUMMY_SECRET
 	} `yaml:"payments"`
 	Gifts GiftConfig `yaml:"gifts"`
+	Talk  TalkConfig `yaml:"talk"`
+}
+
+// TalkConfig: people set a per-minute rate for direct calls to them. The
+// caller pays it as each minute starts; the callee gets it minus the cut.
+type TalkConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Share of each minute the platform keeps, in basis points (3000 = 30%).
+	PlatformCutBps int64 `yaml:"platform_cut_bps"`
+	// The rates people can pick (0 = free), per minute.
+	Rates []int64 `yaml:"rates"`
+}
+
+// Allowed reports whether rate is one people can choose.
+func (t TalkConfig) Allowed(rate int64) bool {
+	return rate == 0 || (t.Enabled && slices.Contains(t.Rates, rate))
 }
 
 type GiftConfig struct {
@@ -58,6 +74,14 @@ func (c Config) Validate() error {
 	g := c.Gifts
 	if g.PlatformCutBps < 0 || g.PlatformCutBps > 10000 {
 		return fmt.Errorf("wallet.gifts.platform_cut_bps must be 0..10000")
+	}
+	if t := c.Talk; t.PlatformCutBps < 0 || t.PlatformCutBps > 10000 {
+		return fmt.Errorf("wallet.talk.platform_cut_bps must be 0..10000")
+	}
+	for _, r := range c.Talk.Rates {
+		if r <= 0 {
+			return fmt.Errorf("wallet.talk.rates must be > 0")
+		}
 	}
 	seen := map[string]bool{}
 	for _, it := range g.Catalog {

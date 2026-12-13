@@ -22,6 +22,50 @@ type Handler struct {
 	LocationDecimals int
 	Store            *storage.Store // nil = profile pictures disabled
 	MaxAvatarBytes   int64
+	// Allowed reports whether a per-minute rate may be chosen (nil = only free).
+	RateAllowed func(rate int64) bool
+}
+
+// MaxBioRunes caps the intro shown on a public profile.
+const MaxBioRunes = 200
+
+// UpdateTalk: PUT /v1/me/talk {public_profile, rate_per_minute, bio}.
+func (h *Handler) UpdateTalk(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Public bool   `json:"public_profile"`
+		Rate   int64  `json:"rate_per_minute"`
+		Bio    string `json:"bio"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	req.Bio = strings.TrimSpace(req.Bio)
+	switch {
+	case req.Rate != 0 && (h.RateAllowed == nil || !h.RateAllowed(req.Rate)):
+		httpx.Error(w, http.StatusBadRequest, "invalid_rate", "pick one of the offered rates")
+		return
+	case utf8.RuneCountInString(req.Bio) > MaxBioRunes:
+		httpx.Error(w, http.StatusBadRequest, "invalid_bio", "intro is too long")
+		return
+	}
+	uid := httpx.UserID(r.Context())
+	if req.Public {
+		// Only a finished profile can be listed.
+		p, err := h.Repo.Profile(r.Context(), uid)
+		if err != nil {
+			httpx.Internal(w, r, err)
+			return
+		}
+		if !p.ProfileComplete {
+			httpx.Error(w, http.StatusBadRequest, "profile_incomplete", "finish your profile first")
+			return
+		}
+	}
+	if err := h.Repo.SetTalk(r.Context(), uid, Talk{Public: req.Public, Rate: req.Rate, Bio: req.Bio}); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	h.GetMe(w, r)
 }
 
 func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -132,9 +176,15 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
+	talkMinutes, talkEarned, err := h.Repo.TalkTotals(ctx, uid)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
 	resp := map[string]any{
 		"stats": s,
 		"gifts": map[string]any{"received": received, "earned": earned},
+		"talk":  map[string]any{"minutes": talkMinutes, "earned": talkEarned},
 		"wallet": map[string]any{
 			"enabled":  h.Billing.Enabled,
 			"balance":  bal,

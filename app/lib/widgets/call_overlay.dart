@@ -7,6 +7,7 @@ import '../screens/call_screen.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/tab_title.dart';
+import '../services/wallet.dart';
 import '../theme.dart';
 import 'fancy.dart';
 
@@ -262,6 +263,7 @@ class _IncomingCardState extends State<_IncomingCard> {
 
   @override
   Widget build(BuildContext context) {
+    final wallet = context.watch<WalletService>();
     final ring = widget.ring;
     final i18n = context.watch<I18n>();
     final calls = context.read<CallService>();
@@ -295,10 +297,19 @@ class _IncomingCardState extends State<_IncomingCard> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          i18n.t('friend_call'),
-                          style: const TextStyle(
-                            color: Colors.white70,
+                          ring.rate > 0
+                              ? i18n.t('incoming_paid', {
+                                  'amount': wallet.format(
+                                    wallet.talkNet(ring.rate),
+                                  ),
+                                })
+                              : i18n.t(ring.friend ? 'friend_call' : 'people'),
+                          style: TextStyle(
+                            color: ring.rate > 0
+                                ? const Color(0xFFFFE082)
+                                : Colors.white70,
                             fontSize: 12,
+                            fontWeight: ring.rate > 0 ? FontWeight.w700 : null,
                           ),
                         ),
                         Text(

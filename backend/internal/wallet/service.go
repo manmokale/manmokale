@@ -153,9 +153,14 @@ type Entry struct {
 }
 
 func (s *Service) History(ctx context.Context, userID string, limit int) ([]Entry, error) {
+	// A paid call is charged by the minute: its minutes show as one line.
 	rows, err := s.Pool.Query(ctx, `
-		SELECT kind, amount, created_at, metadata FROM ledger_entries
-		WHERE user_id=$1 ORDER BY id DESC LIMIT $2`, userID, limit)
+		SELECT kind, sum(amount), max(created_at),
+		       (array_agg(metadata ORDER BY id DESC))[1] || jsonb_build_object('minutes', count(*))
+		FROM ledger_entries
+		WHERE user_id=$1
+		GROUP BY kind, CASE WHEN kind IN ('talk_charge','talk_earning') THEN call_id::text ELSE id::text END
+		ORDER BY max(id) DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
 	}

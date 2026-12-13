@@ -115,7 +115,26 @@ func run(cfgPath string) error {
 				out[uid] = map[string]any{"gifts_received": t.Received, "gifts_earned": t.Earned,
 					"gifts_sent": t.Sent, "gifts_spent": t.Spent}
 			}
+			talk, err := wallets.TalkTotals(ctx, callID)
+			if err != nil {
+				slog.Error("talk totals", "call", callID, "err", err)
+			}
+			for uid, t := range talk {
+				if out[uid] == nil {
+					out[uid] = map[string]any{}
+				}
+				for k, v := range t {
+					out[uid][k] = v
+				}
+			}
 			return out
+		},
+		ChargeMinute: func(ctx context.Context, callID, payer, host string, rate int64, n int) (int64, int64, error) {
+			m, err := wallets.ChargeMinute(ctx, callID, payer, host, rate, n)
+			if errors.Is(err, wallet.ErrInsufficientFunds) {
+				err = call.ErrCantPay
+			}
+			return m.Balance, m.Earned, err
 		},
 	})
 	if n, err := calls.Restore(ctx, time.Minute); err != nil {
@@ -133,7 +152,8 @@ func run(cfgPath string) error {
 		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode,
 	}
 	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
-		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals}
+		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals,
+		RateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.Allowed(rate) }}
 	safetyH := &safety.Handler{Pool: pool}
 	presence := ws.PresenceSource(func() ws.Presence {
 		return ws.Presence{Online: hub.Online(), Talking: calls.ActiveCount() * 2, Searching: engine.WaitingCount()}
@@ -170,6 +190,8 @@ func run(cfgPath string) error {
 			r.Get("/me", userH.GetMe)
 			r.Put("/me", userH.UpdateMe)
 			r.Put("/me/location", userH.UpdateLocation)
+			r.Put("/me/talk", userH.UpdateTalk)
+			r.Get("/people", socialH.People)
 			r.Get("/me/stats", userH.GetStats)
 			r.Post("/me/avatar", userH.UploadAvatar)
 			r.Delete("/me/avatar", userH.DeleteAvatar)

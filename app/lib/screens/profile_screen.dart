@@ -10,6 +10,7 @@ import '../services/session.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
+import '../widgets/talk_card.dart';
 import '../widgets/top_bar.dart';
 import 'call_screen.dart' show formatDuration;
 import 'crop_screen.dart';
@@ -571,7 +572,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   width: kSideWidth,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [summary, const SizedBox(height: 16), details],
+                    children: [
+                      summary,
+                      const SizedBox(height: 16),
+                      details,
+                      const SizedBox(height: 16),
+                      const TalkCard(),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 24),
@@ -595,6 +602,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           summary,
           const SizedBox(height: 16),
           details,
+          const SizedBox(height: 16),
+          const TalkCard(),
           stats,
           earnings,
         ],
@@ -620,6 +629,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final earned = n(gifts, 'earned');
     final received = n(gifts, 'received');
     final keepPct = (10000 - wallet.platformCutBps) ~/ 100;
+    final talk = Map<String, dynamic>.from(d['talk'] ?? const {});
 
     Widget pair(Widget a, Widget b) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -720,6 +730,51 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
           ),
+        if (wallet.talkEnabled) ...[
+          const SizedBox(height: 14),
+          GlassCard(
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.brand,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.phone_in_talk_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i18n.t('talk_earnings'),
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                      Text(
+                        wallet.format(n(talk, 'earned')),
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${i18n.t('talk_minutes_n', {'n': '${n(talk, 'minutes')}'})} · ${i18n.t('talk_rate_hint', {'pct': '${(10000 - wallet.talkCutBps) ~/ 100}'})}',
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (earner != null) ...[
           const SizedBox(height: 14),
           EarnerCard(i18n: i18n, stats: st, earner: earner),

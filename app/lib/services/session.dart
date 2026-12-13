@@ -15,6 +15,13 @@ class Me {
       List<String>.from(json['languages'] ?? const []);
   bool get profileComplete => json['profile_complete'] == true;
   String? get avatarUrl => json['avatar_url'];
+
+  /// Listed on People for anyone to call.
+  bool get publicProfile => json['public_profile'] == true;
+
+  /// What callers pay me per minute, in paise (0 = free).
+  int get ratePerMinute => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
+  String get bio => json['bio'] ?? '';
 }
 
 /// Login state + the current user's profile.
@@ -92,6 +99,22 @@ class Session extends ChangeNotifier {
         'birth_year': birthYear,
         'languages': languages,
         'ui_language': uiLanguage,
+      }),
+    );
+    notifyListeners();
+  }
+
+  /// How I take paid calls: listed on People, my rate, and a short intro.
+  Future<void> saveTalk({
+    required bool public,
+    required int rate,
+    required String bio,
+  }) async {
+    me = Me(
+      await api.put('/v1/me/talk', {
+        'public_profile': public,
+        'rate_per_minute': rate,
+        'bio': bio,
       }),
     );
     notifyListeners();

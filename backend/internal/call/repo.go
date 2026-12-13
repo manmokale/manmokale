@@ -18,9 +18,14 @@ type Repo struct {
 	Billing billing.Config
 }
 
-func (r *Repo) Create(ctx context.Context, id, callerID, calleeID, lang string, at time.Time) error {
-	_, err := r.Pool.Exec(ctx, `INSERT INTO calls (id, caller_id, callee_id, language, matched_at) VALUES ($1,$2,$3,$4,$5)`,
-		id, callerID, calleeID, lang, at)
+// Create records a new call; payer is "" for a free call.
+func (r *Repo) Create(ctx context.Context, id, callerID, calleeID, lang string, at time.Time, rate int64, payer string) error {
+	var payerID *string
+	if payer != "" {
+		payerID = &payer
+	}
+	_, err := r.Pool.Exec(ctx, `INSERT INTO calls (id, caller_id, callee_id, language, matched_at, rate_per_minute, payer_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, callerID, calleeID, lang, at, rate, payerID)
 	return err
 }
 
@@ -43,11 +48,14 @@ type ActiveCall struct {
 	ID        string
 	A, B      Participant
 	StartedAt time.Time
+	Rate      int64
+	Payer     string // "" = free call
 }
 
 func (r *Repo) ActiveCalls(ctx context.Context) ([]ActiveCall, error) {
 	rows, err := r.Pool.Query(ctx, `
-		SELECT c.id, c.caller_id, COALESCE(ua.gender, ''), c.callee_id, COALESCE(ub.gender, ''), c.started_at
+		SELECT c.id, c.caller_id, COALESCE(ua.gender, ''), c.callee_id, COALESCE(ub.gender, ''), c.started_at,
+		       c.rate_per_minute, COALESCE(c.payer_id::text, '')
 		FROM calls c JOIN users ua ON ua.id = c.caller_id JOIN users ub ON ub.id = c.callee_id
 		WHERE c.status = 'active' AND c.started_at IS NOT NULL`)
 	if err != nil {
@@ -57,7 +65,8 @@ func (r *Repo) ActiveCalls(ctx context.Context) ([]ActiveCall, error) {
 	var out []ActiveCall
 	for rows.Next() {
 		var c ActiveCall
-		if err := rows.Scan(&c.ID, &c.A.UserID, &c.A.Gender, &c.B.UserID, &c.B.Gender, &c.StartedAt); err != nil {
+		if err := rows.Scan(&c.ID, &c.A.UserID, &c.A.Gender, &c.B.UserID, &c.B.Gender, &c.StartedAt,
+			&c.Rate, &c.Payer); err != nil {
 			return nil, err
 		}
 		out = append(out, c)
@@ -78,6 +87,8 @@ type EndParams struct {
 	Reason          string
 	EndedBy         *string
 	LongCallSeconds int
+	// A paid call was charged minute by minute already: no per-gender billing.
+	Paid bool
 }
 
 // End closes the call and, in the same transaction, updates both users' talk
@@ -130,7 +141,7 @@ func (r *Repo) End(ctx context.Context, p EndParams) error {
 			parties[i] = billing.Party{UserID: u.UserID, Gender: u.Gender, Eligible: eligible}
 		}
 
-		if !r.Billing.Enabled {
+		if !r.Billing.Enabled || p.Paid {
 			return nil
 		}
 		for i := range parties {
