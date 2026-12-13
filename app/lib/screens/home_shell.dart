@@ -7,11 +7,11 @@ import '../theme.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
-import 'wallet_screen.dart';
 
-/// The signed-in app. On phones: Home, Friends, Wallet and Profile in a
-/// bottom bar, so the home header has room for the name. On wide screens
-/// (browser, tablet) the home header keeps those buttons and there is no bar.
+/// The signed-in app. On phones: Home, Friends and Profile in a bottom bar,
+/// so the home header has room for the name (the wallet is the balance pill
+/// in the header). On wide screens (browser, tablet) the home header keeps
+/// its buttons and there is no bar.
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -36,7 +36,6 @@ class _HomeShellState extends State<HomeShell> {
     final pages = <Widget>[
       const HomeScreen(compact: true),
       const FriendsScreen(),
-      const WalletScreen(),
       const ProfileScreen(tab: true),
     ];
     return Scaffold(
@@ -79,14 +78,6 @@ class _HomeShellState extends State<HomeShell> {
               ),
             ),
             label: i18n.t('friends_title'),
-          ),
-          NavigationDestination(
-            icon: const Icon(Icons.account_balance_wallet_outlined),
-            selectedIcon: const Icon(
-              Icons.account_balance_wallet_rounded,
-              color: AppColors.rose,
-            ),
-            label: i18n.t('wallet_title'),
           ),
           NavigationDestination(
             icon: const Icon(Icons.person_outline_rounded),

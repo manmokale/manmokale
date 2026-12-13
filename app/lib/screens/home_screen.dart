@@ -298,13 +298,10 @@ class _HomeScreenState extends State<HomeScreen> {
           onTap: () => _open(const FriendsScreen()),
         ),
         const SizedBox(width: 8),
-        _CircleIcon(
-          icon: Icons.account_balance_wallet_rounded,
-          tooltip: i18n.t('wallet_title'),
-          onTap: () => _open(const WalletScreen()),
-        ),
-        const SizedBox(width: 8),
       ],
+      // Wallet balance, always in view; tap for the wallet.
+      _BalancePill(onTap: () => _open(const WalletScreen())),
+      const SizedBox(width: 8),
       PopupMenuButton<String>(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         onSelected: (v) {
@@ -579,4 +576,59 @@ class _PulsingGlowState extends State<_PulsingGlow>
     ),
     child: widget.child,
   );
+}
+
+/// The wallet balance as a pill in the home header.
+class _BalancePill extends StatelessWidget {
+  const _BalancePill({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final wallet = context.watch<WalletService>();
+    if (!wallet.loaded || !wallet.enabled) return const SizedBox.shrink();
+    return Tooltip(
+      message: context.read<I18n>().t('wallet_title'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Ink(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.85),
+              borderRadius: BorderRadius.circular(22),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.violet.withValues(alpha: 0.1),
+                  blurRadius: 12,
+                ),
+              ],
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.account_balance_wallet_rounded,
+                  size: 20,
+                  color: Color(0xFFE0A100),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  wallet.format(wallet.balance),
+                  style: const TextStyle(
+                    color: AppColors.ink,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
