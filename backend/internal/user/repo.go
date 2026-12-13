@@ -97,6 +97,18 @@ func (r *Repo) FindOrCreateByPhone(ctx context.Context, phone string) (string, b
 	return id, created, err
 }
 
+// FindOrCreateByGoogle logs in by Google account ID, creating the user on
+// first sign-in. The email is kept up to date (Google may change it).
+func (r *Repo) FindOrCreateByGoogle(ctx context.Context, sub, email string) (string, bool, error) {
+	var id string
+	var created bool
+	err := r.Pool.QueryRow(ctx, `
+		INSERT INTO users (google_sub, email) VALUES ($1, NULLIF($2, ''))
+		ON CONFLICT (google_sub) DO UPDATE SET email = COALESCE(NULLIF($2, ''), users.email)
+		RETURNING id, (xmax = 0)`, sub, email).Scan(&id, &created)
+	return id, created, err
+}
+
 func (r *Repo) Me(ctx context.Context, id string) (any, error) { return r.Profile(ctx, id) }
 
 func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
@@ -104,7 +116,7 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var gender, avatar *string
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
-		SELECT u.id, u.phone, u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
+		SELECT u.id, COALESCE(u.phone, ''), u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
 		       u.public_profile, u.rate_per_minute, u.bio,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id

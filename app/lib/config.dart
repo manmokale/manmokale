@@ -9,6 +9,13 @@ class AppConfig {
     defaultValue: 'http://10.0.2.2:8080',
   );
 
+  /// Sign in with Google: OAuth client IDs (public, not secrets). The server
+  /// accepts ID tokens for these (backend config auth.google.client_ids).
+  static const googleWebClientId =
+      '529336548546-r8cl18302hb8cjv11uu64lhbfflvkrhf.apps.googleusercontent.com';
+  static const googleIosClientId =
+      '529336548546-sj12e15i7ht61ctqmpkfd4678fojevm4.apps.googleusercontent.com';
+
   static Uri http(String path) => Uri.parse('$apiBaseUrl$path');
 
   static Uri ws(String path, String token) {

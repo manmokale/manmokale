@@ -20,6 +20,10 @@ auth:
     ttl: 5m
     cooldown: 30s
     max_attempts: 5
+  google:                   # Sign in with Google: OAuth client IDs (not secret)
+    client_ids:
+      - 529336548546-r8cl18302hb8cjv11uu64lhbfflvkrhf.apps.googleusercontent.com   # web
+      - 529336548546-sj12e15i7ht61ctqmpkfd4678fojevm4.apps.googleusercontent.com   # iOS
 
 users:
   min_age: 18

@@ -13,6 +13,7 @@ import (
 // UserStore is what auth needs from the user package.
 type UserStore interface {
 	FindOrCreateByPhone(ctx context.Context, phone string) (id string, created bool, err error)
+	FindOrCreateByGoogle(ctx context.Context, sub, email string) (id string, created bool, err error)
 	Me(ctx context.Context, id string) (any, error)
 }
 
@@ -21,6 +22,7 @@ type Handler struct {
 	Tokens  Tokens
 	Users   UserStore
 	DevMode bool
+	Google  *GoogleVerifier
 }
 
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
@@ -84,6 +86,37 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
+	h.loggedIn(w, r, id, created)
+}
+
+// GoogleLogin: POST /v1/auth/google {id_token}: signs in with a Google ID
+// token from Sign in with Google, creating the account the first time.
+func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDToken string `json:"id_token"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if !h.Google.Enabled() {
+		httpx.Error(w, http.StatusNotFound, "google_disabled", "Google sign-in is not set up")
+		return
+	}
+	g, err := h.Google.Verify(r.Context(), strings.TrimSpace(req.IDToken))
+	if err != nil {
+		httpx.Error(w, http.StatusUnauthorized, "invalid_google_token", "Google sign-in failed")
+		return
+	}
+	id, created, err := h.Users.FindOrCreateByGoogle(r.Context(), g.Sub, g.Email)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	h.loggedIn(w, r, id, created)
+}
+
+// loggedIn answers a successful login with our token and the profile.
+func (h *Handler) loggedIn(w http.ResponseWriter, r *http.Request, id string, created bool) {
 	token, err := h.Tokens.Issue(id)
 	if err != nil {
 		httpx.Internal(w, r, err)

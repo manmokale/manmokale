@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
+import 'google_auth.dart';
 
 class Me {
   Me(this.json);
@@ -78,6 +81,16 @@ class Session extends ChangeNotifier {
       'phone': phone,
       'code': code,
     });
+    await _loggedIn(res);
+  }
+
+  /// Signs in with a Google ID token (the server verifies it).
+  Future<void> googleLogin(String idToken) async {
+    final res = await api.post('/v1/auth/google', {'id_token': idToken});
+    await _loggedIn(res);
+  }
+
+  Future<void> _loggedIn(dynamic res) async {
     api.token = res['token'];
     me = Me(res['user']);
     final prefs = await SharedPreferences.getInstance();
@@ -156,6 +169,7 @@ class Session extends ChangeNotifier {
   );
 
   Future<void> logout() async {
+    unawaited(GoogleAuth.signOut());
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('token');
     api.token = null;

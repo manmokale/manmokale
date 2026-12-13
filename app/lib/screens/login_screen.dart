@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/google_auth.dart';
 import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../services/session.dart';
@@ -24,10 +25,25 @@ class _LoginScreenState extends State<LoginScreen> {
   String? _sentTo;
   bool _busy = false;
   Timer? _presenceTimer;
+  StreamSubscription<String>? _google;
+  bool _googleReady = false; // the web button renders only after init
 
   @override
   void initState() {
     super.initState();
+    if (GoogleAuth.supported) {
+      // Completed Google sign-ins (the web button reports here too) log in.
+      GoogleAuth.init()
+          .then((_) {
+            if (!mounted) return;
+            _google = GoogleAuth.idTokens.listen(
+              (t) => _run(() => context.read<Session>().googleLogin(t)),
+              onError: (_) {}, // closed or failed sheet: stay on this screen
+            );
+            setState(() => _googleReady = true);
+          })
+          .catchError((_) {});
+    }
     // No socket before login: poll the public count instead.
     final presence = context.read<Presence>();
     presence.refresh();
@@ -40,6 +56,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   void dispose() {
     _presenceTimer?.cancel();
+    _google?.cancel();
     super.dispose();
   }
 
@@ -117,7 +134,16 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       child: _sentTo == null
-                          ? _phoneStep(i18n, text)
+                          ? Column(
+                              key: const ValueKey('start'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (GoogleAuth.supported &&
+                                    (_googleReady || !GoogleAuth.usesWebButton))
+                                  _googleStep(i18n, text),
+                                _phoneStep(i18n, text),
+                              ],
+                            )
                           : _otpStep(i18n, text),
                     ),
                   ),
@@ -185,6 +211,38 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     ],
   );
+
+  /// "Continue with Google" above the phone form, with an "or" divider.
+  Widget _googleStep(I18n i18n, TextTheme text) {
+    final line = Expanded(
+      child: Divider(color: AppColors.muted.withValues(alpha: 0.25)),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GoogleButton(
+          label: i18n.t('continue_with_google'),
+          loading: _busy,
+          onPressed: () => _run(GoogleAuth.signIn),
+        ),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            line,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                i18n.t('or_phone'),
+                style: text.bodySmall?.copyWith(color: AppColors.muted),
+              ),
+            ),
+            line,
+          ],
+        ),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
 
   Widget _otpStep(I18n i18n, TextTheme text) => Column(
     key: const ValueKey('otp'),

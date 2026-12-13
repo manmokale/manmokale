@@ -32,6 +32,11 @@ type Config struct {
 		JWTSecret string        `yaml:"jwt_secret"`
 		TokenTTL  time.Duration `yaml:"token_ttl"`
 		OTP       OTPConfig     `yaml:"otp"`
+		// Google: OAuth client IDs (web, iOS, Android) whose ID tokens we
+		// accept for "Continue with Google"; none turns it off.
+		Google struct {
+			ClientIDs []string `yaml:"client_ids"`
+		} `yaml:"google"`
 	} `yaml:"auth"`
 
 	Users struct {

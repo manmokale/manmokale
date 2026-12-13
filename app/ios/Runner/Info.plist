@@ -78,5 +78,18 @@
 	<array>
 		<string>audio</string>
 	</array>
+	<key>GIDClientID</key>
+	<string>529336548546-sj12e15i7ht61ctqmpkfd4678fojevm4.apps.googleusercontent.com</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.529336548546-sj12e15i7ht61ctqmpkfd4678fojevm4</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

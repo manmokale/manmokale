@@ -150,6 +150,7 @@ func run(cfgPath string) error {
 			MaxAttempts: cfg.Auth.OTP.MaxAttempts, Sender: auth.LogSender{}, // TODO: real SMS provider for prod
 		},
 		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode,
+		Google: &auth.GoogleVerifier{ClientIDs: cfg.Auth.Google.ClientIDs},
 	}
 	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
 		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals,
@@ -187,6 +188,7 @@ func run(cfgPath string) error {
 		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
 		r.Post("/auth/otp/request", authH.RequestOTP)
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
+		r.Post("/auth/google", authH.GoogleLogin)
 		r.Get("/ws", wsH.ServeHTTP)
 
 		r.Group(func(r chi.Router) {
