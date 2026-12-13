@@ -5,11 +5,18 @@ import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../theme.dart';
 
-/// "● 128 online · 40 talking now", with a pulsing live dot.
+/// "● 128 online · 40 talking now", with a pulsing live dot. [compact] shows
+/// only icons and numbers ("● 128  📞 40"); tapping it explains them.
 class OnlineBadge extends StatelessWidget {
-  const OnlineBadge({super.key, this.showTalking = true, this.onDark = false});
+  const OnlineBadge({
+    super.key,
+    this.showTalking = true,
+    this.onDark = false,
+    this.compact = false,
+  });
   final bool showTalking;
   final bool onDark;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -18,6 +25,7 @@ class OnlineBadge extends StatelessWidget {
     final online = p.online;
     final fg = onDark ? Colors.white : AppColors.ink;
     final muted = onDark ? Colors.white70 : AppColors.muted;
+    if (compact && online != null) return _compact(context, p, i18n, fg, muted);
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
@@ -72,6 +80,73 @@ class OnlineBadge extends StatelessWidget {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _compact(
+    BuildContext context,
+    Presence p,
+    I18n i18n,
+    Color fg,
+    Color muted,
+  ) {
+    final style = TextStyle(
+      color: fg,
+      fontWeight: FontWeight.w700,
+      fontSize: 13,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    void explain() => showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.people_alt_rounded, color: AppColors.violet),
+        title: Text(i18n.t('online_info_title')),
+        content: Text(
+          i18n.t('online_info_body', {
+            'online': compactCount(p.online ?? 0),
+            'talking': compactCount(p.talking),
+          }),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(i18n.t('got_it')),
+          ),
+        ],
+      ),
+    );
+    return Material(
+      color: onDark
+          ? Colors.white.withValues(alpha: 0.14)
+          : Colors.white.withValues(alpha: 0.85),
+      shape: const StadiumBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: explain,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _LiveDot(),
+              const SizedBox(width: 6),
+              _AnimatedCount(
+                value: p.online ?? 0,
+                builder: (n) => Text(compactCount(n), style: style),
+              ),
+              if (showTalking) ...[
+                const SizedBox(width: 12),
+                Icon(Icons.phone_in_talk_rounded, size: 15, color: muted),
+                const SizedBox(width: 4),
+                _AnimatedCount(
+                  value: p.talking,
+                  builder: (n) => Text(compactCount(n), style: style),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

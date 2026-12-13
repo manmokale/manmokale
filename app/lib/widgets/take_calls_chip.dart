@@ -10,7 +10,10 @@ import '../theme.dart';
 /// A pill switch for "Take calls": when on, friends (and anyone, with a
 /// public profile) can call me. Sits next to the online count on Home.
 class TakeCallsChip extends StatefulWidget {
-  const TakeCallsChip({super.key});
+  const TakeCallsChip({super.key, this.compact = false});
+
+  /// Icon and switch only, for narrow phones; the tap's popup explains it.
+  final bool compact;
 
   @override
   State<TakeCallsChip> createState() => _TakeCallsChipState();
@@ -102,15 +105,17 @@ class _TakeCallsChipState extends State<TakeCallsChip>
                   size: 16,
                   color: on ? const Color(0xFF12A579) : AppColors.muted,
                 ),
-                const SizedBox(width: 6),
-                Text(
-                  i18n.t('friend_calls'),
-                  style: TextStyle(
-                    color: on ? const Color(0xFF0E8A63) : AppColors.ink,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                if (!widget.compact) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    i18n.t('friend_calls'),
+                    style: TextStyle(
+                      color: on ? const Color(0xFF0E8A63) : AppColors.ink,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
                   ),
-                ),
+                ],
                 SizedBox(
                   height: 30,
                   child: FittedBox(

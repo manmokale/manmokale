@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
+import '../widgets/recent_calls.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/people_section.dart';
 import '../widgets/take_calls_chip.dart';
@@ -33,6 +34,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool _nearby = false;
   late List<String> _langs;
   final _people = GlobalKey<PeopleSectionState>();
+  final _recent = GlobalKey<RecentCallsRowState>();
 
   static const _nearbyKm = 50.0;
 
@@ -75,6 +77,7 @@ class _HomeScreenState extends State<HomeScreen> {
         friends.refresh(),
         i18n.refresh(),
         ?_people.currentState?.reload(),
+        ?_recent.currentState?.reload(),
       ]);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
@@ -193,25 +196,19 @@ class _HomeScreenState extends State<HomeScreen> {
         onPressed: _find,
       ),
     );
-    // One row always: on narrow phones both pills shrink instead of wrapping.
-    const online = Row(
-      children: [
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: OnlineBadge(),
-          ),
-        ),
-        SizedBox(width: 8),
-        Flexible(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: TakeCallsChip(),
-          ),
-        ),
-      ],
+    // One row always: on phones the pills show only icons and numbers, and a
+    // tap explains them.
+    final narrow = MediaQuery.sizeOf(context).width < 430;
+    final online = Align(
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          OnlineBadge(compact: narrow),
+          const SizedBox(width: 10),
+          TakeCallsChip(compact: narrow),
+        ],
+      ),
     );
 
     final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
@@ -232,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           online,
                           const SizedBox(height: 16),
                           _hero(i18n, text),
+                          RecentCallsRow(key: _recent),
                         ],
                       ),
                     ),
@@ -257,6 +255,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 online,
                 const SizedBox(height: 16),
                 _hero(i18n, text),
+                RecentCallsRow(key: _recent),
                 const SizedBox(height: 22),
                 prefs,
                 const SizedBox(height: 28),
