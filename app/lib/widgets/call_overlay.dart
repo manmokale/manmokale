@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../screens/call_screen.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
+import '../services/tab_title.dart';
 import '../theme.dart';
 import 'fancy.dart';
 
@@ -232,12 +233,36 @@ class _Bar extends StatelessWidget {
 }
 
 /// A friend is calling: shown over every screen until answered or gone.
-class _IncomingCard extends StatelessWidget {
+/// While it's up, the browser tab's title flashes too.
+class _IncomingCard extends StatefulWidget {
   const _IncomingCard({super.key, required this.ring});
   final IncomingRing ring;
 
   @override
+  State<_IncomingCard> createState() => _IncomingCardState();
+}
+
+class _IncomingCardState extends State<_IncomingCard> {
+  late final int _title;
+
+  @override
+  void initState() {
+    super.initState();
+    final i18n = context.read<I18n>();
+    _title = TabTitle.flash(
+      '📞 ${i18n.t('incoming_call', {'name': widget.ring.from.name})}',
+    );
+  }
+
+  @override
+  void dispose() {
+    TabTitle.stop(_title);
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final ring = widget.ring;
     final i18n = context.watch<I18n>();
     final calls = context.read<CallService>();
     return Center(
