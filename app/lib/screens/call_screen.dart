@@ -457,6 +457,7 @@ class _InCallState extends State<_InCall> {
     final live = started != null;
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
     final langs = calls.commonLanguages.map(i18n.languageName).join(', ');
+    final short = MediaQuery.sizeOf(context).height < 720;
 
     final body = Column(
       children: [
@@ -508,76 +509,105 @@ class _InCallState extends State<_InCall> {
             const SizedBox(width: 48),
           ],
         ),
-        const Spacer(),
-        live
-            ? Breathing(
-                child: GradientAvatar(
-                  name: name,
-                  size: 150,
-                  imageUrl: calls.peer?.avatarUrl,
-                ),
-              )
-            : PulseRings(
-                size: 230,
-                color: AppColors.violet,
-                child: GradientAvatar(
-                  name: name,
-                  size: 130,
-                  imageUrl: calls.peer?.avatarUrl,
+        // The middle shrinks to fit, so short phones never overflow.
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) => Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox(
+                  width: box.maxWidth,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      live
+                          ? Breathing(
+                              child: GradientAvatar(
+                                name: name,
+                                size: short ? 104 : 150,
+                                imageUrl: calls.peer?.avatarUrl,
+                              ),
+                            )
+                          : PulseRings(
+                              size: short ? 170 : 230,
+                              color: AppColors.violet,
+                              child: GradientAvatar(
+                                name: name,
+                                size: short ? 96 : 130,
+                                imageUrl: calls.peer?.avatarUrl,
+                              ),
+                            ),
+                      SizedBox(height: short ? 14 : 28),
+                      Text(
+                        name,
+                        style: text.headlineMedium?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (langs.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.translate_rounded,
+                                size: 16,
+                                color: _white70,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                i18n.t('common_language', {'languages': langs}),
+                                style: text.bodyMedium?.copyWith(
+                                  color: _white70,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (live || calls.iceState.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        _AudioHealth(calls: calls),
+                      ],
+                      if (live &&
+                          calls.peer != null &&
+                          calls.callId != null) ...[
+                        const SizedBox(height: 14),
+                        _FriendChip(
+                          i18n: i18n,
+                          peerName: name,
+                          status:
+                              context
+                                  .watch<FriendsService>()
+                                  .status[calls.peer!.id] ??
+                              'none',
+                          onTap: () => context
+                              .read<FriendsService>()
+                              .requestInCall(calls.callId!, calls.peer!.id),
+                        ),
+                      ],
+                      SizedBox(height: short ? 16 : 28),
+                      VoiceWave(
+                        active: live && !calls.muted,
+                        color: AppColors.rose,
+                        bars: 22,
+                        height: short ? 28 : 40,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-        const SizedBox(height: 28),
-        Text(
-          name,
-          style: text.headlineMedium?.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 8),
-        if (langs.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.translate_rounded, size: 16, color: _white70),
-                const SizedBox(width: 6),
-                Text(
-                  i18n.t('common_language', {'languages': langs}),
-                  style: text.bodyMedium?.copyWith(color: _white70),
-                ),
-              ],
             ),
           ),
-        if (live || calls.iceState.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          _AudioHealth(calls: calls),
-        ],
-        if (live && calls.peer != null && calls.callId != null) ...[
-          const SizedBox(height: 14),
-          _FriendChip(
-            i18n: i18n,
-            peerName: name,
-            status:
-                context.watch<FriendsService>().status[calls.peer!.id] ??
-                'none',
-            onTap: () => context.read<FriendsService>().requestInCall(
-              calls.callId!,
-              calls.peer!.id,
-            ),
-          ),
-        ],
-        const SizedBox(height: 28),
-        VoiceWave(
-          active: live && !calls.muted,
-          color: AppColors.rose,
-          bars: 22,
-          height: 40,
         ),
         if (calls.maxSeconds > 0 && live) ...[
           const SizedBox(height: 20),
@@ -595,7 +625,6 @@ class _InCallState extends State<_InCall> {
           const SizedBox(height: 18),
           _PaidMeter(calls: calls, i18n: i18n),
         ],
-        const Spacer(),
         if (live) ...[
           Row(
             children: [
@@ -610,7 +639,10 @@ class _InCallState extends State<_InCall> {
         ],
         GlassCard(
           dark: true,
-          padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 12),
+          padding: EdgeInsets.symmetric(
+            vertical: short ? 10 : 18,
+            horizontal: 12,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
             children: [
