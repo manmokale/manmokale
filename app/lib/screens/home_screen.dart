@@ -13,9 +13,9 @@ import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../services/session.dart';
 import '../theme.dart';
+import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
-import 'call_screen.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
 import 'friends_screen.dart';
@@ -97,8 +97,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _openCall() async {
     final i18n = context.read<I18n>();
     final calls = context.read<CallService>();
-    final nav = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    // A call is minimized: go back to it rather than starting another.
+    if (calls.busy) return CallUi.open();
     // A tab left open across a deploy would call with old code: reload first.
     if (await Updater.reloadIfStale()) return;
     // On web the browser asks for the mic itself when the call starts.
@@ -113,19 +114,7 @@ class _HomeScreenState extends State<HomeScreen> {
         maxDistanceKm: _nearby ? _nearbyKm : 0,
       ),
     );
-    await nav.push(
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 450),
-        pageBuilder: (_, _, _) => const CallScreen(),
-        transitionsBuilder: (_, a, _, child) => FadeTransition(
-          opacity: a,
-          child: ScaleTransition(
-            scale: Tween(begin: 1.06, end: 1.0).animate(a),
-            child: child,
-          ),
-        ),
-      ),
-    );
+    await CallUi.open();
   }
 
   void _open(Widget page) =>

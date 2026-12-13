@@ -14,6 +14,7 @@ import 'services/realtime.dart';
 import 'services/session.dart';
 import 'services/wallet.dart';
 import 'theme.dart';
+import 'widgets/call_overlay.dart';
 import 'widgets/fancy.dart';
 
 Future<void> main() async {
@@ -64,12 +65,13 @@ class ManmokaleApp extends StatelessWidget {
       title: i18n.t('app_name'),
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      navigatorKey: CallUi.navigatorKey,
       home: const RootGate(),
       builder: (context, child) => ValueListenableBuilder<bool>(
         valueListenable: context.read<Realtime>().replaced,
         builder: (context, replaced, _) => Stack(
           children: [
-            child!,
+            CallOverlay(child: child!),
             if (replaced) const Positioned.fill(child: _OpenElsewhere()),
           ],
         ),

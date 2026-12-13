@@ -167,6 +167,8 @@ strings:
     remove_gift: "Remove"
     nav_home: "Home"
     nav_profile: "Profile"
+    return_to_call: "Tap to return to call"
+    minimize_call: "Minimize"
   hi:
     app_name: "मनमोकळे"
     choose_language: "ऐप की भाषा चुनें"
@@ -317,6 +319,8 @@ strings:
     remove_gift: "हटाएं"
     nav_home: "होम"
     nav_profile: "प्रोफ़ाइल"
+    return_to_call: "कॉल पर लौटने के लिए टैप करें"
+    minimize_call: "छोटा करें"
   mr:
     app_name: "मनमोकळे"
     choose_language: "अ‍ॅपची भाषा निवडा"
@@ -467,3 +471,5 @@ strings:
     remove_gift: "काढा"
     nav_home: "होम"
     nav_profile: "प्रोफाइल"
+    return_to_call: "कॉलवर परत जाण्यासाठी टॅप करा"
+    minimize_call: "लहान करा"

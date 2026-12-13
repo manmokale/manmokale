@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../services/wallet.dart';
 import '../widgets/gift_sheet.dart';
+import '../widgets/call_overlay.dart';
 import '../widgets/reactions.dart';
 import 'wallet_screen.dart';
 
@@ -24,8 +25,25 @@ String formatDuration(int seconds) {
 const _white70 = Color(0xB3FFFFFF);
 
 /// Searching -> connecting -> in call -> summary, all driven by CallService.
-class CallScreen extends StatelessWidget {
+class CallScreen extends StatefulWidget {
   const CallScreen({super.key});
+
+  @override
+  State<CallScreen> createState() => _CallScreenState();
+}
+
+class _CallScreenState extends State<CallScreen> {
+  @override
+  void initState() {
+    super.initState();
+    CallUi.visible.value = true;
+  }
+
+  @override
+  void dispose() {
+    CallUi.visible.value = false;
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -69,10 +87,12 @@ class CallScreen extends StatelessWidget {
       CallPhase.idle => const SizedBox.shrink(),
     };
 
+    // Back during a call minimizes it (the call keeps going and a bar on
+    // top of the app returns to it); while searching, use Cancel.
     return PopScope(
-      canPop: !busy,
+      canPop: calls.phase != CallPhase.searching,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) calls.backToIdle();
+        if (didPop && !busy) calls.backToIdle();
       },
       child: Scaffold(
         backgroundColor: AppColors.night,
@@ -371,34 +391,52 @@ class _InCallState extends State<_InCall> {
     final body = Column(
       children: [
         const SizedBox(height: 8),
-        AnimatedContainer(
-          duration: const Duration(milliseconds: 300),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-          decoration: BoxDecoration(
-            color: (live ? AppColors.mint : Colors.amber).withValues(
-              alpha: 0.18,
+        Row(
+          children: [
+            IconButton(
+              tooltip: i18n.t('minimize_call'),
+              onPressed: () => Navigator.of(context).maybePop(),
+              style: IconButton.styleFrom(
+                backgroundColor: Colors.white.withValues(alpha: 0.1),
+              ),
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Colors.white,
+              ),
             ),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.circle,
-                size: 10,
-                color: live ? AppColors.mint : Colors.amber,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                live ? formatDuration(elapsed) : i18n.t('connecting'),
-                style: text.labelLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: const [FontFeature.tabularFigures()],
+            const Spacer(),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: (live ? AppColors.mint : Colors.amber).withValues(
+                  alpha: 0.18,
                 ),
+                borderRadius: BorderRadius.circular(20),
               ),
-            ],
-          ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.circle,
+                    size: 10,
+                    color: live ? AppColors.mint : Colors.amber,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    live ? formatDuration(elapsed) : i18n.t('connecting'),
+                    style: text.labelLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            const SizedBox(width: 48),
+          ],
         ),
         const Spacer(),
         live
