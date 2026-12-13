@@ -193,14 +193,25 @@ class _HomeScreenState extends State<HomeScreen> {
         onPressed: _find,
       ),
     );
-    const online = Align(
-      alignment: Alignment.centerLeft,
-      child: Wrap(
-        spacing: 10,
-        runSpacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [OnlineBadge(), TakeCallsChip()],
-      ),
+    // One row always: on narrow phones both pills shrink instead of wrapping.
+    const online = Row(
+      children: [
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: OnlineBadge(),
+          ),
+        ),
+        SizedBox(width: 8),
+        Flexible(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: TakeCallsChip(),
+          ),
+        ),
+      ],
     );
 
     final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
