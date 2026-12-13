@@ -198,21 +198,30 @@ class _Bar extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: calls.muted ? i18n.t('unmute') : i18n.t('mute'),
-                onPressed: calls.toggleMute,
-                icon: Icon(
-                  calls.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                  color: Colors.white,
+              // No tooltips up here: this bar sits above the navigator,
+              // which has the only Overlay; a tooltip on hover throws and
+              // the click is lost.
+              Semantics(
+                label: calls.muted ? i18n.t('unmute') : i18n.t('mute'),
+                button: true,
+                child: IconButton(
+                  onPressed: calls.toggleMute,
+                  icon: Icon(
+                    calls.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
+                    color: Colors.white,
+                  ),
                 ),
               ),
-              IconButton(
-                tooltip: i18n.t('end_call'),
-                onPressed: calls.hangUp,
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFFE53935),
+              Semantics(
+                label: i18n.t('end_call'),
+                button: true,
+                child: IconButton(
+                  onPressed: calls.hangUp,
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFE53935),
+                  ),
+                  icon: const Icon(Icons.call_end_rounded, color: Colors.white),
                 ),
-                icon: const Icon(Icons.call_end_rounded, color: Colors.white),
               ),
             ],
           ),
@@ -320,13 +329,18 @@ class _RoundAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    onPressed: onTap,
-    style: IconButton.styleFrom(
-      backgroundColor: color,
-      fixedSize: const Size(48, 48),
+  // A label, not a tooltip: this card is above the navigator's Overlay
+  // (see _Bar).
+  Widget build(BuildContext context) => Semantics(
+    label: tooltip,
+    button: true,
+    child: IconButton(
+      onPressed: onTap,
+      style: IconButton.styleFrom(
+        backgroundColor: color,
+        fixedSize: const Size(48, 48),
+      ),
+      icon: Icon(icon, color: Colors.white),
     ),
-    icon: Icon(icon, color: Colors.white),
   );
 }

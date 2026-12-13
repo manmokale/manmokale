@@ -105,30 +105,31 @@ class _BottomBar extends StatelessWidget {
         color: selected ? AppColors.rose : null,
       ),
     );
+    // Wallet isn't in the bar (the balance pill in the top bar opens it);
+    // while it's open no bar item looks selected.
+    const items = [AppTab.home, AppTab.friends, AppTab.profile];
+    final i = items.indexOf(tab);
+    final none = i < 0;
     return NavigationBar(
-      selectedIndex: tab.index,
+      selectedIndex: none ? 0 : i,
       height: 68,
       backgroundColor: Colors.white,
-      indicatorColor: AppColors.rose.withValues(alpha: 0.14),
-      onDestinationSelected: (i) => onTab(AppTab.values[i]),
+      indicatorColor: none
+          ? Colors.transparent
+          : AppColors.rose.withValues(alpha: 0.14),
+      onDestinationSelected: (i) => onTab(items[i]),
       destinations: [
         NavigationDestination(
           icon: const Icon(Icons.home_outlined),
-          selectedIcon: const Icon(Icons.home_rounded, color: AppColors.rose),
+          selectedIcon: none
+              ? const Icon(Icons.home_outlined)
+              : const Icon(Icons.home_rounded, color: AppColors.rose),
           label: i18n.t('nav_home'),
         ),
         NavigationDestination(
           icon: friends(false),
           selectedIcon: friends(true),
           label: i18n.t('friends_title'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.account_balance_wallet_outlined),
-          selectedIcon: const Icon(
-            Icons.account_balance_wallet_rounded,
-            color: AppColors.rose,
-          ),
-          label: i18n.t('wallet_title'),
         ),
         NavigationDestination(
           icon: const Icon(Icons.person_outline_rounded),
