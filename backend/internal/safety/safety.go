@@ -25,6 +25,8 @@ func (h *Handler) Block(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "unknown user")
 		return
 	}
+	// Blocking also ends any friendship (and with it, the chat).
+	_, _ = h.Pool.Exec(r.Context(), `DELETE FROM friendships WHERE user_a=LEAST($1::uuid,$2::uuid) AND user_b=GREATEST($1::uuid,$2::uuid)`, me, other)
 	w.WriteHeader(http.StatusNoContent)
 }
 

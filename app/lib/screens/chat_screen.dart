@@ -1,0 +1,420 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../services/friends.dart';
+import '../services/i18n.dart';
+import '../services/session.dart';
+import '../theme.dart';
+import '../widgets/fancy.dart';
+
+/// Text chat with one friend.
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({super.key, required this.friendId});
+  final String friendId;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  late final FriendsService _fs;
+  bool _loadingOlder = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fs = context.read<FriendsService>();
+    _fs.openChat = widget.friendId;
+    _scroll.addListener(_maybeLoadOlder);
+    _load();
+  }
+
+  Future<void> _load() async {
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await _fs.loadMessages(widget.friendId);
+      await _fs.markRead(widget.friendId);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  // The list is reversed: the top (older messages) is the max extent.
+  Future<void> _maybeLoadOlder() async {
+    if (_loadingOlder || !_fs.hasMore(widget.friendId)) return;
+    if (_scroll.position.pixels < _scroll.position.maxScrollExtent - 200) {
+      return;
+    }
+    _loadingOlder = true;
+    try {
+      await _fs.loadMessages(widget.friendId, older: true);
+    } catch (_) {}
+    _loadingOlder = false;
+  }
+
+  @override
+  void dispose() {
+    if (_fs.openChat == widget.friendId) _fs.openChat = null;
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final body = _input.text.trim();
+    if (body.isEmpty) return;
+    _input.clear();
+    _fs.send(widget.friendId, body, me: context.read<Session>().me!.id);
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  Future<void> _menu(String v, Friend f) async {
+    final i18n = context.read<I18n>();
+    final nav = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final session = context.read<Session>();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        content: Text(
+          v == 'unfriend'
+              ? i18n.t('unfriend_confirm', {'name': f.person.name})
+              : '${i18n.t('block')} ${f.person.name}?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(i18n.t('cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(i18n.t(v == 'unfriend' ? 'unfriend' : 'block')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      if (v == 'block') {
+        await session.block(f.person.id);
+        messenger.showSnackBar(SnackBar(content: Text(i18n.t('blocked'))));
+      }
+      await _fs.remove(f.person.id);
+      nav.pop();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final fs = context.watch<FriendsService>();
+    final f = fs.friend(widget.friendId);
+    final me = context.read<Session>().me!.id;
+    final msgs = fs.threads[widget.friendId] ?? const <ChatMsg>[];
+    final text = Theme.of(context).textTheme;
+
+    if (f == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: Center(
+          child: fs.loaded
+              ? Text(i18n.t('not_friends'))
+              : const CircularProgressIndicator(),
+        ),
+      );
+    }
+
+    // Last message of mine the friend has read: shows "Seen" under it.
+    int? seenId;
+    for (final m in msgs.reversed) {
+      if (m.from == me && m.readAt != null) {
+        seenId = m.id;
+        break;
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Row(
+          children: [
+            GradientAvatar(
+              name: f.person.name,
+              size: 40,
+              ring: false,
+              imageUrl: f.person.avatarUrl,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    f.person.name,
+                    style: text.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    i18n.t(f.online ? 'online' : 'offline'),
+                    style: text.bodySmall?.copyWith(
+                      color: f.online
+                          ? const Color(0xFF12A37A)
+                          : AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          PopupMenuButton<String>(
+            onSelected: (v) => _menu(v, f),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'unfriend', child: Text(i18n.t('unfriend'))),
+              PopupMenuItem(value: 'block', child: Text(i18n.t('block'))),
+            ],
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: msgs.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GradientAvatar(
+                            name: f.person.name,
+                            size: 90,
+                            imageUrl: f.person.avatarUrl,
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            i18n.t('now_friends', {'name': f.person.name}),
+                            textAlign: TextAlign.center,
+                            style: text.titleMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            i18n.t('say_hi', {'name': f.person.name}),
+                            style: text.bodyMedium?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                    itemCount: msgs.length,
+                    itemBuilder: (_, i) {
+                      final m = msgs[msgs.length - 1 - i];
+                      final mine = m.from == me;
+                      final prev = i + 1 < msgs.length
+                          ? msgs[msgs.length - 2 - i]
+                          : null;
+                      final newDay =
+                          prev == null ||
+                          prev.createdAt.day != m.createdAt.day ||
+                          prev.createdAt.month != m.createdAt.month;
+                      return Column(
+                        children: [
+                          if (newDay) _DayChip(m.createdAt),
+                          _Bubble(
+                            m: m,
+                            mine: mine,
+                            seen: m.id == seenId,
+                            seenLabel: i18n.t('chat_seen'),
+                            onRetry: m.failed
+                                ? () => fs.retry(widget.friendId, m)
+                                : null,
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _input,
+                      minLines: 1,
+                      maxLines: 5,
+                      maxLength: 1000,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      onSubmitted: (_) => _send(),
+                      decoration: InputDecoration(
+                        hintText: i18n.t('chat_hint'),
+                        counterText: '',
+                        filled: true,
+                        fillColor: Colors.white,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(26),
+                          borderSide: BorderSide.none,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    decoration: const BoxDecoration(
+                      gradient: AppColors.brand,
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      tooltip: i18n.t('chat_hint'),
+                      onPressed: _send,
+                      icon: const Icon(Icons.send_rounded, color: Colors.white),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DayChip extends StatelessWidget {
+  const _DayChip(this.at);
+  final DateTime at;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: Text(
+      '${at.day}/${at.month}/${at.year}',
+      style: const TextStyle(color: AppColors.muted, fontSize: 12),
+    ),
+  );
+}
+
+class _Bubble extends StatelessWidget {
+  const _Bubble({
+    required this.m,
+    required this.mine,
+    required this.seen,
+    required this.seenLabel,
+    this.onRetry,
+  });
+  final ChatMsg m;
+  final bool mine, seen;
+  final String seenLabel;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final time =
+        '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: GestureDetector(
+        onTap: onRetry,
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: MediaQuery.sizeOf(context).width * 0.75,
+          ),
+          margin: const EdgeInsets.symmetric(vertical: 3),
+          padding: const EdgeInsets.fromLTRB(14, 9, 14, 7),
+          decoration: BoxDecoration(
+            gradient: mine ? AppColors.brand : null,
+            color: mine ? null : Colors.white,
+            borderRadius: BorderRadius.only(
+              topLeft: const Radius.circular(18),
+              topRight: const Radius.circular(18),
+              bottomLeft: Radius.circular(mine ? 18 : 4),
+              bottomRight: Radius.circular(mine ? 4 : 18),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.05),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                m.body,
+                style: TextStyle(
+                  color: mine ? Colors.white : AppColors.ink,
+                  fontSize: 15,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (seen) ...[
+                    Text(
+                      seenLabel,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Text(
+                    time,
+                    style: TextStyle(
+                      color: mine ? Colors.white70 : AppColors.muted,
+                      fontSize: 11,
+                    ),
+                  ),
+                  if (mine) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      m.failed
+                          ? Icons.error_outline_rounded
+                          : m.pending
+                          ? Icons.schedule_rounded
+                          : m.readAt != null
+                          ? Icons.done_all_rounded
+                          : Icons.done_rounded,
+                      size: 14,
+                      color: m.failed ? Colors.amberAccent : Colors.white70,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

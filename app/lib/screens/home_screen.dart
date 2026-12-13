@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
 
+import '../services/friends.dart';
 import '../services/wallet.dart';
 import '../services/updater.dart';
 import '../services/call_service.dart';
@@ -17,6 +18,7 @@ import '../widgets/online_badge.dart';
 import 'call_screen.dart';
 import 'language_screen.dart';
 import 'profile_screen.dart';
+import 'friends_screen.dart';
 import 'wallet_screen.dart';
 import 'stats_screen.dart';
 
@@ -40,6 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _langs = List.of(context.read<Session>().me!.languages);
     context.read<Session>().shareLocation();
     context.read<WalletService>().refresh().catchError((_) {});
+    context.read<FriendsService>().refresh().catchError((_) {});
     final calls = context.read<CallService>();
     _updates = Updater.watch(() => mounted && !calls.busy && !_opening);
   }
@@ -60,6 +63,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final session = context.read<Session>();
     final presence = context.read<Presence>();
     final wallet = context.read<WalletService>();
+    final friends = context.read<FriendsService>();
     final i18n = context.read<I18n>();
     final messenger = ScaffoldMessenger.of(context);
     if (await Updater.reloadIfStale()) return;
@@ -68,6 +72,7 @@ class _HomeScreenState extends State<HomeScreen> {
         session.refresh(),
         presence.refresh(),
         wallet.refresh(),
+        friends.refresh(),
         i18n.refresh(),
       ]);
     } catch (e) {
@@ -291,15 +296,16 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
       _CircleIcon(
-        icon: Icons.account_balance_wallet_rounded,
-        tooltip: i18n.t('wallet_title'),
-        onTap: () => _open(const WalletScreen()),
+        icon: Icons.people_alt_rounded,
+        tooltip: i18n.t('friends_title'),
+        badge: context.watch<FriendsService>().badge,
+        onTap: () => _open(const FriendsScreen()),
       ),
       const SizedBox(width: 8),
       _CircleIcon(
-        icon: Icons.insights_rounded,
-        tooltip: i18n.t('stats_title'),
-        onTap: () => _open(const StatsScreen()),
+        icon: Icons.account_balance_wallet_rounded,
+        tooltip: i18n.t('wallet_title'),
+        onTap: () => _open(const WalletScreen()),
       ),
       const SizedBox(width: 8),
       PopupMenuButton<String>(
@@ -308,6 +314,8 @@ class _HomeScreenState extends State<HomeScreen> {
           switch (v) {
             case 'profile':
               _open(const ProfileScreen(popOnDone: true));
+            case 'stats':
+              _open(const StatsScreen());
             case 'language':
               _open(const LanguageScreen(popOnDone: true));
             case 'logout':
@@ -316,6 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
         },
         itemBuilder: (_) => [
           _menu('profile', Icons.person_rounded, i18n.t('my_profile')),
+          _menu('stats', Icons.insights_rounded, i18n.t('stats_title')),
           _menu('language', Icons.translate_rounded, i18n.t('choose_language')),
           _menu('logout', Icons.logout_rounded, i18n.t('logout')),
         ],
@@ -386,10 +395,16 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _CircleIcon extends StatelessWidget {
-  const _CircleIcon({required this.icon, this.onTap, this.tooltip});
+  const _CircleIcon({
+    required this.icon,
+    this.onTap,
+    this.tooltip,
+    this.badge = 0,
+  });
   final IconData icon;
   final VoidCallback? onTap;
   final String? tooltip;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -408,10 +423,43 @@ class _CircleIcon extends StatelessWidget {
       ),
       child: Icon(icon, color: AppColors.ink),
     );
-    if (onTap == null) return c;
+    final Widget w = badge <= 0
+        ? c
+        : Stack(
+            clipBehavior: Clip.none,
+            children: [
+              c,
+              Positioned(
+                right: -2,
+                top: -2,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 20),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: AppColors.brand,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white, width: 1.5),
+                  ),
+                  child: Text(
+                    badge > 99 ? '99+' : '$badge',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+    if (onTap == null) return w;
     return Tooltip(
       message: tooltip ?? '',
-      child: GestureDetector(onTap: onTap, child: c),
+      child: GestureDetector(onTap: onTap, child: w),
     );
   }
 }

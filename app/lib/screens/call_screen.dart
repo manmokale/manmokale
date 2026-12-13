@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../services/call_service.dart';
+import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
@@ -211,6 +212,26 @@ class _InCallState extends State<_InCall> {
       }),
     );
     _subs.add(widget.calls.giftErrors.listen(_giftError));
+    final fs = context.read<FriendsService>();
+    final peer = widget.calls.peer;
+    if (peer != null) fs.fetchStatus(peer.id);
+    _subs.add(
+      fs.events.listen((e) {
+        if (!mounted) return;
+        final i18n = widget.i18n;
+        final String? msg = switch (e['type']) {
+          'friend.accepted' => i18n.t('now_friends', {
+            'name': (e['friend'] as Map)['display_name'] ?? '',
+          }),
+          'friend.error' => i18n.error(e['code'] ?? ''),
+          _ => null,
+        };
+        if (msg != null) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(msg)));
+        }
+      }),
+    );
   }
 
   @override
@@ -418,6 +439,20 @@ class _InCallState extends State<_InCall> {
         if (live || calls.iceState.isNotEmpty) ...[
           const SizedBox(height: 12),
           _AudioHealth(calls: calls),
+        ],
+        if (live && calls.peer != null && calls.callId != null) ...[
+          const SizedBox(height: 14),
+          _FriendChip(
+            i18n: i18n,
+            peerName: name,
+            status:
+                context.watch<FriendsService>().status[calls.peer!.id] ??
+                'none',
+            onTap: () => context.read<FriendsService>().requestInCall(
+              calls.callId!,
+              calls.peer!.id,
+            ),
+          ),
         ],
         const SizedBox(height: 28),
         VoiceWave(
@@ -888,6 +923,93 @@ class _AudioHealth extends StatelessWidget {
               ?.copyWith(color: Colors.white60),
         ),
       ],
+    );
+  }
+}
+
+/// "Add friend" during a call. Both people must agree: the other person sees
+/// "wants to be your friend" and accepts with the same button.
+class _FriendChip extends StatelessWidget {
+  const _FriendChip({
+    required this.i18n,
+    required this.peerName,
+    required this.status,
+    required this.onTap,
+  });
+  final I18n i18n;
+  final String peerName;
+  final String status; // none | outgoing | incoming | friends
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final (
+      IconData icon,
+      String label,
+      bool enabled,
+      bool highlight,
+    ) = switch (status) {
+      'friends' => (
+        Icons.how_to_reg_rounded,
+        i18n.t('friends_badge'),
+        false,
+        false,
+      ),
+      'outgoing' => (
+        Icons.hourglass_top_rounded,
+        i18n.t('friend_requested'),
+        false,
+        false,
+      ),
+      'incoming' => (
+        Icons.person_add_alt_1_rounded,
+        '${i18n.t('friend_request_banner', {'name': peerName})} · ${i18n.t('accept')}',
+        true,
+        true,
+      ),
+      _ => (Icons.person_add_alt_1_rounded, i18n.t('add_friend'), true, false),
+    };
+    final color = status == 'friends' ? AppColors.mint : Colors.white;
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 250),
+      child: Material(
+        key: ValueKey(status),
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(24),
+          onTap: enabled ? onTap : null,
+          child: Ink(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            decoration: BoxDecoration(
+              gradient: highlight ? AppColors.brand : null,
+              color: highlight ? null : Colors.white.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: color.withValues(alpha: highlight ? 0 : 0.35),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

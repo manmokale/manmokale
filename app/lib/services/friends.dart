@@ -1,0 +1,313 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import 'api.dart';
+import 'realtime.dart';
+
+class Person {
+  const Person(this.id, this.name, this.avatarUrl);
+  final String id;
+  final String name;
+  final String? avatarUrl;
+
+  factory Person.fromJson(Map<String, dynamic> j) => Person(
+    j['id'],
+    j['display_name'] ?? '',
+    (j['avatar_url'] as String?)?.isEmpty == true ? null : j['avatar_url'],
+  );
+}
+
+class ChatMsg {
+  ChatMsg({
+    required this.id,
+    required this.from,
+    required this.to,
+    required this.body,
+    required this.createdAt,
+    this.readAt,
+    this.pending = false,
+    this.failed = false,
+  });
+  int id;
+  final String from, to, body;
+  DateTime createdAt;
+  DateTime? readAt;
+  bool pending, failed;
+
+  factory ChatMsg.fromJson(Map<String, dynamic> j) => ChatMsg(
+    id: (j['id'] as num).toInt(),
+    from: j['from'],
+    to: j['to'],
+    body: j['body'],
+    createdAt: DateTime.parse(j['created_at']).toLocal(),
+    readAt: j['read_at'] == null
+        ? null
+        : DateTime.parse(j['read_at']).toLocal(),
+  );
+}
+
+class Friend {
+  Friend(this.person, {this.online = false, this.unread = 0, this.last});
+  final Person person;
+  bool online;
+  int unread;
+  ChatMsg? last;
+}
+
+/// Friends, friend requests and chats.
+class FriendsService extends ChangeNotifier {
+  FriendsService(this._api, this._rt) {
+    _sub = _rt.messages.listen(_onMessage);
+  }
+
+  final Api _api;
+  final Realtime _rt;
+  late final StreamSubscription _sub;
+
+  bool loaded = false;
+  List<Friend> friends = [];
+  List<Person> incoming = [];
+  List<Person> outgoing = [];
+
+  /// Relationship with people met in calls: none | outgoing | incoming | friends.
+  final Map<String, String> status = {};
+
+  /// Loaded chat threads, oldest first.
+  final Map<String, List<ChatMsg>> threads = {};
+  final Set<String> _fullyLoaded = {};
+
+  /// The friend whose chat is on screen: their new messages are read at once.
+  String? openChat;
+
+  final _events = StreamController<Map<String, dynamic>>.broadcast();
+
+  /// friend.accepted / friend.request / friend.error, for snackbars.
+  Stream<Map<String, dynamic>> get events => _events.stream;
+
+  int get badge => friends.fold(0, (n, f) => n + f.unread) + incoming.length;
+
+  Friend? friend(String id) {
+    for (final f in friends) {
+      if (f.person.id == id) return f;
+    }
+    return null;
+  }
+
+  Future<void> refresh() async {
+    final d = Map<String, dynamic>.from(await _api.get('/v1/friends'));
+    friends = [
+      for (final f in d['friends'] ?? const [])
+        _friendFromJson(Map<String, dynamic>.from(f)),
+    ];
+    incoming = [
+      for (final r in d['incoming'] ?? const [])
+        Person.fromJson(Map<String, dynamic>.from(r['user'])),
+    ];
+    outgoing = [
+      for (final r in d['outgoing'] ?? const [])
+        Person.fromJson(Map<String, dynamic>.from(r['user'])),
+    ];
+    for (final f in friends) {
+      status[f.person.id] = 'friends';
+    }
+    for (final p in incoming) {
+      status[p.id] = 'incoming';
+    }
+    for (final p in outgoing) {
+      status[p.id] = 'outgoing';
+    }
+    loaded = true;
+    notifyListeners();
+  }
+
+  Friend _friendFromJson(Map<String, dynamic> j) => Friend(
+    Person.fromJson(j),
+    online: j['online'] == true,
+    unread: (j['unread'] as num?)?.toInt() ?? 0,
+    last: j['last_message'] == null
+        ? null
+        : ChatMsg.fromJson(Map<String, dynamic>.from(j['last_message'])),
+  );
+
+  // ---- friend requests
+
+  Future<void> fetchStatus(String userId) async {
+    try {
+      final d = await _api.get('/v1/friends/$userId');
+      status[userId] = d['status'];
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  /// "Add friend" during a call; accepting an incoming request is the same.
+  void requestInCall(String callId, String peerId) {
+    _rt.send({'type': 'friend.request', 'call_id': callId});
+    if (status[peerId] != 'incoming') {
+      status[peerId] = 'outgoing';
+      notifyListeners();
+    }
+  }
+
+  Future<void> accept(String userId) async {
+    final d = await _api.post('/v1/friends/$userId/accept');
+    status[userId] = d['status'];
+    await refresh();
+  }
+
+  /// Decline a request, withdraw mine, or unfriend.
+  Future<void> remove(String userId) async {
+    await _api.delete('/v1/friends/$userId');
+    status[userId] = 'none';
+    threads.remove(userId);
+    _fullyLoaded.remove(userId);
+    await refresh();
+  }
+
+  // ---- chat
+
+  bool hasMore(String friendId) => !_fullyLoaded.contains(friendId);
+
+  /// Loads the latest page, or the page before the oldest loaded message.
+  Future<void> loadMessages(String friendId, {bool older = false}) async {
+    final t = threads[friendId];
+    final before = older && t != null && t.isNotEmpty ? t.first.id : 0;
+    final d = await _api.get(
+      '/v1/chats/$friendId/messages?limit=40${before > 0 ? '&before=$before' : ''}',
+    );
+    final page = [
+      for (final m in (d['messages'] as List).reversed)
+        ChatMsg.fromJson(Map<String, dynamic>.from(m)),
+    ];
+    if (page.length < 40) _fullyLoaded.add(friendId);
+    if (older && t != null) {
+      threads[friendId] = [...page, ...t];
+    } else {
+      // Keep any unsent messages at the end.
+      final unsent = (t ?? []).where((m) => m.pending || m.failed);
+      threads[friendId] = [...page, ...unsent];
+    }
+    notifyListeners();
+  }
+
+  Future<void> send(String friendId, String body, {required String me}) async {
+    final local = ChatMsg(
+      id: -DateTime.now().microsecondsSinceEpoch,
+      from: me,
+      to: friendId,
+      body: body,
+      createdAt: DateTime.now(),
+      pending: true,
+    );
+    (threads[friendId] ??= []).add(local);
+    notifyListeners();
+    await _deliver(friendId, local);
+  }
+
+  Future<void> retry(String friendId, ChatMsg m) async {
+    m.failed = false;
+    m.pending = true;
+    notifyListeners();
+    await _deliver(friendId, m);
+  }
+
+  Future<void> _deliver(String friendId, ChatMsg local) async {
+    try {
+      final saved = ChatMsg.fromJson(
+        Map<String, dynamic>.from(
+          await _api.post('/v1/chats/$friendId/messages', {'body': local.body}),
+        ),
+      );
+      local
+        ..id = saved.id
+        ..createdAt = saved.createdAt
+        ..pending = false;
+      final f = friend(friendId);
+      if (f != null) {
+        f.last = local;
+        _sortFriends();
+      }
+    } catch (e) {
+      local
+        ..pending = false
+        ..failed = true;
+      _events.add({'type': 'chat.error', 'error': e});
+    }
+    notifyListeners();
+  }
+
+  Future<void> markRead(String friendId) async {
+    final f = friend(friendId);
+    if (f != null && f.unread > 0) {
+      f.unread = 0;
+      notifyListeners();
+    }
+    try {
+      await _api.post('/v1/chats/$friendId/read');
+    } catch (_) {}
+  }
+
+  void _sortFriends() {
+    DateTime at(Friend f) => f.last?.createdAt ?? DateTime(2000);
+    friends.sort((a, b) => at(b).compareTo(at(a)));
+  }
+
+  void _onMessage(Map<String, dynamic> m) {
+    switch (m['type']) {
+      case 'friend.status':
+        status[m['user_id']] = m['status'];
+        notifyListeners();
+        if (m['status'] == 'friends') refresh().catchError((_) {});
+      case 'friend.request':
+        final p = Person.fromJson(Map<String, dynamic>.from(m['from']));
+        status[p.id] = 'incoming';
+        if (!incoming.any((x) => x.id == p.id)) incoming.insert(0, p);
+        notifyListeners();
+        _events.add(m);
+      case 'friend.accepted':
+        final p = Person.fromJson(Map<String, dynamic>.from(m['friend']));
+        status[p.id] = 'friends';
+        notifyListeners();
+        _events.add(m);
+        refresh().catchError((_) {});
+      case 'friend.removed':
+        status[m['user_id']] = 'none';
+        threads.remove(m['user_id']);
+        refresh().catchError((_) {});
+      case 'friend.error':
+        _events.add(m);
+      case 'chat.message':
+        final msg = ChatMsg.fromJson(Map<String, dynamic>.from(m['message']));
+        final t = threads[msg.from];
+        if (t != null && !t.any((x) => x.id == msg.id)) t.add(msg);
+        final f = friend(msg.from);
+        if (f != null) {
+          f.last = msg;
+          if (openChat == msg.from) {
+            markRead(msg.from);
+          } else {
+            f.unread++;
+          }
+          _sortFriends();
+        } else {
+          refresh().catchError((_) {});
+        }
+        notifyListeners();
+      case 'chat.read':
+        final upto = (m['upto'] as num).toInt();
+        for (final x in threads[m['user_id']] ?? const <ChatMsg>[]) {
+          if (x.id > 0 && x.id <= upto && x.to == m['user_id']) {
+            x.readAt ??= DateTime.now();
+          }
+        }
+        notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    _events.close();
+    super.dispose();
+  }
+}

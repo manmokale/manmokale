@@ -24,6 +24,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
+	"github.com/pavanyewale/manmokale/backend/internal/social"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
@@ -135,6 +136,9 @@ func run(cfgPath string) error {
 	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
 		Catalog: catalog, Presence: presence, Wallet: wallets}
+	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub}
+	wsH.Social = socialSvc
+	socialH := &social.Handler{Svc: socialSvc}
 	walletH := &wallet.Handler{Svc: wallets, Ledger: ledger}
 
 	r := chi.NewRouter()
@@ -169,6 +173,13 @@ func run(cfgPath string) error {
 			r.Post("/wallet/orders/{id}/verify", walletH.Verify)
 			r.Post("/wallet/orders/{id}/cancel", walletH.Cancel)
 			r.Post("/payments/dummy/charge", walletH.DummyCharge)
+			r.Get("/friends", socialH.List)
+			r.Get("/friends/{id}", socialH.Status)
+			r.Post("/friends/{id}/accept", socialH.Accept)
+			r.Delete("/friends/{id}", socialH.Remove)
+			r.Get("/chats/{id}/messages", socialH.Messages)
+			r.Post("/chats/{id}/messages", socialH.Send)
+			r.Post("/chats/{id}/read", socialH.Read)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})

@@ -52,6 +52,14 @@ func (h *Hub) unregister(c *client) bool {
 	return false
 }
 
+// IsOnline reports whether the user has a live connection.
+func (h *Hub) IsOnline(userID string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	_, ok := h.conns[userID]
+	return ok
+}
+
 func (h *Hub) Online() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

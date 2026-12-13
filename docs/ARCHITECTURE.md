@@ -136,6 +136,16 @@ ledger entry), earner KYC and UPI details, a payout request/approval flow over t
   totals ride on `call.ended`. Gifts left pending by a crash are settled at the next start.
 - No withdrawals yet: earnings stay in the wallet (payouts need KYC and a payout provider).
 
+## Friends and chat (`internal/social`)
+
+- Made during a call, and both must agree: WS `friend.request {call_id}` (the other person is whoever
+  you are talking to). The first ask is `pending`; the other person gets `friend.request` and accepts by
+  asking back (or `POST /v1/friends/{id}/accept` later). Both get `friend.accepted`.
+- `GET /v1/friends` (friends with online, last message, unread; pending in/out), `DELETE /v1/friends/{id}`
+  (decline, withdraw, unfriend), `GET|POST /v1/chats/{id}/messages`, `POST /v1/chats/{id}/read`.
+  Live delivery over WS: `chat.message`, `chat.read` (read ticks), `friend.removed`.
+- Text only, 1000 characters, friends only. A block deletes the friendship, which closes the chat.
+
 ## Safety and compliance (do before public launch)
 
 - **18+ only**: a self-declared birth year is not enough at scale. Add stronger age checks, act fast on

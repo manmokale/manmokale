@@ -15,6 +15,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/call"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/social"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
@@ -43,6 +44,7 @@ type Handler struct {
 	Ledger  *billing.Ledger
 	Catalog *i18n.Catalog
 	Wallet  *wallet.Service // nil = gifts off
+	Social  *social.Service
 	// Optional: sends the current presence to each client as it connects.
 	Presence PresenceSource
 }
@@ -159,6 +161,8 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 			if h.Calls.React(uid, m.CallID, m.Emoji) {
 				reactTokens--
 			}
+		case "friend.request":
+			h.friendRequest(ctx, uid, m.CallID)
 		case "gift.send":
 			h.sendGift(ctx, uid, m)
 		case "call.diag":
@@ -270,4 +274,27 @@ func (h *Handler) sendGift(ctx context.Context, uid string, m inbound) {
 	slog.Info("gift sent", "call", m.CallID, "from", uid, "to", peer, "gift", g.GiftID, "price", g.Price)
 	h.Hub.Send(uid, map[string]any{"type": "gift.sent", "call_id": m.CallID, "gift": g, "balance": g.Balance})
 	h.Hub.Send(peer, map[string]any{"type": "gift.received", "call_id": m.CallID, "gift": g})
+}
+
+// friendRequest: "add friend" during a call. The other person is whoever
+// the caller is talking to right now; both must agree to become friends.
+func (h *Handler) friendRequest(ctx context.Context, uid, callID string) {
+	peer, ok := h.Calls.LivePeer(uid, callID)
+	if !ok || h.Social == nil {
+		h.Hub.Send(uid, map[string]any{"type": "friend.error", "call_id": callID, "code": "not_in_call"})
+		return
+	}
+	st, err := h.Social.Request(ctx, uid, peer)
+	if err != nil {
+		code := "internal_error"
+		if errors.Is(err, social.ErrBlocked) {
+			code = "blocked"
+		} else {
+			slog.Error("friend request", "user", uid, "err", err)
+		}
+		h.Hub.Send(uid, map[string]any{"type": "friend.error", "call_id": callID, "code": code})
+		return
+	}
+	slog.Info("friend request", "call", callID, "from", uid, "to", peer, "status", st)
+	h.Hub.Send(uid, map[string]any{"type": "friend.status", "call_id": callID, "user_id": peer, "status": st})
 }

@@ -7,6 +7,7 @@ import 'screens/login_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/api.dart';
 import 'services/call_service.dart';
+import 'services/friends.dart';
 import 'services/i18n.dart';
 import 'services/presence.dart';
 import 'services/realtime.dart';
@@ -41,6 +42,10 @@ Future<void> main() async {
         ),
         ChangeNotifierProvider(
           create: (_) => WalletService(api, realtime),
+          lazy: false,
+        ),
+        ChangeNotifierProvider(
+          create: (_) => FriendsService(api, realtime),
           lazy: false,
         ),
       ],
