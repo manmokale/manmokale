@@ -229,6 +229,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           online,
                           const SizedBox(height: 16),
                           _hero(i18n, text),
+                          RecentCallsRow(key: _recent),
                         ],
                       ),
                     ),
@@ -236,12 +237,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          prefs,
-                          const SizedBox(height: 28),
-                          find,
-                          RecentCallsRow(key: _recent),
-                        ],
+                        children: [prefs, const SizedBox(height: 28), find],
                       ),
                     ),
                   ],
