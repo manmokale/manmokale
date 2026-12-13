@@ -1,15 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import 'fancy.dart';
 
-/// How I take calls: available now, listed on People, my per-minute rate,
-/// and a short intro people see.
+/// How I take paid calls: listed on People, my per-minute rate, and a short
+/// intro people see. ("Take calls" itself is switched on Home.)
 class TalkCard extends StatefulWidget {
   const TalkCard({super.key});
 
@@ -72,7 +71,6 @@ class _TalkCardState extends State<TalkCard> {
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final wallet = context.watch<WalletService>();
-    final fs = context.watch<FriendsService>();
     final text = Theme.of(context).textTheme;
     final keepPct = (10000 - wallet.talkCutBps) ~/ 100;
     final rates = [0, ...wallet.talkRates];
@@ -108,18 +106,6 @@ class _TalkCardState extends State<TalkCard> {
             style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          toggle(
-            icon: Icons.phone_in_talk_rounded,
-            title: i18n.t('talk_taking'),
-            hint: i18n.t('friend_calls_hint'),
-            value: fs.callsOpen,
-            onChanged: (v) => fs.setCallsOpen(v).catchError((Object e) {
-              if (context.mounted) {
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(SnackBar(content: Text(i18n.error(e))));
-              }
-            }),
-          ),
           toggle(
             icon: Icons.public_rounded,
             title: i18n.t('talk_public'),

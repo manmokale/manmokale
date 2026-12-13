@@ -18,6 +18,7 @@ import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/people_section.dart';
+import '../widgets/take_calls_chip.dart';
 
 /// The Home page inside HomeShell (which draws the top bar).
 class HomeScreen extends StatefulWidget {
@@ -192,7 +193,15 @@ class _HomeScreenState extends State<HomeScreen> {
         onPressed: _find,
       ),
     );
-    const online = Align(alignment: Alignment.centerLeft, child: OnlineBadge());
+    const online = Align(
+      alignment: Alignment.centerLeft,
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [OnlineBadge(), TakeCallsChip()],
+      ),
+    );
 
     final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
     final Widget body = wide
