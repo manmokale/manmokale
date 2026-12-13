@@ -495,6 +495,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                     ),
                   ],
+                  if (me.languages.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final l in me.languages)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.rose.withValues(alpha: 0.08),
+                              border: Border.all(
+                                color: AppColors.rose.withValues(alpha: 0.25),
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              i18n.languageName(l),
+                              style: text.labelMedium,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -515,95 +542,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
       ],
-    );
-
-    Widget row(IconData icon, String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.violet.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Icon(icon, size: 20, color: AppColors.violet),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: text.bodySmall?.copyWith(color: AppColors.muted),
-                ),
-                const SizedBox(height: 4),
-                value,
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    final value = text.titleMedium?.copyWith(fontWeight: FontWeight.w600);
-    final divider = Divider(
-      height: 1,
-      color: AppColors.muted.withValues(alpha: 0.15),
-    );
-    final details = GlassCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          row(
-            Icons.person_rounded,
-            i18n.t('display_name'),
-            Text(me.displayName, style: value),
-          ),
-          divider,
-          row(
-            Icons.wc_rounded,
-            i18n.t('gender_label'),
-            Text(
-              me.gender.isEmpty ? '—' : i18n.t('gender_${me.gender}'),
-              style: value,
-            ),
-          ),
-          divider,
-          row(
-            Icons.cake_rounded,
-            i18n.t('birth_year'),
-            Text(
-              age == null
-                  ? '—'
-                  : '${me.birthYear} · ${i18n.t('age_years', {'age': '$age'})}',
-              style: value,
-            ),
-          ),
-          divider,
-          row(
-            Icons.translate_rounded,
-            i18n.t('languages_you_speak'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final l in me.languages)
-                  Chip(
-                    label: Text(i18n.languageName(l)),
-                    backgroundColor: AppColors.rose.withValues(alpha: 0.08),
-                    side: BorderSide(
-                      color: AppColors.rose.withValues(alpha: 0.25),
-                    ),
-                    shape: const StadiumBorder(),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
     );
 
     Widget link(
@@ -636,6 +574,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     void push(Widget page) =>
         Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    final divider = Divider(
+      height: 1,
+      color: AppColors.muted.withValues(alpha: 0.15),
+    );
     final settings = GlassCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
@@ -715,8 +657,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       const SizedBox(height: 16),
                       const MyStoriesCard(),
                       const SizedBox(height: 16),
-                      details,
-                      const SizedBox(height: 16),
                       const TalkCard(),
                       const SizedBox(height: 16),
                       settings,
@@ -750,8 +690,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
             summary,
             const SizedBox(height: 16),
             const MyStoriesCard(),
-            const SizedBox(height: 16),
-            details,
             const SizedBox(height: 16),
             const TalkCard(),
             stats,
