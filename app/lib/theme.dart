@@ -100,7 +100,12 @@ ThemeData buildTheme() {
       backgroundColor: AppColors.ink,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
+    // On desktop, popups stay phone-sized instead of stretching wide.
+    dialogTheme: const DialogThemeData(
+      constraints: BoxConstraints(minWidth: 280, maxWidth: 420),
+    ),
     bottomSheetTheme: const BottomSheetThemeData(
+      constraints: BoxConstraints(maxWidth: 520),
       showDragHandle: true,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
