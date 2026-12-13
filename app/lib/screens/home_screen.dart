@@ -17,6 +17,7 @@ import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
 import '../widgets/top_bar.dart';
+import '../widgets/people_section.dart';
 
 /// The Home page inside HomeShell (which draws the top bar).
 class HomeScreen extends StatefulWidget {
@@ -30,6 +31,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _want = 'any';
   bool _nearby = false;
   late List<String> _langs;
+  final _people = GlobalKey<PeopleSectionState>();
 
   static const _nearbyKm = 50.0;
 
@@ -71,6 +73,7 @@ class _HomeScreenState extends State<HomeScreen> {
         wallet.refresh(),
         friends.refresh(),
         i18n.refresh(),
+        ?_people.currentState?.reload(),
       ]);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
@@ -221,6 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                PeopleSection(key: _people, wide: true),
               ],
             ),
           )
@@ -237,6 +241,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 prefs,
                 const SizedBox(height: 28),
                 find,
+                PeopleSection(key: _people),
               ],
             ),
           );

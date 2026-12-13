@@ -10,7 +10,6 @@ import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
-import '../widgets/top_bar.dart';
 
 /// A public profile: anyone can call them, at their rate, while they take calls.
 class PublicPerson {
@@ -32,25 +31,29 @@ class PublicPerson {
   Peer get peer => Peer(id, name, gender, avatarUrl, rate);
 }
 
-/// People with a public profile: see who's taking calls and call them.
-class PeopleScreen extends StatefulWidget {
-  const PeopleScreen({super.key});
+/// People with a public profile, shown on Home under "Find someone": who's
+/// taking calls, at what rate, and a button to call them. Hidden while
+/// nobody is listed.
+class PeopleSection extends StatefulWidget {
+  const PeopleSection({super.key, this.wide = false});
+
+  /// Desktop: a grid across the page; phones: one card per row.
+  final bool wide;
 
   @override
-  State<PeopleScreen> createState() => _PeopleScreenState();
+  State<PeopleSection> createState() => PeopleSectionState();
 }
 
-class _PeopleScreenState extends State<PeopleScreen> {
-  List<PublicPerson>? _people;
-  Object? _error;
+class PeopleSectionState extends State<PeopleSection> {
+  List<PublicPerson> _people = [];
   Timer? _poll;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    reload();
     // Who is online changes all the time.
-    _poll = Timer.periodic(const Duration(seconds: 20), (_) => _load());
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) => reload());
   }
 
   @override
@@ -59,7 +62,8 @@ class _PeopleScreenState extends State<PeopleScreen> {
     super.dispose();
   }
 
-  Future<void> _load() async {
+  /// Re-reads the list (also on Home's pull to refresh).
+  Future<void> reload() async {
     try {
       final d = await context.read<Session>().api.get('/v1/people');
       if (!mounted) return;
@@ -68,10 +72,9 @@ class _PeopleScreenState extends State<PeopleScreen> {
           for (final p in d['people'] ?? const [])
             PublicPerson(Map<String, dynamic>.from(p)),
         ];
-        _error = null;
       });
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
+    } catch (_) {
+      // Keep what we have; the next poll tries again.
     }
   }
 
@@ -93,78 +96,47 @@ class _PeopleScreenState extends State<PeopleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_people.isEmpty) return const SizedBox.shrink();
     final i18n = context.watch<I18n>();
     final text = Theme.of(context).textTheme;
-    final people = _people;
-
-    Widget body;
-    if (people == null) {
-      body = _error == null
-          ? const Center(child: CircularProgressIndicator())
-          : Center(child: Text(i18n.error(_error!)));
-    } else if (people.isEmpty) {
-      body = Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(
-              Icons.travel_explore_rounded,
-              size: 56,
-              color: AppColors.muted,
-            ),
-            const SizedBox(height: 12),
-            Text(i18n.t('people_empty'), style: text.titleMedium),
-          ],
-        ),
-      );
-    } else {
-      body = GridView.builder(
-        padding: const EdgeInsets.only(bottom: 24),
-        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-          maxCrossAxisExtent: 360,
-          mainAxisExtent: 210,
-          crossAxisSpacing: 14,
-          mainAxisSpacing: 14,
-        ),
-        itemCount: people.length,
-        itemBuilder: (_, i) => _PersonCard(
-          person: people[i],
-          onTap: () => _open(people[i]),
-          onCall: () => _call(people[i]),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      body: Frame(
-        child: RefreshIndicator(
-          onRefresh: _load,
-          child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 12, 4, 16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(i18n.t('people_title'), style: text.headlineSmall),
-                      const SizedBox(height: 4),
-                      Text(
-                        i18n.t('people_hint'),
-                        style: text.bodyMedium?.copyWith(
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 36, 4, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                i18n.t('people_title'),
+                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
               ),
-              SliverFillRemaining(hasScrollBody: true, child: body),
+              const SizedBox(height: 4),
+              Text(
+                i18n.t('people_hint'),
+                style: text.bodyMedium?.copyWith(color: AppColors.muted),
+              ),
             ],
           ),
         ),
-      ),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          padding: EdgeInsets.zero,
+          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: widget.wide ? 360 : 640,
+            mainAxisExtent: 210,
+            crossAxisSpacing: 14,
+            mainAxisSpacing: 14,
+          ),
+          itemCount: _people.length,
+          itemBuilder: (_, i) => _PersonCard(
+            person: _people[i],
+            onTap: () => _open(_people[i]),
+            onCall: () => _call(_people[i]),
+          ),
+        ),
+      ],
     );
   }
 }

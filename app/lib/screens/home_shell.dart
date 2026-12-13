@@ -10,7 +10,6 @@ import '../widgets/top_bar.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
 import 'language_screen.dart';
-import 'people_screen.dart';
 import 'profile_screen.dart';
 import 'stats_screen.dart';
 import 'wallet_screen.dart';
@@ -55,7 +54,6 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _page(AppTab t) => switch (t) {
     AppTab.home => const HomeScreen(),
-    AppTab.people => const PeopleScreen(),
     AppTab.friends => const FriendsScreen(),
     AppTab.wallet => const WalletScreen(embedded: true),
     AppTab.profile => const ProfileScreen(tab: true),
@@ -109,7 +107,7 @@ class _BottomBar extends StatelessWidget {
     );
     // Wallet isn't in the bar (the balance pill in the top bar opens it);
     // while it's open no bar item looks selected.
-    const items = [AppTab.home, AppTab.people, AppTab.friends, AppTab.profile];
+    const items = [AppTab.home, AppTab.friends, AppTab.profile];
     final i = items.indexOf(tab);
     final none = i < 0;
     return NavigationBar(
@@ -127,14 +125,6 @@ class _BottomBar extends StatelessWidget {
               ? const Icon(Icons.home_outlined)
               : const Icon(Icons.home_rounded, color: AppColors.rose),
           label: i18n.t('nav_home'),
-        ),
-        NavigationDestination(
-          icon: const Icon(Icons.travel_explore_outlined),
-          selectedIcon: const Icon(
-            Icons.travel_explore_rounded,
-            color: AppColors.rose,
-          ),
-          label: i18n.t('people'),
         ),
         NavigationDestination(
           icon: friends(false),
