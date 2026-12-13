@@ -49,7 +49,10 @@ class _HomeShellState extends State<HomeShell> {
           bottom: wide,
           child: Column(
             children: [
-              TopBar(tab: _tab, onTab: _go, wide: wide),
+              // On phones only Home has the top bar; the other tabs use
+              // the whole screen (the bottom bar switches between them).
+              if (wide || _tab == AppTab.home)
+                TopBar(tab: _tab, onTab: _go, wide: wide),
               Expanded(
                 child: IndexedStack(
                   index: _tab.index,
