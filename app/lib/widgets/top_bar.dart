@@ -50,12 +50,10 @@ class TopBar extends StatelessWidget {
     required this.tab,
     required this.onTab,
     required this.wide,
-    required this.onMenu,
   });
   final AppTab tab;
   final ValueChanged<AppTab> onTab;
   final bool wide;
-  final ValueChanged<String> onMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -136,42 +134,11 @@ class TopBar extends StatelessWidget {
               selected: tab == AppTab.wallet,
               onTap: () => onTab(AppTab.wallet),
             ),
-            const SizedBox(width: 8),
-            PopupMenuButton<String>(
-              tooltip: '',
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-              onSelected: onMenu,
-              itemBuilder: (_) => [
-                _menu('profile', Icons.person_rounded, i18n.t('my_profile')),
-                _menu('stats', Icons.insights_rounded, i18n.t('stats_title')),
-                _menu(
-                  'language',
-                  Icons.translate_rounded,
-                  i18n.t('choose_language'),
-                ),
-                _menu('logout', Icons.logout_rounded, i18n.t('logout')),
-              ],
-              child: const _Circle(child: Icon(Icons.more_horiz_rounded)),
-            ),
           ],
         ),
       ),
     );
   }
-
-  PopupMenuItem<String> _menu(String v, IconData icon, String label) =>
-      PopupMenuItem(
-        value: v,
-        child: Row(
-          children: [
-            Icon(icon, size: 20, color: AppColors.violet),
-            const SizedBox(width: 12),
-            Text(label),
-          ],
-        ),
-      );
 }
 
 BoxDecoration _pill(bool selected) => BoxDecoration(
@@ -188,31 +155,6 @@ BoxDecoration _pill(bool selected) => BoxDecoration(
     BoxShadow(color: AppColors.violet.withValues(alpha: 0.1), blurRadius: 12),
   ],
 );
-
-class _Circle extends StatelessWidget {
-  const _Circle({required this.child});
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 44,
-    height: 44,
-    decoration: BoxDecoration(
-      color: Colors.white.withValues(alpha: 0.85),
-      shape: BoxShape.circle,
-      boxShadow: [
-        BoxShadow(
-          color: AppColors.violet.withValues(alpha: 0.1),
-          blurRadius: 12,
-        ),
-      ],
-    ),
-    child: IconTheme(
-      data: const IconThemeData(color: AppColors.ink),
-      child: child,
-    ),
-  );
-}
 
 class _NavButton extends StatelessWidget {
   const _NavButton({

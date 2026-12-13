@@ -3,15 +3,12 @@ import 'package:provider/provider.dart';
 
 import '../services/friends.dart';
 import '../services/i18n.dart';
-import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
-import 'language_screen.dart';
 import 'profile_screen.dart';
-import 'stats_screen.dart';
 import 'wallet_screen.dart';
 
 /// The signed-in app: Home, Friends, Wallet and Profile under one top bar
@@ -36,22 +33,6 @@ class _HomeShellState extends State<HomeShell> {
     _visited.add(t);
   });
 
-  void _menu(String v) {
-    switch (v) {
-      case 'profile':
-        _go(AppTab.profile);
-      case 'stats':
-        _push(const StatsScreen());
-      case 'language':
-        _push(const LanguageScreen(popOnDone: true));
-      case 'logout':
-        context.read<Session>().logout();
-    }
-  }
-
-  void _push(Widget page) =>
-      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-
   Widget _page(AppTab t) => switch (t) {
     AppTab.home => const HomeScreen(),
     AppTab.friends => const FriendsScreen(),
@@ -68,7 +49,7 @@ class _HomeShellState extends State<HomeShell> {
           bottom: wide,
           child: Column(
             children: [
-              TopBar(tab: _tab, onTab: _go, wide: wide, onMenu: _menu),
+              TopBar(tab: _tab, onTab: _go, wide: wide),
               Expanded(
                 child: IndexedStack(
                   index: _tab.index,

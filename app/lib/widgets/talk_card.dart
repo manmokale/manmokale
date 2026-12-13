@@ -36,31 +36,45 @@ class _TalkCardState extends State<TalkCard> {
     _bio.text = me.bio;
   }
 
+  void _resetBio() => _bio.text = context.read<Session>().me!.bio;
+
   @override
   void dispose() {
     _bio.dispose();
     super.dispose();
   }
 
-  bool get _dirty {
-    final me = context.read<Session>().me!;
-    return _public != me.publicProfile ||
-        _rate != me.ratePerMinute ||
-        _bio.text.trim() != me.bio;
-  }
+  /// Only the intro needs Save; the switch and the rate save as they change.
+  bool get _dirty => _bio.text.trim() != context.read<Session>().me!.bio;
 
-  Future<void> _save() async {
+  /// Saves at once. [bio] is the saved intro unless Save was pressed, so an
+  /// intro still being typed isn't sent by flipping the switch.
+  Future<void> _save({bool? public, int? rate, bool withBio = false}) async {
     final i18n = context.read<I18n>();
+    final session = context.read<Session>();
     final messenger = ScaffoldMessenger.of(context);
-    setState(() => _saving = true);
+    final before = (_public, _rate);
+    setState(() {
+      _public = public ?? _public;
+      _rate = rate ?? _rate;
+      _saving = true;
+    });
     try {
-      await context.read<Session>().saveTalk(
+      await session.saveTalk(
         public: _public,
         rate: _rate,
-        bio: _bio.text.trim(),
+        bio: withBio ? _bio.text.trim() : session.me!.bio,
       );
+      messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('talk_saved'))));
     } catch (e) {
+      // Show what is really saved.
+      if (mounted) {
+        setState(() {
+          _public = before.$1;
+          _rate = before.$2;
+        });
+      }
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -81,7 +95,7 @@ class _TalkCardState extends State<TalkCard> {
       required String title,
       required String hint,
       required bool value,
-      required ValueChanged<bool> onChanged,
+      required ValueChanged<bool>? onChanged,
     }) => SwitchListTile(
       contentPadding: EdgeInsets.zero,
       secondary: Icon(icon, color: value ? AppColors.rose : AppColors.muted),
@@ -111,7 +125,7 @@ class _TalkCardState extends State<TalkCard> {
             title: i18n.t('talk_public'),
             hint: i18n.t('talk_public_hint'),
             value: _public,
-            onChanged: (v) => setState(() => _public = v),
+            onChanged: _saving ? null : (v) => _save(public: v),
           ),
           if (wallet.talkEnabled) ...[
             const SizedBox(height: 10),
@@ -132,7 +146,9 @@ class _TalkCardState extends State<TalkCard> {
                           : i18n.t('per_min', {'amount': wallet.format(r)}),
                     ),
                     selected: _rate == r,
-                    onSelected: (_) => setState(() => _rate = r),
+                    onSelected: _saving || _rate == r
+                        ? null
+                        : (_) => _save(rate: r),
                     selectedColor: AppColors.rose.withValues(alpha: 0.16),
                     shape: const StadiumBorder(),
                   ),
@@ -163,12 +179,12 @@ class _TalkCardState extends State<TalkCard> {
             Row(
               children: [
                 TextButton(
-                  onPressed: _saving ? null : () => setState(_fromMe),
+                  onPressed: _saving ? null : () => setState(_resetBio),
                   child: Text(i18n.t('cancel')),
                 ),
                 const Spacer(),
                 FilledButton.icon(
-                  onPressed: _saving ? null : _save,
+                  onPressed: _saving ? null : () => _save(withBio: true),
                   icon: const Icon(Icons.check_rounded),
                   label: Text(i18n.t('save')),
                 ),

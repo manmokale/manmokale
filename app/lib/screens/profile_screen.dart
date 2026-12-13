@@ -14,6 +14,7 @@ import '../widgets/talk_card.dart';
 import '../widgets/top_bar.dart';
 import 'call_screen.dart' show formatDuration;
 import 'crop_screen.dart';
+import 'language_screen.dart';
 import 'stats_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
@@ -543,6 +544,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
 
+    Widget link(
+      IconData icon,
+      String label,
+      VoidCallback onTap, {
+      Color color = AppColors.violet,
+    }) => ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      leading: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(icon, size: 20, color: color),
+      ),
+      title: Text(
+        label,
+        style: text.titleSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: color == AppColors.violet ? null : color,
+        ),
+      ),
+      trailing: color == AppColors.violet
+          ? const Icon(Icons.chevron_right_rounded, color: AppColors.muted)
+          : null,
+      onTap: onTap,
+    );
+    void push(Widget page) =>
+        Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+    final settings = GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      child: Column(
+        children: [
+          link(
+            Icons.insights_rounded,
+            i18n.t('stats_title'),
+            () => push(const StatsScreen()),
+          ),
+          divider,
+          link(
+            Icons.translate_rounded,
+            i18n.t('choose_language'),
+            () => push(const LanguageScreen(popOnDone: true)),
+          ),
+          divider,
+          link(
+            Icons.logout_rounded,
+            i18n.t('logout'),
+            () => context.read<Session>().logout(),
+            color: const Color(0xFFE53935),
+          ),
+        ],
+      ),
+    );
+
     final wide = MediaQuery.sizeOf(context).width >= kWideLayout;
     Widget part(bool earnings) => FutureBuilder<Map<String, dynamic>>(
       future: _stats,
@@ -578,6 +635,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       details,
                       const SizedBox(height: 16),
                       const TalkCard(),
+                      const SizedBox(height: 16),
+                      settings,
                     ],
                   ),
                 ),
@@ -606,6 +665,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const TalkCard(),
           stats,
           earnings,
+          const SizedBox(height: 16),
+          settings,
         ],
       ),
     );
