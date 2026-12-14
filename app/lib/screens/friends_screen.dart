@@ -124,7 +124,6 @@ class _FriendsScreenState extends State<FriendsScreen> {
               ),
             const SizedBox(height: 8),
           ],
-          if (fs.friends.isNotEmpty) _section(i18n.t('friends_title'), text),
           for (final f in fs.friends)
             ListTile(
               contentPadding: const EdgeInsets.symmetric(
