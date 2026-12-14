@@ -254,6 +254,7 @@ func (h *Handler) connectRing(ctx context.Context, g *ring) {
 		Rate:            g.rate,
 		Payer:           g.from,
 		Video:           g.video,
+		Direct:          true,
 	})
 }
 

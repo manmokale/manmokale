@@ -64,4 +64,7 @@ type Match struct {
 	Payer string
 	// A video call (direct calls only).
 	Video bool
+	// A direct call (friend or public profile), not the stranger queue: it
+	// can be switched to video.
+	Direct bool
 }

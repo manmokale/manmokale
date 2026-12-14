@@ -175,6 +175,100 @@ class CallService extends ChangeNotifier {
   }
 
   Stream<String> get giftErrors => _giftErrors.stream;
+
+  final _videoDeclined = StreamController<void>.broadcast();
+
+  /// The other person said no to switching to video.
+  Stream<void> get videoDeclined => _videoDeclined.stream;
+
+  /// A direct call (friend or profile): it can be switched to video.
+  bool get canSwitchToVideo =>
+      _friendCall && !video && phase == CallPhase.inCall;
+
+  /// I asked to switch to video and wait for the other person.
+  bool videoAsking = false;
+
+  /// The other person asks to switch to video: the rate from then on (paise
+  /// per minute; 0 = free) and whether I'd pay it. Null when nobody asks.
+  ({int rate, bool iPay})? videoAsked;
+
+  /// Asks the other person to turn this voice call into video.
+  void requestVideo() {
+    if (!canSwitchToVideo || videoAsking) return;
+    videoAsking = true;
+    notifyListeners();
+    _rt.send({'type': 'call.video_request', 'call_id': callId});
+  }
+
+  /// Answers the other person's request to switch to video.
+  void answerVideo(bool accept) {
+    if (videoAsked == null) return;
+    videoAsked = null;
+    notifyListeners();
+    _rt.send({
+      'type': 'call.video_answer',
+      'call_id': callId,
+      'accept': accept,
+    });
+  }
+
+  // The callee holds the other side's new offer until its camera is added,
+  // so its answer sends video too.
+  bool _videoPending = false;
+
+  /// Both agreed: add my camera to the running call and renegotiate (the
+  /// caller makes the new offer).
+  Future<void> _turnOnVideo(int newRate) async {
+    video = true;
+    videoAsking = false;
+    videoAsked = null;
+    if (rate > 0) rate = newRate;
+    speaker = true;
+    // Set before any await: the other side's offer may arrive meanwhile.
+    _videoPending = !_isCaller;
+    if (!kIsWeb) await Helper.setSpeakerphoneOn(true);
+    notifyListeners();
+    final pc = _pc, mic = _mic;
+    if (pc == null || mic == null) return;
+    try {
+      final cam = await navigator.mediaDevices.getUserMedia({
+        'audio': false,
+        'video': {
+          'facingMode': 'user',
+          'width': {'ideal': 640},
+          'height': {'ideal': 480},
+          'frameRate': {'ideal': 24},
+        },
+      });
+      for (final t in cam.getVideoTracks()) {
+        await mic.addTrack(t);
+        await pc.addTrack(t, mic);
+      }
+      localVideo = RTCVideoRenderer();
+      await localVideo!.initialize();
+      localVideo!.srcObject = mic;
+    } catch (e) {
+      // No camera (or no permission): we still see theirs.
+      debugPrint('camera for video switch: $e');
+    }
+    if (_isCaller) {
+      final offer = await pc.createOffer({
+        'offerToReceiveAudio': true,
+        'offerToReceiveVideo': true,
+      });
+      await pc.setLocalDescription(offer);
+      _signal({'sdp': offer.sdp, 'type': offer.type});
+    } else {
+      _videoPending = false;
+      final held = List.of(_earlySignals);
+      _earlySignals.clear();
+      for (final d in held) {
+        await _onSignal(d);
+      }
+    }
+    notifyListeners();
+  }
+
   DateTime _lastGift = DateTime(0);
 
   // Gift totals of the last call (from call.ended), for the summary screen.
@@ -528,6 +622,24 @@ class CallService extends ChangeNotifier {
           if (until is String) paidUntil = DateTime.tryParse(until)?.toLocal();
           notifyListeners();
         }
+      case 'call.video_request':
+        if (m['call_id'] == callId && phase == CallPhase.inCall) {
+          videoAsked = (
+            rate: (m['rate_per_minute'] as num?)?.toInt() ?? 0,
+            iPay: m['i_pay'] == true,
+          );
+          notifyListeners();
+        }
+      case 'call.video_declined':
+        if (m['call_id'] == callId && videoAsking) {
+          videoAsking = false;
+          notifyListeners();
+          _videoDeclined.add(null);
+        }
+      case 'call.video_on':
+        if (m['call_id'] == callId && !video) {
+          await _turnOnVideo((m['rate_per_minute'] as num?)?.toInt() ?? rate);
+        }
       case 'call.started':
         if (m['call_id'] == callId) {
           startedAt = DateTime.now();
@@ -654,6 +766,8 @@ class CallService extends ChangeNotifier {
           notifyListeners();
         }
         if (e.streams.isNotEmpty) {
+          // Video added to a running call: set it again so it shows.
+          if (e.track.kind == 'video') _remoteAudio?.srcObject = null;
           _remoteAudio?.srcObject = e.streams.first;
         } else {
           // Sender didn't attach a stream id: wrap the bare tracks.
@@ -789,7 +903,7 @@ class CallService extends ChangeNotifier {
 
   Future<void> _onSignal(Map<String, dynamic> d) async {
     final pc = _pc;
-    if (!_ready || pc == null) {
+    if (!_ready || pc == null || (_videoPending && d['sdp'] != null)) {
       _earlySignals.add(d);
       return;
     }
@@ -880,6 +994,9 @@ class CallService extends ChangeNotifier {
     muted = false;
     if (video) speaker = false; // a video call turned it on
     video = false;
+    videoAsking = false;
+    videoAsked = null;
+    _videoPending = false;
     cameraOn = true;
     frontCamera = true;
     _reportedConnected = false;
@@ -899,6 +1016,7 @@ class CallService extends ChangeNotifier {
     _sub.cancel();
     _reactions.close();
     _giftErrors.close();
+    _videoDeclined.close();
     _giftDismissed.close();
     _closeMedia();
     super.dispose();

@@ -51,6 +51,9 @@ type session struct {
 	matchedAt  time.Time
 	startedAt  time.Time
 	video      bool
+	direct     bool   // can be switched to video
+	videoAsk   string // who asked to switch to video, waiting for the other
+	earned     int64  // what the host has earned so far (shown in full)
 	maxSeconds int64
 	timer      *time.Timer // connect timeout, then max-duration cutoff
 	grace      map[string]*time.Timer
@@ -124,6 +127,7 @@ func (m *Manager) OnMatch(mt matching.Match) {
 		matchedAt: m.now(),
 		grace:     map[string]*time.Timer{},
 		video:     mt.Video,
+		direct:    mt.Direct,
 	}
 	if mt.Rate > 0 && m.opt.ChargeMinute != nil && (mt.Payer == s.a.UserID || mt.Payer == s.b.UserID) {
 		s.rate, s.payer = mt.Rate, mt.Payer
@@ -363,12 +367,14 @@ func (m *Manager) bill(callID string) {
 		m.mu.Lock()
 		if s.charged < n {
 			s.charged = n
+			s.earned += earned
 		}
+		total := s.earned
 		m.mu.Unlock()
 		m.notify.Send(payer, map[string]any{"type": "call.billing", "call_id": callID, "minutes": n,
 			"rate_per_minute": rate, "balance": bal, "paid_until": started.Add(time.Duration(n) * time.Minute).UTC()})
 		m.notify.Send(host, map[string]any{"type": "call.billing", "call_id": callID, "minutes": n,
-			"rate_per_minute": rate, "earned": int64(n) * earned})
+			"rate_per_minute": rate, "earned": total})
 	}
 	m.mu.Lock()
 	if _, live := m.sessions[callID]; live {
@@ -378,6 +384,97 @@ func (m *Manager) bill(callID string) {
 		s.bill = time.AfterFunc(max(next.Sub(m.now()), 0), func() { m.bill(callID) })
 	}
 	m.mu.Unlock()
+}
+
+// ErrNoVideo: the call can't be switched to video (not live, not a direct
+// call, already video, or a request is pending).
+var ErrNoVideo = errors.New("video_not_allowed")
+
+// videoRate is what a paid call costs per minute once it is video: the
+// host's video rate, or the current rate if they don't set one. Free calls
+// stay free.
+func (m *Manager) videoRate(ctx context.Context, rate int64, host string) int64 {
+	if rate == 0 {
+		return 0
+	}
+	if p, err := m.users.Public(ctx, host); err == nil && p.VideoRatePerMinute > 0 {
+		return p.VideoRatePerMinute
+	}
+	return rate
+}
+
+// VideoRequest: uid asks to turn a live direct voice call into video. The
+// other person is asked (with the new rate if they pay it).
+func (m *Manager) VideoRequest(uid, callID string) error {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	if !ok || s.startedAt.IsZero() || !s.direct || s.video || s.videoAsk != "" {
+		m.mu.Unlock()
+		return ErrNoVideo
+	}
+	other, member := s.peer(uid)
+	if !member {
+		m.mu.Unlock()
+		return ErrNoVideo
+	}
+	s.videoAsk = uid
+	rate, payer, host := s.rate, s.payer, ""
+	if rate > 0 {
+		host = s.host()
+	}
+	m.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	m.notify.Send(other.UserID, map[string]any{"type": "call.video_request", "call_id": callID,
+		"rate_per_minute": m.videoRate(ctx, rate, host), "i_pay": other.UserID == payer})
+	return nil
+}
+
+// VideoAnswer: the person asked accepts or declines. On accept the call is
+// video from now on (and paid at the video rate from the next minute).
+func (m *Manager) VideoAnswer(uid, callID string, accept bool) {
+	m.mu.Lock()
+	s, ok := m.sessions[callID]
+	if !ok || s.videoAsk == "" || s.videoAsk == uid {
+		m.mu.Unlock()
+		return
+	}
+	if _, member := s.peer(uid); !member {
+		m.mu.Unlock()
+		return
+	}
+	asker := s.videoAsk
+	s.videoAsk = ""
+	rate, host := s.rate, ""
+	if rate > 0 {
+		host = s.host()
+	}
+	m.mu.Unlock()
+
+	if !accept {
+		m.notify.Send(asker, map[string]any{"type": "call.video_declined", "call_id": callID})
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	newRate := m.videoRate(ctx, rate, host)
+	m.mu.Lock()
+	if _, live := m.sessions[callID]; !live {
+		m.mu.Unlock()
+		return
+	}
+	s.video = true
+	s.rate = newRate
+	a, b := s.a.UserID, s.b.UserID
+	m.mu.Unlock()
+	if err := m.repo.SetVideo(ctx, callID, newRate); err != nil {
+		slog.Error("set video", "call", callID, "err", err)
+	}
+	slog.Info("call switched to video", "call", callID, "rate", newRate)
+	ev := map[string]any{"type": "call.video_on", "call_id": callID, "rate_per_minute": newRate}
+	m.notify.Send(a, ev)
+	m.notify.Send(b, ev)
 }
 
 // End finishes a call. by is the user who hung up, or "" for a server decision.

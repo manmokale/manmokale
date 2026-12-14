@@ -344,6 +344,21 @@ class _InCallState extends State<_InCall> {
       }),
     );
     _subs.add(widget.calls.giftErrors.listen(_giftError));
+    _subs.add(
+      widget.calls.videoDeclined.listen((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              widget.i18n.t('video_declined', {
+                'name': widget.calls.peer?.name ?? '',
+              }),
+            ),
+          ),
+        );
+      }),
+    );
+    widget.calls.addListener(_maybeAskVideo);
     final fs = context.read<FriendsService>();
     final peer = widget.calls.peer;
     if (peer != null) fs.fetchStatus(peer.id);
@@ -366,8 +381,93 @@ class _InCallState extends State<_InCall> {
     );
   }
 
+  bool _askOpen = false;
+  // Video: a tap on the picture hides our things, another brings them back.
+  bool _chrome = true;
+
+  /// The other person asks to switch to video: ask me (with the price if I
+  /// pay it).
+  Future<void> _maybeAskVideo() async {
+    final calls = widget.calls;
+    final ask = calls.videoAsked;
+    if (ask == null || _askOpen || !mounted) return;
+    _askOpen = true;
+    final i18n = widget.i18n;
+    final wallet = context.read<WalletService>();
+    final name = calls.peer?.name ?? '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.videocam_rounded),
+        title: Text(i18n.t('video_request_title', {'name': name})),
+        content: Text(
+          ask.iPay && ask.rate > 0
+              ? i18n.t('video_request_paid', {
+                  'amount': wallet.format(ask.rate),
+                })
+              : i18n.t('video_request_free'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(i18n.t('not_now')),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.videocam_rounded),
+            label: Text(i18n.t('turn_on_video')),
+          ),
+        ],
+      ),
+    );
+    _askOpen = false;
+    calls.answerVideo(ok == true);
+  }
+
+  /// I ask to switch to video; if I pay, I first see what it will cost.
+  Future<void> _askVideo() async {
+    final calls = widget.calls;
+    final i18n = widget.i18n;
+    final name = calls.peer?.name ?? '';
+    if (calls.iPay && calls.rate > 0) {
+      final wallet = context.read<WalletService>();
+      final v = calls.peer?.videoRate ?? 0;
+      final price = v > 0 ? v : calls.rate;
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.videocam_rounded),
+          title: Text(i18n.t('switch_video_title')),
+          content: Text(
+            i18n.t('switch_video_body_paid', {
+              'name': name,
+              'amount': wallet.format(price),
+            }),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(i18n.t('cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(i18n.t('ask')),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    calls.requestVideo();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(i18n.t('video_asked', {'name': name}))),
+    );
+  }
+
   @override
   void dispose() {
+    widget.calls.removeListener(_maybeAskVideo);
     _tick?.cancel();
     for (final s in _subs) {
       s.cancel();
@@ -498,175 +598,191 @@ class _InCallState extends State<_InCall> {
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
     final short = MediaQuery.sizeOf(context).height < 720;
     final videoLive = _videoLive(calls);
+    // Only a video call can hide them: a voice call has nothing to see.
+    final chrome = _chrome || !videoLive;
+    Widget fade(Widget child) => IgnorePointer(
+      ignoring: !chrome,
+      child: AnimatedOpacity(
+        opacity: chrome ? 1 : 0,
+        duration: const Duration(milliseconds: 250),
+        child: child,
+      ),
+    );
 
     final body = Column(
       children: [
         const SizedBox(height: 8),
-        Row(
-          children: [
-            IconButton(
-              tooltip: i18n.t('minimize_call'),
-              onPressed: () => Navigator.of(context).maybePop(),
-              style: IconButton.styleFrom(
-                backgroundColor: Colors.white.withValues(alpha: 0.1),
+        fade(
+          Row(
+            children: [
+              IconButton(
+                tooltip: i18n.t('minimize_call'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.1),
+                ),
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white,
+                ),
               ),
-              icon: const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: Colors.white,
-              ),
-            ),
-            // A paid call: the timer shares a chip with the earnings (or,
-            // for the payer, the time left when money runs low).
-            Expanded(
-              child: Center(
-                child: live && calls.rate > 0
-                    ? _PaidMeter(calls: calls, i18n: i18n)
-                    : AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: (live ? AppColors.mint : Colors.amber)
-                              .withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.circle,
-                              size: 10,
-                              color: live ? AppColors.mint : Colors.amber,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              live
-                                  ? formatDuration(elapsed)
-                                  : i18n.t('connecting'),
-                              style: text.labelLarge?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+              // A paid call: the timer shares a chip with the earnings (or,
+              // for the payer, the time left when money runs low).
+              Expanded(
+                child: Center(
+                  child: live && calls.rate > 0
+                      ? _PaidMeter(calls: calls, i18n: i18n)
+                      : AnimatedContainer(
+                          duration: const Duration(milliseconds: 300),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (live ? AppColors.mint : Colors.amber)
+                                .withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.circle,
+                                size: 10,
+                                color: live ? AppColors.mint : Colors.amber,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 8),
+                              Text(
+                                live
+                                    ? formatDuration(elapsed)
+                                    : i18n.t('connecting'),
+                                style: text.labelLarge?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
+                ),
               ),
-            ),
-            const SizedBox(width: 48),
-          ],
+              const SizedBox(width: 48),
+            ],
+          ),
         ),
         // The middle shrinks to fit, so short phones never overflow.
         Expanded(
-          child: LayoutBuilder(
-            // On a video call the face is in the middle: our things go low.
-            builder: (context, box) => Align(
-              alignment: videoLive ? Alignment.bottomCenter : Alignment.center,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: SizedBox(
-                  width: box.maxWidth,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      // The languages they speak float in the spaces beside
-                      // the photo (an older server sends only shared ones).
-                      if (!videoLive)
-                        _LanguageBackdrop(
-                          words: [
-                            for (final l
-                                in calls.peerLanguages.isNotEmpty
-                                    ? calls.peerLanguages
-                                    : calls.commonLanguages)
-                              i18n.languageName(l),
-                          ],
-                          width: box.maxWidth,
-                          height: live
-                              ? (short ? 140 : 200)
-                              : (short ? 170 : 230),
-                          child: live
-                              ? Breathing(
-                                  child: GradientAvatar(
-                                    name: name,
-                                    size: short ? 104 : 150,
-                                    imageUrl: calls.peer?.avatarUrl,
-                                  ),
-                                )
-                              : PulseRings(
-                                  size: short ? 170 : 230,
-                                  color: AppColors.violet,
-                                  child: GradientAvatar(
-                                    name: name,
-                                    size: short ? 96 : 130,
-                                    imageUrl: calls.peer?.avatarUrl,
-                                  ),
-                                ),
-                        ),
-                      SizedBox(height: short ? 14 : 28),
-                      Text(
-                        name,
-                        style: text.headlineMedium?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          if (live &&
-                              calls.peer != null &&
-                              calls.callId != null)
-                            Flexible(
-                              child: _FriendChip(
-                                i18n: i18n,
-                                peerName: name,
-                                status:
-                                    context
-                                        .watch<FriendsService>()
-                                        .status[calls.peer!.id] ??
-                                    'none',
-                                onTap: () => context
-                                    .read<FriendsService>()
-                                    .requestInCall(
-                                      calls.callId!,
-                                      calls.peer!.id,
+          child: fade(
+            LayoutBuilder(
+              // On a video call the face is in the middle: our things go low.
+              builder: (context, box) => Align(
+                alignment: videoLive
+                    ? Alignment.bottomCenter
+                    : Alignment.center,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: box.maxWidth,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // The languages they speak float in the spaces beside
+                        // the photo (an older server sends only shared ones).
+                        if (!videoLive)
+                          _LanguageBackdrop(
+                            words: [
+                              for (final l
+                                  in calls.peerLanguages.isNotEmpty
+                                      ? calls.peerLanguages
+                                      : calls.commonLanguages)
+                                i18n.languageName(l),
+                            ],
+                            width: box.maxWidth,
+                            height: live
+                                ? (short ? 140 : 200)
+                                : (short ? 170 : 230),
+                            child: live
+                                ? Breathing(
+                                    child: GradientAvatar(
+                                      name: name,
+                                      size: short ? 104 : 150,
+                                      imageUrl: calls.peer?.avatarUrl,
                                     ),
-                              ),
-                            ),
-                        ],
-                      ),
-                      if (!videoLive &&
-                          (live || calls.iceState.isNotEmpty)) ...[
-                        const SizedBox(height: 12),
-                        _AudioHealth(calls: calls),
-                      ],
-                      // Close under "Audio connected", which describes it.
-                      SizedBox(
-                        height: live || calls.iceState.isNotEmpty
-                            ? 6
-                            : (short ? 16 : 28),
-                      ),
-                      if (!videoLive)
-                        VoiceWave(
-                          active: live && !calls.muted,
-                          color: AppColors.rose,
-                          bars: 22,
-                          height: short ? 28 : 40,
+                                  )
+                                : PulseRings(
+                                    size: short ? 170 : 230,
+                                    color: AppColors.violet,
+                                    child: GradientAvatar(
+                                      name: name,
+                                      size: short ? 96 : 130,
+                                      imageUrl: calls.peer?.avatarUrl,
+                                    ),
+                                  ),
+                          ),
+                        SizedBox(height: short ? 14 : 28),
+                        Text(
+                          name,
+                          style: text.headlineMedium?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
-                    ],
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (live &&
+                                calls.peer != null &&
+                                calls.callId != null)
+                              Flexible(
+                                child: _FriendChip(
+                                  i18n: i18n,
+                                  peerName: name,
+                                  status:
+                                      context
+                                          .watch<FriendsService>()
+                                          .status[calls.peer!.id] ??
+                                      'none',
+                                  onTap: () => context
+                                      .read<FriendsService>()
+                                      .requestInCall(
+                                        calls.callId!,
+                                        calls.peer!.id,
+                                      ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (!videoLive &&
+                            (live || calls.iceState.isNotEmpty)) ...[
+                          const SizedBox(height: 12),
+                          _AudioHealth(calls: calls),
+                        ],
+                        // Close under "Audio connected", which describes it.
+                        SizedBox(
+                          height: live || calls.iceState.isNotEmpty
+                              ? 6
+                              : (short ? 16 : 28),
+                        ),
+                        if (!videoLive)
+                          VoiceWave(
+                            active: live && !calls.muted,
+                            color: AppColors.rose,
+                            bars: 22,
+                            height: short ? 28 : 40,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
         ),
-        if (calls.maxSeconds > 0 && live) ...[
+        if (calls.maxSeconds > 0 && live && chrome) ...[
           const SizedBox(height: 20),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
@@ -688,119 +804,147 @@ class _InCallState extends State<_InCall> {
               ],
             ],
           ),
-          const SizedBox(height: 14),
+          SizedBox(height: chrome ? 14 : 8),
         ],
-        GlassCard(
-          dark: true,
-          padding: EdgeInsets.symmetric(
-            vertical: short ? 10 : 18,
-            horizontal: 12,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              _CallButton(
-                icon: calls.muted ? Icons.mic_off_rounded : Icons.mic_rounded,
-                label: calls.muted ? i18n.t('unmute') : i18n.t('mute'),
-                active: calls.muted,
-                onTap: calls.toggleMute,
-              ),
-              if (calls.video)
-                _CallButton(
-                  icon: calls.cameraOn
-                      ? Icons.videocam_rounded
-                      : Icons.videocam_off_rounded,
-                  label: i18n.t(calls.cameraOn ? 'camera_off' : 'camera_on'),
-                  active: !calls.cameraOn,
-                  onTap: calls.toggleCamera,
-                ),
-              _CallButton(
-                icon: Icons.call_end_rounded,
-                label: i18n.t('end_call'),
-                danger: true,
-                onTap: calls.hangUp,
-              ),
-              if (calls.video && !kIsWeb)
-                _CallButton(
-                  icon: Icons.cameraswitch_rounded,
-                  label: i18n.t('flip_camera'),
-                  onTap: calls.switchCamera,
-                ),
-              if (!kIsWeb)
-                _CallButton(
-                  icon: calls.speaker
-                      ? Icons.volume_up_rounded
-                      : Icons.volume_down_rounded,
-                  label: i18n.t('speaker'),
-                  active: calls.speaker,
-                  onTap: calls.toggleSpeaker,
-                ),
-            ],
-          ),
+        // Hidden, the bar folds away and the emoji row drops to the bottom.
+        AnimatedSize(
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          child: chrome
+              ? GlassCard(
+                  dark: true,
+                  padding: EdgeInsets.symmetric(
+                    vertical: short ? 10 : 18,
+                    horizontal: 12,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _CallButton(
+                        icon: calls.muted
+                            ? Icons.mic_off_rounded
+                            : Icons.mic_rounded,
+                        label: calls.muted ? i18n.t('unmute') : i18n.t('mute'),
+                        active: calls.muted,
+                        onTap: calls.toggleMute,
+                      ),
+                      if (calls.video)
+                        _CallButton(
+                          icon: calls.cameraOn
+                              ? Icons.videocam_rounded
+                              : Icons.videocam_off_rounded,
+                          label: i18n.t(
+                            calls.cameraOn ? 'camera_off' : 'camera_on',
+                          ),
+                          active: !calls.cameraOn,
+                          onTap: calls.toggleCamera,
+                        ),
+                      _CallButton(
+                        icon: Icons.call_end_rounded,
+                        label: i18n.t('end_call'),
+                        danger: true,
+                        onTap: calls.hangUp,
+                      ),
+                      if (!calls.video &&
+                          (calls.canSwitchToVideo || calls.videoAsking))
+                        _CallButton(
+                          icon: calls.videoAsking
+                              ? Icons.hourglass_top_rounded
+                              : Icons.videocam_outlined,
+                          label: i18n.t(
+                            calls.videoAsking ? 'video_asking' : 'video',
+                          ),
+                          active: calls.videoAsking,
+                          onTap: calls.videoAsking ? () {} : _askVideo,
+                        ),
+                      if (calls.video && !kIsWeb)
+                        _CallButton(
+                          icon: Icons.cameraswitch_rounded,
+                          label: i18n.t('flip_camera'),
+                          onTap: calls.switchCamera,
+                        ),
+                      if (!kIsWeb)
+                        _CallButton(
+                          icon: calls.speaker
+                              ? Icons.volume_up_rounded
+                              : Icons.volume_down_rounded,
+                          label: i18n.t('speaker'),
+                          active: calls.speaker,
+                          onTap: calls.toggleSpeaker,
+                        ),
+                    ],
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
         ),
       ],
     );
     final local = calls.localVideo;
-    return Stack(
-      children: [
-        body,
-        // Video call: my camera, small, top right (mirrored like a mirror).
-        if (calls.video && local != null)
-          Positioned(
-            top: 56,
-            right: 0,
-            child: GestureDetector(
-              onTap: calls.switchCamera,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  width: short ? 84 : 100,
-                  height: short ? 112 : 136,
-                  decoration: BoxDecoration(
-                    color: Colors.black54,
-                    border: Border.all(color: Colors.white24),
-                    borderRadius: BorderRadius.circular(14),
+    return GestureDetector(
+      // Buttons win their own taps; only the bare picture toggles.
+      behavior: HitTestBehavior.opaque,
+      onTap: videoLive ? () => setState(() => _chrome = !_chrome) : null,
+      child: Stack(
+        children: [
+          body,
+          // Video call: my camera, small, top right (mirrored like a mirror).
+          if (calls.video && local != null)
+            Positioned(
+              top: 56,
+              right: 0,
+              child: GestureDetector(
+                onTap: calls.switchCamera,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    width: short ? 84 : 100,
+                    height: short ? 112 : 136,
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      border: Border.all(color: Colors.white24),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: calls.cameraOn
+                        ? RTCVideoView(
+                            local,
+                            mirror: calls.frontCamera,
+                            objectFit: RTCVideoViewObjectFit
+                                .RTCVideoViewObjectFitCover,
+                          )
+                        : const Icon(
+                            Icons.videocam_off_rounded,
+                            color: Colors.white54,
+                          ),
                   ),
-                  child: calls.cameraOn
-                      ? RTCVideoView(
-                          local,
-                          mirror: calls.frontCamera,
-                          objectFit:
-                              RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                        )
-                      : const Icon(
-                          Icons.videocam_off_rounded,
-                          color: Colors.white54,
-                        ),
                 ),
               ),
             ),
-          ),
-        Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
-        Positioned(
-          top: 52,
-          left: 0,
-          right: 0,
-          child: Center(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 350),
-              transitionBuilder: (child, a) => FadeTransition(
-                opacity: a,
-                child: SlideTransition(
-                  position: Tween(
-                    begin: const Offset(0, -0.4),
-                    end: Offset.zero,
-                  ).animate(a),
-                  child: child,
+          Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
+          Positioned(
+            top: 52,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, -0.4),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
                 ),
+                child: _banner == null
+                    ? const SizedBox.shrink()
+                    : _giftBanner(_banner!),
               ),
-              child: _banner == null
-                  ? const SizedBox.shrink()
-                  : _giftBanner(_banner!),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -29,6 +29,13 @@ func (r *Repo) Create(ctx context.Context, id, callerID, calleeID, lang string, 
 	return err
 }
 
+// SetVideo records that a call was switched to video, and its rate from now
+// (so a restart keeps charging the video rate).
+func (r *Repo) SetVideo(ctx context.Context, id string, rate int64) error {
+	_, err := r.Pool.Exec(ctx, `UPDATE calls SET video=true, rate_per_minute=$2 WHERE id=$1`, id, rate)
+	return err
+}
+
 func (r *Repo) MarkStarted(ctx context.Context, id string, at time.Time) error {
 	_, err := r.Pool.Exec(ctx, `UPDATE calls SET status='active', started_at=$2 WHERE id=$1 AND status='matched'`, id, at)
 	return err
