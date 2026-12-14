@@ -444,7 +444,7 @@ class _GiftBubble extends StatelessWidget {
     final sub = mine
         ? wallet.format((g['price'] as num).toInt())
         : i18n.t('gift_chat_earned', {
-            'amount': wallet.format((g['net'] as num).toInt()),
+            'amount': wallet.format((g['price'] as num).toInt()),
           });
     final time =
         '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';

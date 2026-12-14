@@ -138,7 +138,8 @@ func TestPaidCall(t *testing.T) {
 	if num(bc, "minutes") != 1 || num(bc, "balance") != 0 {
 		t.Fatalf("caller billing: %v", bc)
 	}
-	if num(bh, "minutes") != 1 || num(bh, "earned") != 700 {
+	// The call shows the host the full rate; the wallet gets it minus the cut.
+	if num(bh, "minutes") != 1 || num(bh, "earned") != rate {
 		t.Fatalf("host billing: %v", bh)
 	}
 
@@ -151,7 +152,7 @@ func TestPaidCall(t *testing.T) {
 	if ec["reason"] != "balance_exhausted" || num(ec, "talk_spent") != rate || num(ec, "talk_minutes") != 1 {
 		t.Fatalf("caller ended: %v", ec)
 	}
-	if num(eh, "talk_earned") != 700 || num(eh, "talk_minutes") != 1 {
+	if num(eh, "talk_earned") != rate || num(eh, "talk_minutes") != 1 {
 		t.Fatalf("host ended: %v", eh)
 	}
 	if d := num(ec, "duration_seconds"); d < 59 || d > 62 {

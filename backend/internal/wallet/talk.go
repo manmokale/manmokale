@@ -12,7 +12,7 @@ import (
 // Minute is the outcome of charging one minute of a paid call.
 type Minute struct {
 	Balance int64 // payer's balance after this minute
-	Earned  int64 // what the person called got for this minute
+	Earned  int64 // shown to the person called: the full rate (the cut is only in the ledger)
 }
 
 // ChargeMinute charges minute n (1-based) of a paid call: the payer pays
@@ -34,7 +34,7 @@ func (s *Service) ChargeMinute(ctx context.Context, callID, payer, host string, 
 			return err
 		}
 		if done {
-			out = Minute{Balance: bal, Earned: net}
+			out = Minute{Balance: bal, Earned: rate}
 			return nil
 		}
 		if bal < rate {
@@ -51,16 +51,18 @@ func (s *Service) ChargeMinute(ctx context.Context, callID, payer, host string, 
 				return err
 			}
 		}
-		out = Minute{Balance: bal - rate, Earned: net}
+		out = Minute{Balance: bal - rate, Earned: rate}
 		return nil
 	})
 	return out, err
 }
 
 // TalkTotals is what each person paid or earned for talk time in one call.
+// Earnings are shown in full (the rate paid), before the platform cut.
 func (s *Service) TalkTotals(ctx context.Context, callID string) (map[string]map[string]any, error) {
 	rows, err := s.Pool.Query(ctx, `
-		SELECT user_id, kind, -sum(amount) FILTER (WHERE kind='talk_charge'), sum(amount) FILTER (WHERE kind='talk_earning'), count(*)
+		SELECT user_id, kind, -sum(amount) FILTER (WHERE kind='talk_charge'),
+		       sum((metadata->>'rate_per_minute')::bigint) FILTER (WHERE kind='talk_earning'), count(*)
 		FROM ledger_entries WHERE call_id=$1 AND kind IN ('talk_charge','talk_earning')
 		GROUP BY user_id, kind`, callID)
 	if err != nil {

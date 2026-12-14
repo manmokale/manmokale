@@ -379,7 +379,7 @@ class _InCallState extends State<_InCall> {
           });
     final sub = r.mine
         ? wallet.format(g.price)
-        : i18n.t('gift_earn_note', {'amount': wallet.format(r.net)});
+        : i18n.t('gift_earn_note', {'amount': wallet.format(r.gift!.price)});
     return Container(
       key: ValueKey(r),
       margin: const EdgeInsets.symmetric(horizontal: 8),
@@ -475,42 +475,49 @@ class _InCallState extends State<_InCall> {
                 color: Colors.white,
               ),
             ),
-            const Spacer(),
-            // A paid call I'm earning from: the timer sits in the earnings chip.
-            if (!(live && calls.rate > 0 && !calls.iPay))
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: (live ? AppColors.mint : Colors.amber).withValues(
-                    alpha: 0.18,
-                  ),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.circle,
-                      size: 10,
-                      color: live ? AppColors.mint : Colors.amber,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      live ? formatDuration(elapsed) : i18n.t('connecting'),
-                      style: text.labelLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+            // A paid call: the timer shares a chip with the earnings (or,
+            // for the payer, the time left when money runs low).
+            Expanded(
+              child: Center(
+                child: live && calls.rate > 0
+                    ? _PaidMeter(calls: calls, i18n: i18n)
+                    : AnimatedContainer(
+                        duration: const Duration(milliseconds: 300),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (live ? AppColors.mint : Colors.amber)
+                              .withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.circle,
+                              size: 10,
+                              color: live ? AppColors.mint : Colors.amber,
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              live
+                                  ? formatDuration(elapsed)
+                                  : i18n.t('connecting'),
+                              style: text.labelLarge?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                ),
               ),
-            const Spacer(),
+            ),
             const SizedBox(width: 48),
           ],
         ),
@@ -551,56 +558,57 @@ class _InCallState extends State<_InCall> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      if (langs.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(
-                                Icons.translate_rounded,
-                                size: 16,
-                                color: _white70,
+                      // Shared language and "Add friend", side by side and
+                      // the same size.
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (langs.isNotEmpty)
+                            Flexible(
+                              child: _Pill(
+                                icon: Icons.translate_rounded,
+                                label: i18n.t('common_language', {
+                                  'languages': langs,
+                                }),
                               ),
-                              const SizedBox(width: 6),
-                              Text(
-                                i18n.t('common_language', {'languages': langs}),
-                                style: text.bodyMedium?.copyWith(
-                                  color: _white70,
-                                ),
+                            ),
+                          if (langs.isNotEmpty &&
+                              live &&
+                              calls.peer != null &&
+                              calls.callId != null)
+                            const SizedBox(width: 8),
+                          if (live &&
+                              calls.peer != null &&
+                              calls.callId != null)
+                            Flexible(
+                              child: _FriendChip(
+                                i18n: i18n,
+                                peerName: name,
+                                status:
+                                    context
+                                        .watch<FriendsService>()
+                                        .status[calls.peer!.id] ??
+                                    'none',
+                                onTap: () => context
+                                    .read<FriendsService>()
+                                    .requestInCall(
+                                      calls.callId!,
+                                      calls.peer!.id,
+                                    ),
                               ),
-                            ],
-                          ),
-                        ),
+                            ),
+                        ],
+                      ),
                       if (live || calls.iceState.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         _AudioHealth(calls: calls),
                       ],
-                      if (live &&
-                          calls.peer != null &&
-                          calls.callId != null) ...[
-                        const SizedBox(height: 14),
-                        _FriendChip(
-                          i18n: i18n,
-                          peerName: name,
-                          status:
-                              context
-                                  .watch<FriendsService>()
-                                  .status[calls.peer!.id] ??
-                              'none',
-                          onTap: () => context
-                              .read<FriendsService>()
-                              .requestInCall(calls.callId!, calls.peer!.id),
-                        ),
-                      ],
-                      SizedBox(height: short ? 16 : 28),
+                      // Close under "Audio connected", which describes it.
+                      SizedBox(
+                        height: live || calls.iceState.isNotEmpty
+                            ? 6
+                            : (short ? 16 : 28),
+                      ),
                       VoiceWave(
                         active: live && !calls.muted,
                         color: AppColors.rose,
@@ -626,7 +634,6 @@ class _InCallState extends State<_InCall> {
             ),
           ),
         ],
-        if (calls.rate > 0 && live) _PaidMeter(calls: calls, i18n: i18n),
         if (live) ...[
           Row(
             children: [
@@ -1166,49 +1173,155 @@ class _FriendChip extends StatelessWidget {
       ),
       _ => (Icons.person_add_alt_1_rounded, i18n.t('add_friend'), true, false),
     };
-    final color = status == 'friends' ? AppColors.mint : Colors.white;
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 250),
-      child: Material(
+      child: _Pill(
         key: ValueKey(status),
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(24),
-          onTap: enabled ? onTap : null,
-          child: Ink(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-            decoration: BoxDecoration(
-              gradient: highlight ? AppColors.brand : null,
-              color: highlight ? null : Colors.white.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(
-                color: color.withValues(alpha: highlight ? 0 : 0.35),
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        icon: icon,
+        label: label,
+        color: status == 'friends' ? AppColors.mint : Colors.white,
+        highlight: highlight,
+        onTap: enabled ? onTap : null,
       ),
     );
   }
+}
+
+/// A rounded label on the call screen (shared language, friend status):
+/// all of them the same height and style.
+class _Pill extends StatelessWidget {
+  const _Pill({
+    super.key,
+    required this.icon,
+    required this.label,
+    this.color = _white70,
+    this.highlight = false,
+    this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final Color color;
+  final bool highlight;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(22),
+      onTap: onTap,
+      child: Ink(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          gradient: highlight ? AppColors.brand : null,
+          color: highlight ? null : Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: highlight
+                ? Colors.transparent
+                : color.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: highlight ? Colors.white : color),
+            const SizedBox(width: 6),
+            Flexible(
+              child: _Marquee(
+                text: label,
+                style: TextStyle(
+                  color: highlight ? Colors.white : color,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// One line of text that, when it doesn't fit, scrolls right to left in a
+/// loop (a ticker) instead of being cut off.
+class _Marquee extends StatefulWidget {
+  const _Marquee({required this.text, required this.style});
+  final String text;
+  final TextStyle style;
+
+  @override
+  State<_Marquee> createState() => _MarqueeState();
+}
+
+class _MarqueeState extends State<_Marquee>
+    with SingleTickerProviderStateMixin {
+  static const _gap = 40.0;
+  static const _speed = 30.0; // logical px per second
+  late final AnimationController _c = AnimationController(vsync: this);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final tp = TextPainter(
+        text: TextSpan(text: widget.text, style: widget.style),
+        maxLines: 1,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final w = tp.width, h = tp.height;
+      tp.dispose();
+      if (w <= box.maxWidth) {
+        if (_c.isAnimating) _c.stop();
+        return Text(widget.text, maxLines: 1, style: widget.style);
+      }
+      final cycle = w + _gap;
+      final d = Duration(milliseconds: (cycle / _speed * 1000).round());
+      if (_c.duration != d || !_c.isAnimating) {
+        _c.duration = d;
+        _c.repeat();
+      }
+      final line = Text(
+        widget.text,
+        maxLines: 1,
+        softWrap: false,
+        style: widget.style,
+      );
+      return SizedBox(
+        width: box.maxWidth,
+        height: h,
+        child: ClipRect(
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => OverflowBox(
+              alignment: Alignment.centerLeft,
+              minWidth: 0,
+              maxWidth: double.infinity,
+              child: Transform.translate(
+                offset: Offset(-_c.value * cycle, 0),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    line,
+                    const SizedBox(width: _gap),
+                    line,
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Paid call: what it costs me and how long my money lasts, or what I've
@@ -1279,52 +1392,6 @@ class _PaidMeterState extends State<_PaidMeter> {
     if (add == true && mounted) _addMoney();
   }
 
-  /// Time left only (no rate, no balance), with a way to add money.
-  Widget _payerLow(int left, bool critical) {
-    final i18n = widget.i18n;
-    final color = critical ? AppColors.coral : const Color(0xFFFFC94D);
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: color.withValues(alpha: 0.45)),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.hourglass_bottom_rounded, size: 18, color: color),
-                const SizedBox(width: 6),
-                Text(
-                  i18n.t('time_left', {'left': formatDuration(left)}),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.coral,
-              visualDensity: VisualDensity.compact,
-            ),
-            onPressed: _addMoney,
-            icon: const Icon(Icons.add_rounded, size: 18),
-            label: Text(i18n.t('add_money')),
-          ),
-        ],
-      ),
-    );
-  }
-
   @override
   void initState() {
     super.initState();
@@ -1342,78 +1409,99 @@ class _PaidMeterState extends State<_PaidMeter> {
     final calls = widget.calls, i18n = widget.i18n;
     final wallet = context.watch<WalletService>();
     final left = calls.secondsLeft;
-    final low = left != null && left < 60;
-    // The payer sees nothing about money until it runs low: under 5 minutes
-    // a popup says so at every minute, and a countdown stays with "Add money".
-    if (calls.iPay) {
-      if (left == null || left >= _warnAt) return const SizedBox.shrink();
-      final minutes = (left / 60).ceil().clamp(1, 5);
-      final warned = calls.lowBalanceWarnedAt;
-      if (warned == 0 || minutes < warned) {
-        calls.lowBalanceWarnedAt = minutes;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) _warn(minutes);
-        });
-      } else if (minutes > warned) {
-        calls.lowBalanceWarnedAt = minutes; // topped up: warn again from here
-      }
-      return _payerLow(left.clamp(0, 1 << 30), low);
-    }
-    // The receiver sees the call time and what they've earned, not the rate.
     final started = calls.startedAt;
     final elapsed = started == null
         ? 0
         : DateTime.now().difference(started).inSeconds;
     const tabular = [FontFeature.tabularFigures()];
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Center(
-        child: Container(
+    const style = TextStyle(
+      color: Colors.white,
+      fontWeight: FontWeight.w600,
+      fontFeatures: tabular,
+    );
+    Widget divider() => Container(
+      width: 1,
+      height: 16,
+      margin: const EdgeInsets.symmetric(horizontal: 12),
+      color: Colors.white24,
+    );
+
+    // Both people see the call time here. The receiver also sees what they've
+    // earned (not the rate). The payer sees nothing about money until it runs
+    // low: under 5 minutes a popup says so each minute, and the time left and
+    // "Add money" join the chip.
+    var color = AppColors.mint;
+    final parts = <Widget>[
+      Icon(Icons.timer_outlined, size: 18, color: color),
+      const SizedBox(width: 6),
+      Text(formatDuration(elapsed), style: style),
+    ];
+    var lowNow = false;
+    if (calls.iPay) {
+      if (left != null && left < _warnAt) {
+        lowNow = true;
+        final minutes = (left / 60).ceil().clamp(1, 5);
+        final warned = calls.lowBalanceWarnedAt;
+        if (warned == 0 || minutes < warned) {
+          calls.lowBalanceWarnedAt = minutes;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _warn(minutes);
+          });
+        } else if (minutes > warned) {
+          calls.lowBalanceWarnedAt = minutes; // topped up: warn again from here
+        }
+        color = left < 60 ? AppColors.coral : const Color(0xFFFFC94D);
+        parts
+          ..[0] = Icon(Icons.timer_outlined, size: 18, color: color)
+          ..addAll([
+            divider(),
+            Icon(Icons.hourglass_bottom_rounded, size: 18, color: color),
+            const SizedBox(width: 6),
+            Text(
+              i18n.t('time_left', {
+                'left': formatDuration(left.clamp(0, 1 << 30)),
+              }),
+              style: style,
+            ),
+          ]);
+      }
+    } else {
+      parts.addAll([
+        divider(),
+        Icon(Icons.savings_rounded, size: 18, color: color),
+        const SizedBox(width: 6),
+        Text(
+          i18n.t('earned_amount', {'amount': wallet.format(calls.earned)}),
+          style: style,
+        ),
+      ]);
+    }
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           decoration: BoxDecoration(
-            color: AppColors.mint.withValues(alpha: 0.16),
+            color: color.withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.mint.withValues(alpha: 0.45)),
+            border: Border.all(color: color.withValues(alpha: 0.45)),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.timer_outlined, size: 18, color: AppColors.mint),
-              const SizedBox(width: 6),
-              Text(
-                formatDuration(elapsed),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: tabular,
-                ),
-              ),
-              Container(
-                width: 1,
-                height: 16,
-                margin: const EdgeInsets.symmetric(horizontal: 12),
-                color: Colors.white24,
-              ),
-              const Icon(
-                Icons.savings_rounded,
-                size: 18,
-                color: AppColors.mint,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                i18n.t('earned_amount', {
-                  'amount': wallet.format(calls.earned),
-                }),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                  fontFeatures: tabular,
-                ),
-              ),
-            ],
-          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: parts),
         ),
-      ),
+        if (lowNow)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.coral,
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: _addMoney,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(i18n.t('add_money')),
+          ),
+      ],
     );
   }
 }

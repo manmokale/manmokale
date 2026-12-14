@@ -300,7 +300,7 @@ class _IncomingCardState extends State<_IncomingCard> {
                           ring.rate > 0
                               ? i18n.t('incoming_paid', {
                                   'amount': wallet.format(
-                                    wallet.talkNet(ring.rate),
+                                    ring.rate,
                                   ),
                                 })
                               : i18n.t(ring.friend ? 'friend_call' : 'people'),

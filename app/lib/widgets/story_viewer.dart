@@ -159,193 +159,204 @@ class _StoryViewerState extends State<StoryViewer>
         : ago.inHours < 1
         ? i18n.t('minutes_ago', {'n': '${ago.inMinutes}'})
         : i18n.t('hours_ago', {'n': '${ago.inHours}'});
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        // Hold to pause, like the stories people know.
-        onLongPressStart: (_) => _clock.stop(),
-        onLongPressEnd: (_) {
-          if (_loaded) _clock.forward();
-        },
-        onTapUp: (d) {
-          final w = MediaQuery.sizeOf(context).width;
-          d.globalPosition.dx < w / 3 ? _prev() : _next();
-        },
-        onVerticalDragEnd: (d) {
-          if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).maybePop();
-        },
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: Image.network(
-                story.url,
-                key: ValueKey(story.id),
-                fit: BoxFit.contain,
-                frameBuilder: (_, child, frame, _) {
-                  if (frame != null && !_loaded) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (!mounted || _loaded) return;
-                      _loaded = true;
-                      _clock.forward(from: 0);
-                    });
-                  }
-                  return child;
-                },
-                loadingBuilder: (_, child, progress) => progress == null
-                    ? child
-                    : const Center(
-                        child: CircularProgressIndicator(color: Colors.white),
-                      ),
-                errorBuilder: (_, _, _) => const Center(
-                  child: Icon(
-                    Icons.broken_image_rounded,
-                    color: Colors.white54,
-                    size: 48,
-                  ),
+    // The photo fills the screen. On a wide screen it fills a full-height
+    // phone-shaped frame instead, so it isn't cropped to a strip.
+    final screen = MediaQuery.sizeOf(context);
+    final wide = screen.width / screen.height > 0.75;
+    final width = wide ? screen.height * 9 / 16 : screen.width;
+    final viewer = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      // Hold to pause, like the stories people know.
+      onLongPressStart: (_) => _clock.stop(),
+      onLongPressEnd: (_) {
+        if (_loaded) _clock.forward();
+      },
+      onTapUp: (d) {
+        d.localPosition.dx < width / 3 ? _prev() : _next();
+      },
+      onVerticalDragEnd: (d) {
+        if ((d.primaryVelocity ?? 0) > 300) Navigator.of(context).maybePop();
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned.fill(
+            child: Image.network(
+              story.url,
+              key: ValueKey(story.id),
+              fit: BoxFit.cover,
+              frameBuilder: (_, child, frame, _) {
+                if (frame != null && !_loaded) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted || _loaded) return;
+                    _loaded = true;
+                    _clock.forward(from: 0);
+                  });
+                }
+                return child;
+              },
+              loadingBuilder: (_, child, progress) => progress == null
+                  ? child
+                  : const Center(
+                      child: CircularProgressIndicator(color: Colors.white),
+                    ),
+              errorBuilder: (_, _, _) => const Center(
+                child: Icon(
+                  Icons.broken_image_rounded,
+                  color: Colors.white54,
+                  size: 48,
                 ),
               ),
             ),
-            // Top shade, so the bars and name read on light photos.
-            const Positioned(
-              top: 0,
+          ),
+          // Top shade, so the bars and name read on light photos.
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 140,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Colors.black54, Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+              child: Column(
+                children: [
+                  Row(
+                    children: [
+                      for (var k = 0; k < _stories.length; k++) ...[
+                        if (k > 0) const SizedBox(width: 4),
+                        Expanded(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(2),
+                            child: AnimatedBuilder(
+                              animation: _clock,
+                              builder: (_, _) => LinearProgressIndicator(
+                                minHeight: 3,
+                                value: k < _i
+                                    ? 1
+                                    : k > _i
+                                    ? 0
+                                    : _clock.value,
+                                backgroundColor: Colors.white30,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      GradientAvatar(
+                        name: widget.name,
+                        size: 36,
+                        imageUrl: widget.avatarUrl,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text.rich(
+                          TextSpan(
+                            text: widget.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            children: [
+                              TextSpan(
+                                text: '  $when',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontWeight: FontWeight.w400,
+                                ),
+                              ),
+                            ],
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (widget.onDelete != null)
+                        IconButton(
+                          onPressed: _delete,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: Colors.white,
+                          ),
+                        ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (story.views != null)
+            Positioned(
               left: 0,
               right: 0,
-              height: 140,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.black54, Colors.transparent],
+              bottom: 24,
+              child: SafeArea(
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black45,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.visibility_rounded,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          story.views == 1
+                              ? i18n.t('story_view_one')
+                              : i18n.t('story_views', {'n': '${story.views}'}),
+                          style: const TextStyle(color: Colors.white),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-            SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        for (var k = 0; k < _stories.length; k++) ...[
-                          if (k > 0) const SizedBox(width: 4),
-                          Expanded(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(2),
-                              child: AnimatedBuilder(
-                                animation: _clock,
-                                builder: (_, _) => LinearProgressIndicator(
-                                  minHeight: 3,
-                                  value: k < _i
-                                      ? 1
-                                      : k > _i
-                                      ? 0
-                                      : _clock.value,
-                                  backgroundColor: Colors.white30,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        GradientAvatar(
-                          name: widget.name,
-                          size: 36,
-                          imageUrl: widget.avatarUrl,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text.rich(
-                            TextSpan(
-                              text: widget.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              children: [
-                                TextSpan(
-                                  text: '  $when',
-                                  style: const TextStyle(
-                                    color: Colors.white70,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (widget.onDelete != null)
-                          IconButton(
-                            onPressed: _delete,
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              color: Colors.white,
-                            ),
-                          ),
-                        IconButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          icon: const Icon(
-                            Icons.close_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (story.views != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 24,
-                child: SafeArea(
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black45,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.visibility_rounded,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            story.views == 1
-                                ? i18n.t('story_view_one')
-                                : i18n.t('story_views', {
-                                    'n': '${story.views}',
-                                  }),
-                            style: const TextStyle(color: Colors.white),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        ],
       ),
+    );
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: wide
+          ? Center(
+              child: SizedBox(
+                width: width,
+                height: screen.height,
+                child: ClipRect(child: viewer),
+              ),
+            )
+          : viewer,
     );
   }
 }

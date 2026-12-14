@@ -1,21 +1,44 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
+import 'package:image/image.dart' as img_codec;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../services/i18n.dart';
 import '../widgets/fancy.dart';
 
-/// Lets the user move and zoom a photo inside a round frame, then returns a
-/// square PNG of the framed area (Navigator.pop with the bytes, or null).
+/// Lets the user move and zoom a photo inside a frame, then returns the
+/// framed area as an image (Navigator.pop with the bytes, or null).
+///
+/// The default is the avatar: a round frame and a square 512 px PNG. A story
+/// uses [CropScreen.story]: a 9:16 frame and a JPEG up to 1080 px wide.
 class CropScreen extends StatefulWidget {
-  const CropScreen({super.key, required this.bytes});
+  const CropScreen({
+    super.key,
+    required this.bytes,
+    this.aspect = 1,
+    this.round = true,
+    this.outputWidth = 512,
+  });
+
+  const CropScreen.story({super.key, required this.bytes})
+    : aspect = 9 / 16,
+      round = false,
+      outputWidth = 1080;
+
+  /// Every cropped photo is uploaded as a JPEG no bigger than this.
+  static const maxUploadBytes = 100 * 1024;
+
   final Uint8List bytes;
 
-  /// Output size in pixels (the avatar is shown at most ~150 dp).
-  static const outputSize = 512;
+  /// Frame width / height.
+  final double aspect;
+  final bool round;
+
+  /// Largest output width in pixels (smaller if the crop has fewer pixels).
+  final int outputWidth;
 
   @override
   State<CropScreen> createState() => _CropScreenState();
@@ -24,7 +47,7 @@ class CropScreen extends StatefulWidget {
 class _CropScreenState extends State<CropScreen> {
   final _tc = TransformationController();
   ui.Image? _image;
-  double _frame = 0; // viewport side in logical px
+  Size _frame = Size.zero; // viewport in logical px
   double _fit = 1; // image px -> logical px so the image just covers the frame
   bool _busy = false;
   Object? _error;
@@ -53,15 +76,15 @@ class _CropScreenState extends State<CropScreen> {
   }
 
   /// Fit the image to cover the frame and center it (on first layout or resize).
-  void _layout(double frame) {
+  void _layout(Size frame) {
     final img = _image!;
     if (frame == _frame) return;
     _frame = frame;
-    _fit = frame / math.min(img.width, img.height);
+    _fit = math.max(frame.width / img.width, frame.height / img.height);
     final w = img.width * _fit, h = img.height * _fit;
     _tc.value = Matrix4.translationValues(
-      -(w - frame) / 2,
-      -(h - frame) / 2,
+      -(w - frame.width) / 2,
+      -(h - frame.height) / 2,
       0,
     );
   }
@@ -75,28 +98,35 @@ class _CropScreenState extends State<CropScreen> {
     final m = _tc.value;
     final scale = m.getMaxScaleOnAxis();
     final t = m.getTranslation();
-    final side = _frame / scale / _fit;
     final src = Rect.fromLTWH(
       (-t.x / scale) / _fit,
       (-t.y / scale) / _fit,
-      side,
-      side,
+      _frame.width / scale / _fit,
+      _frame.height / scale / _fit,
     );
-    final out = math
-        .min(CropScreen.outputSize, side.round())
-        .clamp(64, CropScreen.outputSize);
+    final max = widget.outputWidth;
+    final outW = math.min(max, src.width.round()).clamp(64, max);
+    final outH = (outW / widget.aspect).round();
     final recorder = ui.PictureRecorder();
     Canvas(recorder).drawImageRect(
       img,
       src,
-      Rect.fromLTWH(0, 0, out.toDouble(), out.toDouble()),
+      Rect.fromLTWH(0, 0, outW.toDouble(), outH.toDouble()),
       Paint()..filterQuality = FilterQuality.high,
     );
-    final cropped = await recorder.endRecording().toImage(out, out);
-    final data = await cropped.toByteData(format: ui.ImageByteFormat.png);
+    final cropped = await recorder.endRecording().toImage(outW, outH);
+    final raw = await cropped.toByteData(format: ui.ImageByteFormat.rawRgba);
     cropped.dispose();
+    final bytes = raw == null
+        ? null
+        : await compute(_jpegUnder, (
+            raw.buffer.asUint8List(),
+            outW,
+            outH,
+            CropScreen.maxUploadBytes,
+          ));
     if (!mounted) return;
-    Navigator.pop(context, data?.buffer.asUint8List());
+    Navigator.pop(context, bytes);
   }
 
   @override
@@ -127,11 +157,17 @@ class _CropScreenState extends State<CropScreen> {
                     )
                   : LayoutBuilder(
                       builder: (context, c) {
-                        final frame = math.min(c.maxWidth, c.maxHeight) - 32;
+                        // The largest frame of the right shape that fits.
+                        final room = Size(c.maxWidth - 32, c.maxHeight - 32);
+                        final w = math.min(
+                          room.width,
+                          room.height * widget.aspect,
+                        );
+                        final frame = Size(w, w / widget.aspect);
                         _layout(frame);
                         return Center(
-                          child: SizedBox.square(
-                            dimension: frame,
+                          child: SizedBox.fromSize(
+                            size: frame,
                             child: Stack(
                               children: [
                                 InteractiveViewer(
@@ -151,9 +187,13 @@ class _CropScreenState extends State<CropScreen> {
                                     ),
                                   ),
                                 ),
-                                const Positioned.fill(
+                                Positioned.fill(
                                   child: IgnorePointer(
-                                    child: CustomPaint(painter: _RoundMask()),
+                                    child: CustomPaint(
+                                      painter: widget.round
+                                          ? const _RoundMask()
+                                          : const _EdgeMask(),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -235,4 +275,56 @@ class _RoundMask extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Outlines a rectangular frame (the area outside it is not drawn at all).
+class _EdgeMask extends CustomPainter {
+  const _EdgeMask();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        (Offset.zero & size).deflate(1),
+        const Radius.circular(8),
+      ),
+      Paint()
+        ..color = Colors.white70
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Encodes RGBA pixels (bytes, width, height, max) as a JPEG of at most max
+/// bytes: quality 80 first, then smaller sizes guessed from how far over the
+/// last try was. Runs in a background isolate on phones.
+Uint8List _jpegUnder((Uint8List, int, int, int) a) {
+  final (rgba, width, height, max) = a;
+  var im = img_codec.Image.fromBytes(
+    width: width,
+    height: height,
+    bytes: rgba.buffer,
+    numChannels: 4,
+  );
+  var quality = 80;
+  var out = img_codec.encodeJpg(im, quality: quality);
+  for (var i = 0; i < 8 && out.length > max; i++) {
+    if (quality > 60) {
+      quality -= 10; // a little softer first, then fewer pixels
+    } else {
+      // File size grows with the pixel count: shrink both sides by the root.
+      final f = math.sqrt(max / out.length) * 0.92;
+      im = img_codec.copyResize(
+        im,
+        width: math.max(64, (im.width * f).round()),
+        interpolation: img_codec.Interpolation.average,
+      );
+    }
+    out = img_codec.encodeJpg(im, quality: quality);
+  }
+  return out;
 }

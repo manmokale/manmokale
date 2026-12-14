@@ -103,7 +103,8 @@ func TestWalletAndGifts(t *testing.T) {
 	boy.send(t, map[string]any{"type": "call.end", "call_id": callID})
 	eb := boy.expect(t, "call.ended")
 	eg := girl.expect(t, "call.ended")
-	if eg["gifts_earned"].(float64) != 3500 || eg["gifts_received"].(float64) != 1 || eb["gifts_spent"].(float64) != 5000 {
+	// The call shows the gift's full price; the wallet gets it minus the cut.
+	if eg["gifts_earned"].(float64) != 5000 || eg["gifts_received"].(float64) != 1 || eb["gifts_spent"].(float64) != 5000 {
 		t.Fatalf("call.ended gift totals: boy %v / girl %v", eb, eg)
 	}
 	if b := balance(t, girl); b != 3500 {

@@ -286,7 +286,7 @@ func (s *Service) SendChatGift(ctx context.Context, fromID, toID, giftID string,
 // CallTotals is one user's gift activity in a settled call.
 type CallTotals struct {
 	Received int   `json:"gifts_received"`
-	Earned   int64 `json:"gifts_earned"` // credited to the wallet, after the cut
+	Earned   int64 `json:"gifts_earned"` // shown in full: the gifts' price (the wallet gets it minus the cut)
 	Sent     int   `json:"gifts_sent"`
 	Spent    int64 `json:"gifts_spent"`
 }
@@ -342,7 +342,7 @@ func (s *Service) SettleCall(ctx context.Context, callID string) (map[string]*Ca
 		}
 		r := get(p.to)
 		r.Received++
-		r.Earned += net
+		r.Earned += p.price
 		sd := get(p.from)
 		sd.Sent++
 		sd.Spent += p.price

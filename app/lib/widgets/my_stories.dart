@@ -3,6 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../screens/crop_screen.dart';
 import '../screens/person_screen.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
@@ -69,10 +70,26 @@ class _MyStoriesCardState extends State<MyStoriesCard> {
       if (picked == null) return;
       source = picked;
     }
+    final Uint8List? picked;
+    try {
+      picked = await _api.pick(source);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      return;
+    }
+    if (picked == null || !mounted) return;
+    // Crop to the story shape (9:16) before posting.
+    final cropped = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => CropScreen.story(bytes: picked!),
+      ),
+    );
+    if (cropped == null || !mounted) return;
     setState(() => _posting = true);
     try {
-      final s = await _api.pickAndPost(source);
-      if (s != null && mounted) {
+      final s = await _api.post(cropped);
+      if (mounted) {
         setState(() => _stories = [...?_stories, s]);
         messenger.showSnackBar(SnackBar(content: Text(i18n.t('story_posted'))));
       }

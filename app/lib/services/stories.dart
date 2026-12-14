@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:image_picker/image_picker.dart';
 
 import 'api.dart';
@@ -59,20 +61,20 @@ class StoriesApi {
   Future<List<StoryItem>> mine() async =>
       _list(await _api.get('/v1/me/stories'));
 
-  /// Picks a photo and posts it; null if nothing was picked.
-  Future<StoryItem?> pickAndPost(ImageSource source) async {
+  /// Picks a photo (big enough to crop and zoom); null if nothing was picked.
+  Future<Uint8List?> pick(ImageSource source) async {
     final file = await ImagePicker().pickImage(
       source: source,
-      maxWidth: 1080,
-      maxHeight: 1920,
-      imageQuality: 85,
+      maxWidth: 2160,
+      maxHeight: 2160,
+      imageQuality: 90,
     );
-    if (file == null) return null;
-    final d = await _api.upload(
-      '/v1/me/stories',
-      await file.readAsBytes(),
-      file.name,
-    );
+    return file?.readAsBytes();
+  }
+
+  /// Posts a cropped story photo (JPEG).
+  Future<StoryItem> post(Uint8List bytes) async {
+    final d = await _api.upload('/v1/me/stories', bytes, 'story.jpg');
     return StoryItem(Map<String, dynamic>.from(d));
   }
 

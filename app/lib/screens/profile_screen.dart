@@ -188,7 +188,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         await session.removeAvatar();
         return;
       }
-      // Big enough to zoom in on a face; the crop step outputs 512 px.
+      // Big enough to zoom in on a face; the crop step outputs a small JPEG.
       final file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
         maxWidth: 1600,
@@ -206,7 +206,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       if (cropped == null) return;
       setState(() => _photoBusy = true);
-      await session.uploadAvatar(cropped, 'avatar.png');
+      await session.uploadAvatar(cropped, 'avatar.jpg');
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('photo_updated'))));
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
