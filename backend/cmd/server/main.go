@@ -162,7 +162,7 @@ func run(cfgPath string) error {
 	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
 		Catalog: catalog, Presence: presence, Wallet: wallets}
-	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub}
+	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets}
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
 	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}
@@ -221,6 +221,7 @@ func run(cfgPath string) error {
 			r.Get("/chats/{id}/messages", socialH.Messages)
 			r.Post("/chats/{id}/messages", socialH.Send)
 			r.Post("/chats/{id}/read", socialH.Read)
+			r.Post("/chats/{id}/gifts", socialH.Gift)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})

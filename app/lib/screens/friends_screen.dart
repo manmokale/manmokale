@@ -189,6 +189,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                     TextSpan(
                       text: f.last == null
                           ? i18n.t('say_hi', {'name': f.person.name})
+                          : f.last!.gift != null
+                          ? '${f.last!.body} ${i18n.t('gift_${f.last!.gift!['gift_id']}')}'
                           : f.last!.body,
                     ),
                   ],

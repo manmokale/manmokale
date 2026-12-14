@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/pavanyewale/manmokale/backend/internal/user"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
 var (
@@ -31,10 +32,17 @@ type Notifier interface {
 	IsOnline(userID string) bool
 }
 
+// Gifter charges a chat gift; inTx runs in its transaction.
+type Gifter interface {
+	SendChatGift(ctx context.Context, fromID, toID, giftID string, inTx func(pgx.Tx, *wallet.SentGift) error) (*wallet.SentGift, error)
+}
+
 type Service struct {
 	Pool   *pgxpool.Pool
 	Users  *user.Repo
 	Notify Notifier
+	// Gifts in chat; nil turns them off.
+	Gifts Gifter
 }
 
 // Status of the relationship as seen by "me".
@@ -170,6 +178,15 @@ type Message struct {
 	Body      string     `json:"body"`
 	CreatedAt time.Time  `json:"created_at"`
 	ReadAt    *time.Time `json:"read_at,omitempty"`
+	Gift      *MsgGift   `json:"gift,omitempty"`
+}
+
+// MsgGift: the message is a gift (its body is the emoji).
+type MsgGift struct {
+	GiftID string `json:"gift_id"`
+	Emoji  string `json:"emoji"`
+	Price  int64  `json:"price"`
+	Net    int64  `json:"net"` // what the receiver got
 }
 
 type Friend struct {
@@ -237,9 +254,9 @@ func (s *Service) List(ctx context.Context, me string) (*List, error) {
 			a, b := pair(me, r.other)
 			var m Message
 			err := s.Pool.QueryRow(ctx, `
-				SELECT id, sender, body, created_at, read_at FROM messages
+				SELECT id, sender, body, created_at, read_at, gift FROM messages
 				WHERE user_a=$1 AND user_b=$2 ORDER BY id DESC LIMIT 1`, a, b).
-				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt)
+				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift)
 			if err == nil {
 				m.To = r.other
 				if m.From == r.other {
@@ -315,6 +332,31 @@ func (s *Service) Send(ctx context.Context, me, other, body string) (*Message, e
 	return m, nil
 }
 
+// SendGift sends a friend a gift in chat: paid now, credited to them now,
+// and shown in the chat as a message. Returns the message and my balance.
+func (s *Service) SendGift(ctx context.Context, me, other, giftID string) (*Message, int64, error) {
+	if s.Gifts == nil {
+		return nil, 0, wallet.ErrDisabled
+	}
+	if err := s.requireFriends(ctx, me, other); err != nil {
+		return nil, 0, err
+	}
+	a, b := pair(me, other)
+	m := &Message{From: me, To: other}
+	g, err := s.Gifts.SendChatGift(ctx, me, other, giftID, func(tx pgx.Tx, g *wallet.SentGift) error {
+		m.Body = g.Emoji
+		m.Gift = &MsgGift{GiftID: g.GiftID, Emoji: g.Emoji, Price: g.Price, Net: g.Net}
+		return tx.QueryRow(ctx, `
+			INSERT INTO messages (user_a, user_b, sender, body, gift) VALUES ($1, $2, $3, $4, $5)
+			RETURNING id, created_at`, a, b, me, m.Body, m.Gift).Scan(&m.ID, &m.CreatedAt)
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	s.Notify.Send(other, map[string]any{"type": "chat.message", "message": m})
+	return m, g.Balance, nil
+}
+
 // Messages returns up to limit messages before the given id (0 = latest), newest first.
 func (s *Service) Messages(ctx context.Context, me, other string, before int64, limit int) ([]Message, error) {
 	if err := s.requireFriends(ctx, me, other); err != nil {
@@ -325,7 +367,7 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 		before = 1<<62 - 1
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, sender, body, created_at, read_at FROM messages
+		SELECT id, sender, body, created_at, read_at, gift FROM messages
 		WHERE user_a=$1 AND user_b=$2 AND id < $3 ORDER BY id DESC LIMIT $4`, a, b, before, limit)
 	if err != nil {
 		return nil, err
@@ -334,7 +376,7 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift); err != nil {
 			return nil, err
 		}
 		m.To = other

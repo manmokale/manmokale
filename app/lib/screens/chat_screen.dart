@@ -12,6 +12,8 @@ import '../services/wallet.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/paid_call.dart';
 import '../widgets/fancy.dart';
+import '../widgets/gift_sheet.dart';
+import 'wallet_screen.dart';
 
 /// Text chat with one friend.
 class ChatScreen extends StatefulWidget {
@@ -84,6 +86,43 @@ class _ChatScreenState extends State<ChatScreen> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
+    }
+  }
+
+  Future<void> _pickGift() async {
+    final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final id = await showGiftSheet(context);
+    if (id == null || !mounted) return;
+    final g = wallet.gift(id);
+    if (g != null && wallet.balance < g.price) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(i18n.t('gift_insufficient_balance')),
+          action: SnackBarAction(
+            label: i18n.t('add_money'),
+            onPressed: () => nav.push(
+              MaterialPageRoute(builder: (_) => const WalletScreen()),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    try {
+      await _fs.sendGift(widget.friendId, id);
+      wallet.refresh().catchError((_) {});
+      if (_scroll.hasClients) {
+        _scroll.animateTo(
+          0,
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+        );
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
   }
 
@@ -308,15 +347,18 @@ class _ChatScreenState extends State<ChatScreen> {
                       return Column(
                         children: [
                           if (newDay) _DayChip(m.createdAt),
-                          _Bubble(
-                            m: m,
-                            mine: mine,
-                            seen: m.id == seenId,
-                            seenLabel: i18n.t('chat_seen'),
-                            onRetry: m.failed
-                                ? () => fs.retry(widget.friendId, m)
-                                : null,
-                          ),
+                          if (m.gift != null)
+                            _GiftBubble(m: m, mine: mine, name: f.person.name)
+                          else
+                            _Bubble(
+                              m: m,
+                              mine: mine,
+                              seen: m.id == seenId,
+                              seenLabel: i18n.t('chat_seen'),
+                              onRetry: m.failed
+                                  ? () => fs.retry(widget.friendId, m)
+                                  : null,
+                            ),
                         ],
                       );
                     },
@@ -328,6 +370,14 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
               child: Row(
                 children: [
+                  IconButton(
+                    tooltip: i18n.t('send_gift'),
+                    onPressed: _pickGift,
+                    icon: const Icon(
+                      Icons.card_giftcard_rounded,
+                      color: Color(0xFFFF8A65),
+                    ),
+                  ),
                   Expanded(
                     child: TextField(
                       controller: _input,
@@ -370,6 +420,86 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A gift in the chat: big emoji on a warm card.
+class _GiftBubble extends StatelessWidget {
+  const _GiftBubble({required this.m, required this.mine, required this.name});
+  final ChatMsg m;
+  final bool mine;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final wallet = context.read<WalletService>();
+    final g = m.gift!;
+    final giftName = '${i18n.t('gift_${g['gift_id']}')} ${g['emoji']}';
+    final title = mine
+        ? i18n.t('gift_sent_banner', {'gift': giftName})
+        : i18n.t('gift_received_banner', {'name': name, 'gift': giftName});
+    final sub = mine
+        ? wallet.format((g['price'] as num).toInt())
+        : i18n.t('gift_chat_earned', {
+            'amount': wallet.format((g['net'] as num).toInt()),
+          });
+    final time =
+        '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 260),
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFFFFE7A8), Color(0xFFFFC2A8)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(
+              color: const Color(0xFFFFB04D).withValues(alpha: 0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${g['emoji']}', style: const TextStyle(fontSize: 52)),
+            const SizedBox(height: 4),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              sub,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFFB25A1E),
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              time,
+              style: const TextStyle(color: AppColors.muted, fontSize: 11),
+            ),
+          ],
+        ),
       ),
     );
   }

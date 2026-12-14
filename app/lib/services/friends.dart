@@ -33,9 +33,13 @@ class ChatMsg {
     this.readAt,
     this.pending = false,
     this.failed = false,
+    this.gift,
   });
   int id;
   final String from, to, body;
+
+  /// Set when the message is a gift: gift_id, emoji, price, net.
+  final Map<String, dynamic>? gift;
   DateTime createdAt;
   DateTime? readAt;
   bool pending, failed;
@@ -49,6 +53,7 @@ class ChatMsg {
     readAt: j['read_at'] == null
         ? null
         : DateTime.parse(j['read_at']).toLocal(),
+    gift: j['gift'] == null ? null : Map<String, dynamic>.from(j['gift']),
   );
 }
 
@@ -243,6 +248,20 @@ class FriendsService extends ChangeNotifier {
     (threads[friendId] ??= []).add(local);
     notifyListeners();
     await _deliver(friendId, local);
+  }
+
+  /// Sends a gift in chat: paid now, and they get it at once.
+  Future<void> sendGift(String friendId, String giftId) async {
+    final d = await _api.post('/v1/chats/$friendId/gifts', {'gift_id': giftId});
+    final msg = ChatMsg.fromJson(Map<String, dynamic>.from(d['message']));
+    final t = threads[friendId] ??= [];
+    if (!t.any((x) => x.id == msg.id)) t.add(msg);
+    final f = friend(friendId);
+    if (f != null) {
+      f.last = msg;
+      _sortFriends();
+    }
+    notifyListeners();
   }
 
   Future<void> retry(String friendId, ChatMsg m) async {

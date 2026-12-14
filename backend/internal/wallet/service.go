@@ -227,6 +227,62 @@ func (s *Service) SendGift(ctx context.Context, callID, fromID, toID, giftID str
 	return sg, nil
 }
 
+// SendChatGift sends a gift outside a call (in a friend chat): the sender
+// pays and the receiver is credited, minus the cut, at once. inTx runs in
+// the same transaction (it stores the chat message), so either all of it
+// happens or none.
+func (s *Service) SendChatGift(ctx context.Context, fromID, toID, giftID string, inTx func(pgx.Tx, *SentGift) error) (*SentGift, error) {
+	if !s.Cfg.Enabled || !s.Cfg.Gifts.Enabled {
+		return nil, ErrDisabled
+	}
+	g, ok := s.Cfg.Gifts.Find(giftID)
+	if !ok {
+		return nil, ErrUnknownGift
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	bal, err := billing.BalanceTx(ctx, tx, fromID)
+	if err != nil {
+		return nil, err
+	}
+	if bal < g.Price {
+		return nil, ErrInsufficientFunds
+	}
+	cutBps := s.Cfg.Gifts.PlatformCutBps
+	sg := &SentGift{ID: newUUID(), GiftID: g.ID, Emoji: g.Emoji, Price: g.Price}
+	net, cut := Split(g.Price, cutBps)
+	sg.Net = net
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO gifts (id, from_user, to_user, gift_id, emoji, price, cut_bps, status, net, settled_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'settled', $8, now())`,
+		sg.ID, fromID, toID, g.ID, g.Emoji, g.Price, cutBps, net); err != nil {
+		return nil, err
+	}
+	if err := billing.Post(ctx, tx, fromID, nil, "gift_sent", -g.Price, "gift:"+sg.ID+":sent",
+		map[string]any{"gift_id": g.ID, "emoji": g.Emoji, "to": toID, "chat": true}); err != nil {
+		return nil, err
+	}
+	if net > 0 {
+		if err := billing.Post(ctx, tx, toID, nil, "gift_earning", net, "gift:"+sg.ID+":earn",
+			map[string]any{"gift_id": g.ID, "emoji": g.Emoji, "from": fromID, "gross": g.Price, "cut": cut, "chat": true}); err != nil {
+			return nil, err
+		}
+	}
+	if inTx != nil {
+		if err := inTx(tx, sg); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	sg.Balance = bal - g.Price
+	return sg, nil
+}
+
 // CallTotals is one user's gift activity in a settled call.
 type CallTotals struct {
 	Received int   `json:"gifts_received"`

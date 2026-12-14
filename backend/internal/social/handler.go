@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
 type Handler struct{ Svc *Service }
@@ -22,6 +23,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusForbidden, "not_friends", "you are not friends")
 	case errors.Is(err, ErrBadMessage):
 		httpx.Error(w, http.StatusBadRequest, "bad_message", "message must be 1-1000 characters")
+	case errors.Is(err, wallet.ErrInsufficientFunds):
+		httpx.Error(w, http.StatusPaymentRequired, "insufficient_balance", "not enough balance")
+	case errors.Is(err, wallet.ErrUnknownGift):
+		httpx.Error(w, http.StatusBadRequest, "unknown_gift", "no such gift")
+	case errors.Is(err, wallet.ErrDisabled):
+		httpx.Error(w, http.StatusServiceUnavailable, "gifts_disabled", "gifts are off")
 	case errors.Is(err, ErrSelf):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "bad request")
 	default:
@@ -121,6 +128,23 @@ func (h *Handler) Send(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, m)
+}
+
+// Gift: POST /v1/chats/{id}/gifts {gift_id}
+func (h *Handler) Gift(w http.ResponseWriter, r *http.Request) {
+	me, other := ids(r)
+	var req struct {
+		GiftID string `json:"gift_id"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	m, bal, err := h.Svc.SendGift(r.Context(), me, other, req.GiftID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{"message": m, "balance": bal})
 }
 
 // Read: POST /v1/chats/{id}/read
