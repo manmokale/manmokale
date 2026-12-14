@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/api.dart';
 import '../services/call_service.dart';
+import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/stories.dart';
@@ -13,6 +14,7 @@ import '../widgets/paid_call.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
+import 'chat_screen.dart';
 
 /// Someone's profile: who they are, their rate, a call button and their
 /// stories. Open to anyone when public, and to friends always.
@@ -42,6 +44,7 @@ class _PersonScreenState extends State<PersonScreen> {
     try {
       final p = await _stories.profile(widget.userId);
       if (mounted) {
+        context.read<FriendsService>().status[p.id] = p.friendStatus;
         setState(() {
           _p = p;
           _error = null;
@@ -68,6 +71,93 @@ class _PersonScreenState extends State<PersonScreen> {
       },
     );
     if (mounted) setState(() {}); // seen rings
+  }
+
+  bool _busy = false;
+
+  Future<void> _friendAction(Future<void> Function() f) async {
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    try {
+      await f();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Add friend / request sent (tap to withdraw) / accept / friends + chat.
+  Widget _friendRow(ProfileView p, I18n i18n) {
+    final fs = context.watch<FriendsService>();
+    final status = fs.status[p.id] ?? p.friendStatus;
+    const size = Size.fromHeight(46);
+    Widget button;
+    switch (status) {
+      case 'friends':
+        button = Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: null,
+                style: OutlinedButton.styleFrom(minimumSize: size),
+                icon: const Icon(Icons.how_to_reg_rounded),
+                label: Text(i18n.t('friends_badge')),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.tonalIcon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => ChatScreen(friendId: p.id),
+                  ),
+                ),
+                style: FilledButton.styleFrom(minimumSize: size),
+                icon: const Icon(Icons.chat_bubble_rounded),
+                label: Text(i18n.t('chat')),
+              ),
+            ),
+          ],
+        );
+      case 'outgoing':
+        button = OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () => _friendAction(() => fs.remove(p.id)),
+          style: OutlinedButton.styleFrom(minimumSize: size),
+          icon: const Icon(Icons.hourglass_top_rounded),
+          label: Text(
+            '${i18n.t('friend_requested')} · ${i18n.t('cancel')}',
+          ),
+        );
+      case 'incoming':
+        button = FilledButton.icon(
+          onPressed: _busy
+              ? null
+              : () => _friendAction(() => fs.accept(p.id)),
+          style: FilledButton.styleFrom(minimumSize: size),
+          icon: const Icon(Icons.person_add_alt_1_rounded),
+          label: Text(
+            '${i18n.t('wants_friend')} · ${i18n.t('accept')}',
+            overflow: TextOverflow.ellipsis,
+          ),
+        );
+      default:
+        button = OutlinedButton.icon(
+          onPressed: _busy
+              ? null
+              : () => _friendAction(() => fs.request(p.id)),
+          style: OutlinedButton.styleFrom(minimumSize: size),
+          icon: const Icon(Icons.person_add_alt_1_rounded),
+          label: Text(i18n.t('add_friend')),
+        );
+    }
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: KeyedSubtree(key: ValueKey(status), child: button),
+    );
   }
 
   @override
@@ -215,6 +305,8 @@ class _PersonScreenState extends State<PersonScreen> {
                               : i18n.t('people_offline'),
                         ),
                       ),
+                    const SizedBox(height: 10),
+                    _friendRow(p, i18n),
                   ],
                 ),
               ),

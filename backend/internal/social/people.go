@@ -161,5 +161,10 @@ func (h *Handler) Profile(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"profile": p, "stories": stories})
+	st, err := h.Svc.Status(r.Context(), me, id)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"profile": p, "stories": stories, "friend_status": st})
 }

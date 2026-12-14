@@ -215,6 +215,7 @@ func run(cfgPath string) error {
 			r.Get("/friends", socialH.List)
 			r.Put("/friends/calls", socialH.SetCalls)
 			r.Get("/friends/{id}", socialH.Status)
+			r.Post("/friends/{id}", socialH.Request)
 			r.Post("/friends/{id}/accept", socialH.Accept)
 			r.Delete("/friends/{id}", socialH.Remove)
 			r.Get("/chats/{id}/messages", socialH.Messages)

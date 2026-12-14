@@ -54,6 +54,17 @@ func (h *Handler) Status(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, map[string]any{"status": st})
 }
 
+// Request: POST /v1/friends/{id}: send a request from their public profile.
+func (h *Handler) Request(w http.ResponseWriter, r *http.Request) {
+	me, other := ids(r)
+	st, err := h.Svc.RequestFromProfile(r.Context(), me, other)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"status": st})
+}
+
 // Accept: POST /v1/friends/{id}/accept
 func (h *Handler) Accept(w http.ResponseWriter, r *http.Request) {
 	me, other := ids(r)

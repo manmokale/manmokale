@@ -16,9 +16,12 @@ class StoryItem {
 
 /// A profile someone can open: public, or a friend's.
 class ProfileView {
-  ProfileView(this.json, this.stories);
+  ProfileView(this.json, this.stories, {this.friendStatus = 'none'});
   final Map<String, dynamic> json;
   final List<StoryItem> stories;
+
+  /// none | outgoing | incoming | friends.
+  final String friendStatus;
   String get id => json['id'];
   String get name => json['display_name'] ?? '';
   String get gender => json['gender'] ?? '';
@@ -46,7 +49,11 @@ class StoriesApi {
   /// Throws ApiException `profile_private` when it isn't mine to see.
   Future<ProfileView> profile(String userId) async {
     final d = await _api.get('/v1/users/$userId/profile');
-    return ProfileView(Map<String, dynamic>.from(d['profile']), _list(d));
+    return ProfileView(
+      Map<String, dynamic>.from(d['profile']),
+      _list(d),
+      friendStatus: d['friend_status'] ?? 'none',
+    );
   }
 
   Future<List<StoryItem>> mine() async =>

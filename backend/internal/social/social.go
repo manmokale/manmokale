@@ -113,6 +113,26 @@ func (s *Service) Request(ctx context.Context, me, other string) (string, error)
 	return StatusOutgoing, nil
 }
 
+// RequestFromProfile asks other to be friends from their profile page. Only
+// public profiles take requests this way; if they already asked me it
+// accepts, whatever their profile.
+func (s *Service) RequestFromProfile(ctx context.Context, me, other string) (string, error) {
+	cur, err := s.Status(ctx, me, other)
+	if err != nil {
+		return "", err
+	}
+	if cur == StatusNone {
+		pub, err := s.IsPublic(ctx, other)
+		if err != nil {
+			return "", err
+		}
+		if !pub {
+			return "", ErrPrivate
+		}
+	}
+	return s.Request(ctx, me, other)
+}
+
 // Accept turns their pending request into a friendship.
 func (s *Service) Accept(ctx context.Context, me, other string) error {
 	a, b := pair(me, other)

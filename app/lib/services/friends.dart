@@ -182,6 +182,14 @@ class FriendsService extends ChangeNotifier {
     }
   }
 
+  /// "Add friend" on a public profile; accepts if they already asked me.
+  Future<void> request(String userId) async {
+    final d = await _api.post('/v1/friends/$userId');
+    status[userId] = d['status'];
+    notifyListeners();
+    await refresh();
+  }
+
   Future<void> accept(String userId) async {
     final d = await _api.post('/v1/friends/$userId/accept');
     status[userId] = d['status'];
