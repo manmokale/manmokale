@@ -50,6 +50,7 @@ type session struct {
 	a, b       Participant // a = caller (sends the WebRTC offer)
 	matchedAt  time.Time
 	startedAt  time.Time
+	video      bool
 	maxSeconds int64
 	timer      *time.Timer // connect timeout, then max-duration cutoff
 	grace      map[string]*time.Timer
@@ -122,6 +123,7 @@ func (m *Manager) OnMatch(mt matching.Match) {
 		b:         Participant{UserID: mt.B.UserID, Gender: string(mt.B.Gender)},
 		matchedAt: m.now(),
 		grace:     map[string]*time.Timer{},
+		video:     mt.Video,
 	}
 	if mt.Rate > 0 && m.opt.ChargeMinute != nil && (mt.Payer == s.a.UserID || mt.Payer == s.b.UserID) {
 		s.rate, s.payer = mt.Rate, mt.Payer
@@ -149,7 +151,7 @@ func (m *Manager) OnMatch(mt matching.Match) {
 	if len(mt.CommonLanguages) > 0 {
 		lang = mt.CommonLanguages[0]
 	}
-	if err := m.repo.Create(ctx, s.id, s.a.UserID, s.b.UserID, lang, s.matchedAt, s.rate, s.payer); err != nil {
+	if err := m.repo.Create(ctx, s.id, s.a.UserID, s.b.UserID, lang, s.matchedAt, s.rate, s.payer, s.video); err != nil {
 		slog.Error("create call", "err", err)
 		m.notify.Send(s.a.UserID, map[string]any{"type": "match.retry"})
 		m.notify.Send(s.b.UserID, map[string]any{"type": "match.retry"})
@@ -177,6 +179,7 @@ func (m *Manager) OnMatch(mt matching.Match) {
 		out := map[string]any{
 			"type": "match.found", "call_id": s.id, "role": role, "peer": peer, "peer_languages": peerLangs,
 			"common_languages": mt.CommonLanguages, "ice_servers": m.opt.ICEServers, "max_seconds": s.maxSeconds,
+			"video": s.video,
 		}
 		if s.rate > 0 {
 			me := s.a.UserID

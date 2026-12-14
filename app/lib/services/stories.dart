@@ -36,6 +36,8 @@ class ProfileView {
   bool get online => json['online'] == true;
   bool get available => json['available'] == true;
   bool get friend => json['friend'] == true;
+  bool get videoCalls => json['video_calls'] == true;
+  int get videoRate => (json['video_rate_per_minute'] as num?)?.toInt() ?? 0;
 }
 
 /// Stories and profiles on the server.

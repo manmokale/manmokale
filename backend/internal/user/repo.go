@@ -29,6 +29,9 @@ type Profile struct {
 	PublicProfile bool   `json:"public_profile"`
 	RatePerMinute int64  `json:"rate_per_minute"`
 	Bio           string `json:"bio"`
+	// Video calls: whether I take them, and their own rate.
+	VideoCalls         bool  `json:"video_calls"`
+	VideoRatePerMinute int64 `json:"video_rate_per_minute"`
 }
 
 // MatchProfile is the server's view of a user when they ask for a match.
@@ -48,6 +51,9 @@ type PublicProfile struct {
 	AvatarURL   string `json:"avatar_url,omitempty"`
 	// What calling them directly costs per minute (0 = free).
 	RatePerMinute int64 `json:"rate_per_minute"`
+	// Whether they take video calls, and what a video minute costs.
+	VideoCalls         bool  `json:"video_calls"`
+	VideoRatePerMinute int64 `json:"video_rate_per_minute"`
 }
 
 type Stats struct {
@@ -117,12 +123,12 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
 		SELECT u.id, COALESCE(u.phone, ''), u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
-		       u.public_profile, u.rate_per_minute, u.bio,
+		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
 		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar,
-			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.Languages)
+			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -211,8 +217,10 @@ func (r *Repo) MatchProfile(ctx context.Context, id string) (*MatchProfile, erro
 func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
 	var p PublicProfile
 	var gender, avatar *string
-	err := r.Pool.QueryRow(ctx, `SELECT id, display_name, gender, avatar_key, rate_per_minute FROM users WHERE id=$1`, id).
-		Scan(&p.ID, &p.DisplayName, &gender, &avatar, &p.RatePerMinute)
+	err := r.Pool.QueryRow(ctx, `
+		SELECT id, display_name, gender, avatar_key, rate_per_minute, video_calls, video_rate_per_minute
+		FROM users WHERE id=$1`, id).
+		Scan(&p.ID, &p.DisplayName, &gender, &avatar, &p.RatePerMinute, &p.VideoCalls, &p.VideoRatePerMinute)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -268,11 +276,18 @@ type Talk struct {
 	Public bool
 	Rate   int64
 	Bio    string
+	// nil keeps the current value (older apps don't send them).
+	VideoCalls *bool
+	VideoRate  *int64
 }
 
 func (r *Repo) SetTalk(ctx context.Context, id string, t Talk) error {
-	_, err := r.Pool.Exec(ctx, `UPDATE users SET public_profile=$2, rate_per_minute=$3, bio=$4, updated_at=now() WHERE id=$1`,
-		id, t.Public, t.Rate, t.Bio)
+	_, err := r.Pool.Exec(ctx, `
+		UPDATE users SET public_profile=$2, rate_per_minute=$3, bio=$4,
+		       video_calls=COALESCE($5, video_calls), video_rate_per_minute=COALESCE($6, video_rate_per_minute),
+		       updated_at=now()
+		WHERE id=$1`,
+		id, t.Public, t.Rate, t.Bio, t.VideoCalls, t.VideoRate)
 	return err
 }
 

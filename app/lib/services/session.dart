@@ -25,6 +25,11 @@ class Me {
   /// What callers pay me per minute, in paise (0 = free).
   int get ratePerMinute => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
   String get bio => json['bio'] ?? '';
+
+  /// I take video calls, and what a video minute costs (paise).
+  bool get videoCalls => json['video_calls'] == true;
+  int get videoRatePerMinute =>
+      (json['video_rate_per_minute'] as num?)?.toInt() ?? 0;
 }
 
 /// Login state + the current user's profile.
@@ -118,16 +123,21 @@ class Session extends ChangeNotifier {
   }
 
   /// How I take paid calls: listed on People, my rate, and a short intro.
+  /// Video settings are left as they are when not given.
   Future<void> saveTalk({
     required bool public,
     required int rate,
     required String bio,
+    bool? videoCalls,
+    int? videoRate,
   }) async {
     me = Me(
       await api.put('/v1/me/talk', {
         'public_profile': public,
         'rate_per_minute': rate,
         'bio': bio,
+        'video_calls': ?videoCalls,
+        'video_rate_per_minute': ?videoRate,
       }),
     );
     notifyListeners();

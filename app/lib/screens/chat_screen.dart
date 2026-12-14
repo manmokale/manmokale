@@ -169,7 +169,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// Calls the friend directly, or says why that isn't possible now.
-  void _call(Friend f) {
+  void _call(Friend f, {bool video = false}) {
     final calls = context.read<CallService>();
     final i18n = context.read<I18n>();
     if (calls.busy) {
@@ -188,10 +188,7 @@ class _ChatScreenState extends State<ChatScreen> {
       );
       return;
     }
-    startDirectCall(
-      context,
-      Peer(f.person.id, f.person.name, '', f.person.avatarUrl, f.person.rate),
-    );
+    startDirectCall(context, f.person.peer, video: video);
   }
 
   @override
@@ -288,6 +285,23 @@ class _ChatScreenState extends State<ChatScreen> {
                 : i18n.t('call_unavailable', {'name': f.person.name}),
             onTap: () => _call(f),
           ),
+          if (f.person.videoCalls) ...[
+            const SizedBox(width: 6),
+            _CallAction(
+              icon: Icons.videocam_rounded,
+              available: f.online && f.callsOpen,
+              tooltip: f.online && f.callsOpen
+                  ? (f.person.videoRate > 0
+                        ? i18n.t('video_call_rate', {
+                            'amount': context.read<WalletService>().format(
+                              f.person.videoRate,
+                            ),
+                          })
+                        : i18n.t('video_call_free'))
+                  : i18n.t('call_unavailable', {'name': f.person.name}),
+              onTap: () => _call(f, video: true),
+            ),
+          ],
           PopupMenuButton<String>(
             onSelected: (v) => _menu(v, f),
             itemBuilder: (_) => [
@@ -621,10 +635,12 @@ class _Bubble extends StatelessWidget {
 /// Phone button in the chat header: bright when the friend takes calls now.
 class _CallAction extends StatelessWidget {
   const _CallAction({
+    this.icon = Icons.call_rounded,
     required this.available,
     required this.tooltip,
     required this.onTap,
   });
+  final IconData icon;
   final bool available;
   final String tooltip;
   final VoidCallback onTap;
@@ -645,7 +661,7 @@ class _CallAction extends StatelessWidget {
             color: available ? null : AppColors.muted.withValues(alpha: 0.12),
           ),
           child: Icon(
-            Icons.call_rounded,
+            icon,
             size: 20,
             color: available ? Colors.white : AppColors.muted,
           ),

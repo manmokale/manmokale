@@ -3,11 +3,19 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'api.dart';
+import 'call_service.dart';
 import 'realtime.dart';
 import 'sounds.dart';
 
 class Person {
-  const Person(this.id, this.name, this.avatarUrl, [this.rate = 0]);
+  const Person(
+    this.id,
+    this.name,
+    this.avatarUrl, [
+    this.rate = 0,
+    this.videoCalls = false,
+    this.videoRate = 0,
+  ]);
   final String id;
   final String name;
   final String? avatarUrl;
@@ -15,11 +23,27 @@ class Person {
   /// What calling them costs per minute, in paise (0 = free).
   final int rate;
 
+  /// They take video calls, at videoRate per minute (paise, 0 = free).
+  final bool videoCalls;
+  final int videoRate;
+
   factory Person.fromJson(Map<String, dynamic> j) => Person(
     j['id'],
     j['display_name'] ?? '',
     (j['avatar_url'] as String?)?.isEmpty == true ? null : j['avatar_url'],
     (j['rate_per_minute'] as num?)?.toInt() ?? 0,
+    j['video_calls'] == true,
+    (j['video_rate_per_minute'] as num?)?.toInt() ?? 0,
+  );
+
+  Peer get peer => Peer.full(
+    id,
+    name,
+    '',
+    avatarUrl,
+    rate: rate,
+    videoCalls: videoCalls,
+    videoRate: videoRate,
   );
 }
 

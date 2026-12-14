@@ -75,6 +75,16 @@ class _PersonScreenState extends State<PersonScreen> {
 
   bool _busy = false;
 
+  Peer _peer(ProfileView p) => Peer.full(
+    p.id,
+    p.name,
+    p.gender,
+    p.avatarUrl,
+    rate: p.rate,
+    videoCalls: p.videoCalls,
+    videoRate: p.videoRate,
+  );
+
   Future<void> _friendAction(Future<void> Function() f) async {
     final i18n = context.read<I18n>();
     final messenger = ScaffoldMessenger.of(context);
@@ -110,9 +120,7 @@ class _PersonScreenState extends State<PersonScreen> {
             Expanded(
               child: FilledButton.tonalIcon(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => ChatScreen(friendId: p.id),
-                  ),
+                  MaterialPageRoute(builder: (_) => ChatScreen(friendId: p.id)),
                 ),
                 style: FilledButton.styleFrom(minimumSize: size),
                 icon: const Icon(Icons.chat_bubble_rounded),
@@ -123,20 +131,14 @@ class _PersonScreenState extends State<PersonScreen> {
         );
       case 'outgoing':
         button = OutlinedButton.icon(
-          onPressed: _busy
-              ? null
-              : () => _friendAction(() => fs.remove(p.id)),
+          onPressed: _busy ? null : () => _friendAction(() => fs.remove(p.id)),
           style: OutlinedButton.styleFrom(minimumSize: size),
           icon: const Icon(Icons.hourglass_top_rounded),
-          label: Text(
-            '${i18n.t('friend_requested')} · ${i18n.t('cancel')}',
-          ),
+          label: Text('${i18n.t('friend_requested')} · ${i18n.t('cancel')}'),
         );
       case 'incoming':
         button = FilledButton.icon(
-          onPressed: _busy
-              ? null
-              : () => _friendAction(() => fs.accept(p.id)),
+          onPressed: _busy ? null : () => _friendAction(() => fs.accept(p.id)),
           style: FilledButton.styleFrom(minimumSize: size),
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: Text(
@@ -146,9 +148,7 @@ class _PersonScreenState extends State<PersonScreen> {
         );
       default:
         button = OutlinedButton.icon(
-          onPressed: _busy
-              ? null
-              : () => _friendAction(() => fs.request(p.id)),
+          onPressed: _busy ? null : () => _friendAction(() => fs.request(p.id)),
           style: OutlinedButton.styleFrom(minimumSize: size),
           icon: const Icon(Icons.person_add_alt_1_rounded),
           label: Text(i18n.t('add_friend')),
@@ -276,7 +276,7 @@ class _PersonScreenState extends State<PersonScreen> {
                       ],
                     ),
                     const SizedBox(height: 18),
-                    if (p.available)
+                    if (p.available) ...[
                       GradientButton(
                         label: p.rate > 0
                             ? i18n.t('call_rate', {
@@ -287,12 +287,29 @@ class _PersonScreenState extends State<PersonScreen> {
                             : i18n.t('call_free'),
                         icon: Icons.call_rounded,
                         height: 52,
-                        onPressed: () => startDirectCall(
-                          context,
-                          Peer(p.id, p.name, p.gender, p.avatarUrl, p.rate),
+                        onPressed: () => startDirectCall(context, _peer(p)),
+                      ),
+                      if (p.videoCalls) ...[
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(50),
+                          ),
+                          onPressed: () =>
+                              startDirectCall(context, _peer(p), video: true),
+                          icon: const Icon(Icons.videocam_rounded),
+                          label: Text(
+                            p.videoRate > 0
+                                ? i18n.t('video_call_rate', {
+                                    'amount': context
+                                        .read<WalletService>()
+                                        .format(p.videoRate),
+                                  })
+                                : i18n.t('video_call_free'),
+                          ),
                         ),
-                      )
-                    else
+                      ],
+                    ] else
                       OutlinedButton.icon(
                         onPressed: null,
                         style: OutlinedButton.styleFrom(

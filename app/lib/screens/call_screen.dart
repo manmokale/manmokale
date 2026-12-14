@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart'
+    show RTCVideoView, RTCVideoViewObjectFit;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -101,32 +103,66 @@ class _CallScreenState extends State<CallScreen> {
         backgroundColor: AppColors.night,
         body: AuroraBackground(
           dark: true,
-          child: SafeArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 480),
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 400),
-                    transitionBuilder: (child, a) => FadeTransition(
-                      opacity: a,
-                      child: ScaleTransition(
-                        scale: Tween(begin: 0.96, end: 1.0).animate(a),
-                        child: child,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Video call: their video fills the screen, under everything.
+              if (_videoLive(calls)) ...[
+                RTCVideoView(
+                  calls.remoteVideo!,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x99000000),
+                        Color(0x00000000),
+                        Color(0x00000000),
+                        Color(0xB3000000),
+                      ],
+                      stops: [0, 0.22, 0.6, 1],
+                    ),
+                  ),
+                ),
+              ],
+              SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 400),
+                        transitionBuilder: (child, a) => FadeTransition(
+                          opacity: a,
+                          child: ScaleTransition(
+                            scale: Tween(begin: 0.96, end: 1.0).animate(a),
+                            child: child,
+                          ),
+                        ),
+                        child: body,
                       ),
                     ),
-                    child: body,
                   ),
                 ),
               ),
-            ),
+            ],
           ),
         ),
       ),
     );
   }
 }
+
+/// A video call whose other side's video is showing.
+bool _videoLive(CallService c) =>
+    c.video &&
+    c.remoteVideoReady &&
+    c.remoteVideo != null &&
+    (c.phase == CallPhase.connecting || c.phase == CallPhase.inCall);
 
 TextStyle? _title(BuildContext c) =>
     Theme.of(c).textTheme.headlineSmall
@@ -250,7 +286,10 @@ class _Ringing extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         Text(
-          calls.ringId == null ? i18n.t('connecting') : i18n.t('ringing'),
+          [
+            if (calls.video) i18n.t('video_call'),
+            calls.ringId == null ? i18n.t('connecting') : i18n.t('ringing'),
+          ].join(' · '),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleMedium
               ?.copyWith(color: _white70),
@@ -458,6 +497,7 @@ class _InCallState extends State<_InCall> {
     final live = started != null;
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
     final short = MediaQuery.sizeOf(context).height < 720;
+    final videoLive = _videoLive(calls);
 
     final body = Column(
       children: [
@@ -524,7 +564,9 @@ class _InCallState extends State<_InCall> {
         // The middle shrinks to fit, so short phones never overflow.
         Expanded(
           child: LayoutBuilder(
-            builder: (context, box) => Center(
+            // On a video call the face is in the middle: our things go low.
+            builder: (context, box) => Align(
+              alignment: videoLive ? Alignment.bottomCenter : Alignment.center,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: SizedBox(
@@ -534,36 +576,37 @@ class _InCallState extends State<_InCall> {
                     children: [
                       // The languages they speak float in the spaces beside
                       // the photo (an older server sends only shared ones).
-                      _LanguageBackdrop(
-                        words: [
-                          for (final l
-                              in calls.peerLanguages.isNotEmpty
-                                  ? calls.peerLanguages
-                                  : calls.commonLanguages)
-                            i18n.languageName(l),
-                        ],
-                        width: box.maxWidth,
-                        height: live
-                            ? (short ? 140 : 200)
-                            : (short ? 170 : 230),
-                        child: live
-                            ? Breathing(
-                                child: GradientAvatar(
-                                  name: name,
-                                  size: short ? 104 : 150,
-                                  imageUrl: calls.peer?.avatarUrl,
+                      if (!videoLive)
+                        _LanguageBackdrop(
+                          words: [
+                            for (final l
+                                in calls.peerLanguages.isNotEmpty
+                                    ? calls.peerLanguages
+                                    : calls.commonLanguages)
+                              i18n.languageName(l),
+                          ],
+                          width: box.maxWidth,
+                          height: live
+                              ? (short ? 140 : 200)
+                              : (short ? 170 : 230),
+                          child: live
+                              ? Breathing(
+                                  child: GradientAvatar(
+                                    name: name,
+                                    size: short ? 104 : 150,
+                                    imageUrl: calls.peer?.avatarUrl,
+                                  ),
+                                )
+                              : PulseRings(
+                                  size: short ? 170 : 230,
+                                  color: AppColors.violet,
+                                  child: GradientAvatar(
+                                    name: name,
+                                    size: short ? 96 : 130,
+                                    imageUrl: calls.peer?.avatarUrl,
+                                  ),
                                 ),
-                              )
-                            : PulseRings(
-                                size: short ? 170 : 230,
-                                color: AppColors.violet,
-                                child: GradientAvatar(
-                                  name: name,
-                                  size: short ? 96 : 130,
-                                  imageUrl: calls.peer?.avatarUrl,
-                                ),
-                              ),
-                      ),
+                        ),
                       SizedBox(height: short ? 14 : 28),
                       Text(
                         name,
@@ -598,7 +641,8 @@ class _InCallState extends State<_InCall> {
                             ),
                         ],
                       ),
-                      if (live || calls.iceState.isNotEmpty) ...[
+                      if (!videoLive &&
+                          (live || calls.iceState.isNotEmpty)) ...[
                         const SizedBox(height: 12),
                         _AudioHealth(calls: calls),
                       ],
@@ -608,12 +652,13 @@ class _InCallState extends State<_InCall> {
                             ? 6
                             : (short ? 16 : 28),
                       ),
-                      VoiceWave(
-                        active: live && !calls.muted,
-                        color: AppColors.rose,
-                        bars: 22,
-                        height: short ? 28 : 40,
-                      ),
+                      if (!videoLive)
+                        VoiceWave(
+                          active: live && !calls.muted,
+                          color: AppColors.rose,
+                          bars: 22,
+                          height: short ? 28 : 40,
+                        ),
                     ],
                   ),
                 ),
@@ -660,12 +705,27 @@ class _InCallState extends State<_InCall> {
                 active: calls.muted,
                 onTap: calls.toggleMute,
               ),
+              if (calls.video)
+                _CallButton(
+                  icon: calls.cameraOn
+                      ? Icons.videocam_rounded
+                      : Icons.videocam_off_rounded,
+                  label: i18n.t(calls.cameraOn ? 'camera_off' : 'camera_on'),
+                  active: !calls.cameraOn,
+                  onTap: calls.toggleCamera,
+                ),
               _CallButton(
                 icon: Icons.call_end_rounded,
                 label: i18n.t('end_call'),
                 danger: true,
                 onTap: calls.hangUp,
               ),
+              if (calls.video && !kIsWeb)
+                _CallButton(
+                  icon: Icons.cameraswitch_rounded,
+                  label: i18n.t('flip_camera'),
+                  onTap: calls.switchCamera,
+                ),
               if (!kIsWeb)
                 _CallButton(
                   icon: calls.speaker
@@ -680,9 +740,42 @@ class _InCallState extends State<_InCall> {
         ),
       ],
     );
+    final local = calls.localVideo;
     return Stack(
       children: [
         body,
+        // Video call: my camera, small, top right (mirrored like a mirror).
+        if (calls.video && local != null)
+          Positioned(
+            top: 56,
+            right: 0,
+            child: GestureDetector(
+              onTap: calls.switchCamera,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Container(
+                  width: short ? 84 : 100,
+                  height: short ? 112 : 136,
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    border: Border.all(color: Colors.white24),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: calls.cameraOn
+                      ? RTCVideoView(
+                          local,
+                          mirror: calls.frontCamera,
+                          objectFit:
+                              RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                        )
+                      : const Icon(
+                          Icons.videocam_off_rounded,
+                          color: Colors.white54,
+                        ),
+                ),
+              ),
+            ),
+          ),
         Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
         Positioned(
           top: 52,

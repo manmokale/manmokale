@@ -25,6 +25,7 @@ const RingTimeout = 30 * time.Second
 type ring struct {
 	id, from, to string
 	rate         int64
+	video        bool
 	timer        *time.Timer
 }
 
@@ -104,8 +105,9 @@ func (h *Handler) ringEnded(g *ring, reason string) {
 }
 
 // startRing: uid calls "to" directly ("friend.call"): a friend, or anyone
-// with a public profile.
-func (h *Handler) startRing(ctx context.Context, uid, to string) {
+// with a public profile. A video call needs them to take video calls, and
+// costs their video rate.
+func (h *Handler) startRing(ctx context.Context, uid, to string, video bool) {
 	if h.Social == nil || to == "" || to == uid {
 		h.ringError(uid, to, "bad_request")
 		return
@@ -158,7 +160,14 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		h.ringError(uid, to, "internal_error")
 		return
 	}
+	if video && !them.VideoCalls {
+		h.ringError(uid, to, "video_unavailable")
+		return
+	}
 	rate := them.RatePerMinute
+	if video {
+		rate = them.VideoRatePerMinute
+	}
 	if h.Wallet == nil || !h.Wallet.Cfg.Enabled || !h.Wallet.Cfg.Talk.Enabled {
 		rate = 0
 	}
@@ -180,7 +189,7 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		return
 	}
 
-	g := &ring{id: newID(), from: uid, to: to, rate: rate}
+	g := &ring{id: newID(), from: uid, to: to, rate: rate, video: video}
 	if !h.rings.add(g, func() {
 		if h.rings.take(g.id, g.to) != nil {
 			h.ringEnded(g, "missed")
@@ -189,10 +198,11 @@ func (h *Handler) startRing(ctx context.Context, uid, to string) {
 		h.ringError(uid, to, "ring_busy")
 		return
 	}
-	slog.Info("friend call ringing", "ring", g.id, "from", uid, "to", to, "rate", rate)
-	h.Hub.Send(uid, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": them, "rate_per_minute": rate})
+	slog.Info("friend call ringing", "ring", g.id, "from", uid, "to", to, "rate", rate, "video", video)
+	h.Hub.Send(uid, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": them, "rate_per_minute": rate,
+		"video": video})
 	h.Hub.Send(to, map[string]any{"type": "ring.incoming", "ring_id": g.id, "from": me, "rate_per_minute": rate,
-		"friend": st == social.StatusFriends})
+		"friend": st == social.StatusFriends, "video": video})
 }
 
 // answerRing: the callee accepts or declines; the caller can cancel.
@@ -243,6 +253,7 @@ func (h *Handler) connectRing(ctx context.Context, g *ring) {
 		CommonLanguages: common(a.Languages, b.Languages),
 		Rate:            g.rate,
 		Payer:           g.from,
+		Video:           g.video,
 	})
 }
 

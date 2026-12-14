@@ -154,7 +154,8 @@ func run(cfgPath string) error {
 	}
 	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
 		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals,
-		RateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.Allowed(rate) }}
+		RateAllowed:      func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.Allowed(rate) },
+		VideoRateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.AllowedVideo(rate) }}
 	safetyH := &safety.Handler{Pool: pool}
 	presence := ws.PresenceSource(func() ws.Presence {
 		return ws.Presence{Online: hub.Online(), Talking: calls.ActiveCount() * 2, Searching: engine.WaitingCount()}

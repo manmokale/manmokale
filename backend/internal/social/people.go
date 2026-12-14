@@ -26,7 +26,10 @@ type Person struct {
 	Languages     []string `json:"languages"`
 	Bio           string   `json:"bio"`
 	RatePerMinute int64    `json:"rate_per_minute"`
-	Online        bool     `json:"online"`
+	// Video calls: whether they take them, and their own rate.
+	VideoCalls         bool  `json:"video_calls"`
+	VideoRatePerMinute int64 `json:"video_rate_per_minute"`
+	Online             bool  `json:"online"`
 	// Online and taking calls right now (they may still be busy on one).
 	Available bool `json:"available"`
 	Friend    bool `json:"friend"`
@@ -41,7 +44,7 @@ type Person struct {
 func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([]Person, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT u.id, u.display_name, COALESCE(u.gender, ''), COALESCE(u.birth_year, 0), u.avatar_key, u.bio,
-		       u.rate_per_minute, u.friend_calls, u.public_profile,
+		       u.rate_per_minute, u.video_calls, u.video_rate_per_minute, u.friend_calls, u.public_profile,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}'),
 		       EXISTS (SELECT 1 FROM friendships f WHERE f.status='accepted' AND
 		               ((f.user_a=$1 AND f.user_b=u.id) OR (f.user_b=$1 AND f.user_a=u.id))),
@@ -67,7 +70,7 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 		var avatar *string
 		var birth int
 		var open bool
-		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Gender, &birth, &avatar, &p.Bio, &p.RatePerMinute, &open,
+		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Gender, &birth, &avatar, &p.Bio, &p.RatePerMinute, &p.VideoCalls, &p.VideoRatePerMinute, &open,
 			&p.Public, &p.Languages, &p.Friend, &p.Stories, &p.Unseen); err != nil {
 			return nil, err
 		}

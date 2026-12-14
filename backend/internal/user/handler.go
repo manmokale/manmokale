@@ -24,17 +24,22 @@ type Handler struct {
 	MaxAvatarBytes   int64
 	// Allowed reports whether a per-minute rate may be chosen (nil = only free).
 	RateAllowed func(rate int64) bool
+	// The same for the video rate.
+	VideoRateAllowed func(rate int64) bool
 }
 
 // MaxBioRunes caps the intro shown on a public profile.
 const MaxBioRunes = 200
 
-// UpdateTalk: PUT /v1/me/talk {public_profile, rate_per_minute, bio}.
+// UpdateTalk: PUT /v1/me/talk {public_profile, rate_per_minute, bio,
+// video_calls?, video_rate_per_minute?}.
 func (h *Handler) UpdateTalk(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Public bool   `json:"public_profile"`
-		Rate   int64  `json:"rate_per_minute"`
-		Bio    string `json:"bio"`
+		Public     bool   `json:"public_profile"`
+		Rate       int64  `json:"rate_per_minute"`
+		Bio        string `json:"bio"`
+		VideoCalls *bool  `json:"video_calls"`
+		VideoRate  *int64 `json:"video_rate_per_minute"`
 	}
 	if !httpx.Decode(w, r, &req) {
 		return
@@ -42,6 +47,10 @@ func (h *Handler) UpdateTalk(w http.ResponseWriter, r *http.Request) {
 	req.Bio = strings.TrimSpace(req.Bio)
 	switch {
 	case req.Rate != 0 && (h.RateAllowed == nil || !h.RateAllowed(req.Rate)):
+		httpx.Error(w, http.StatusBadRequest, "invalid_rate", "pick one of the offered rates")
+		return
+	case req.VideoRate != nil && *req.VideoRate != 0 &&
+		(h.VideoRateAllowed == nil || !h.VideoRateAllowed(*req.VideoRate)):
 		httpx.Error(w, http.StatusBadRequest, "invalid_rate", "pick one of the offered rates")
 		return
 	case utf8.RuneCountInString(req.Bio) > MaxBioRunes:
@@ -61,7 +70,8 @@ func (h *Handler) UpdateTalk(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.Repo.SetTalk(r.Context(), uid, Talk{Public: req.Public, Rate: req.Rate, Bio: req.Bio}); err != nil {
+	if err := h.Repo.SetTalk(r.Context(), uid, Talk{Public: req.Public, Rate: req.Rate, Bio: req.Bio,
+		VideoCalls: req.VideoCalls, VideoRate: req.VideoRate}); err != nil {
 		httpx.Internal(w, r, err)
 		return
 	}

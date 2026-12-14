@@ -298,12 +298,17 @@ class _IncomingCardState extends State<_IncomingCard> {
                       children: [
                         Text(
                           ring.rate > 0
-                              ? i18n.t('incoming_paid', {
-                                  'amount': wallet.format(
-                                    ring.rate,
-                                  ),
-                                })
-                              : i18n.t(ring.friend ? 'friend_call' : 'people'),
+                              ? i18n.t(
+                                  ring.video
+                                      ? 'incoming_video_paid'
+                                      : 'incoming_paid',
+                                  {'amount': wallet.format(ring.rate)},
+                                )
+                              : i18n.t(
+                                  ring.video
+                                      ? 'video_call'
+                                      : (ring.friend ? 'friend_call' : 'people'),
+                                ),
                           style: TextStyle(
                             color: ring.rate > 0
                                 ? const Color(0xFFFFE082)
@@ -336,7 +341,9 @@ class _IncomingCardState extends State<_IncomingCard> {
                   _RoundAction(
                     tooltip: i18n.t('accept'),
                     color: const Color(0xFF22C55E),
-                    icon: Icons.call_rounded,
+                    icon: ring.video
+                        ? Icons.videocam_rounded
+                        : Icons.call_rounded,
                     onTap: () {
                       calls.acceptIncoming();
                       CallUi.open();

@@ -19,13 +19,13 @@ type Repo struct {
 }
 
 // Create records a new call; payer is "" for a free call.
-func (r *Repo) Create(ctx context.Context, id, callerID, calleeID, lang string, at time.Time, rate int64, payer string) error {
+func (r *Repo) Create(ctx context.Context, id, callerID, calleeID, lang string, at time.Time, rate int64, payer string, video bool) error {
 	var payerID *string
 	if payer != "" {
 		payerID = &payer
 	}
-	_, err := r.Pool.Exec(ctx, `INSERT INTO calls (id, caller_id, callee_id, language, matched_at, rate_per_minute, payer_id)
-		VALUES ($1,$2,$3,$4,$5,$6,$7)`, id, callerID, calleeID, lang, at, rate, payerID)
+	_, err := r.Pool.Exec(ctx, `INSERT INTO calls (id, caller_id, callee_id, language, matched_at, rate_per_minute, payer_id, video)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, id, callerID, calleeID, lang, at, rate, payerID, video)
 	return err
 }
 

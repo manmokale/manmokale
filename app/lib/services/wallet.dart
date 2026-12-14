@@ -42,6 +42,7 @@ class WalletService extends ChangeNotifier {
   /// Paid talk: the per-minute rates people can pick, and the platform's cut.
   bool talkEnabled = false;
   List<int> talkRates = [];
+  List<int> videoRates = [];
   int talkCutBps = 0;
 
   /// What the person called gets of a rate, after the platform's cut.
@@ -70,6 +71,9 @@ class WalletService extends ChangeNotifier {
     final t = Map<String, dynamic>.from(d['talk'] ?? const {});
     talkEnabled = t['enabled'] == true;
     talkRates = [for (final r in t['rates'] ?? const []) (r as num).toInt()];
+    videoRates = [
+      for (final r in t['video_rates'] ?? const []) (r as num).toInt(),
+    ];
     talkCutBps = (t['platform_cut_bps'] as num?)?.toInt() ?? 0;
     loaded = true;
     notifyListeners();

@@ -37,6 +37,8 @@ type inbound struct {
 	// friend.call (user_id) and ring.accept / ring.decline / ring.cancel (ring_id)
 	UserID string `json:"user_id,omitempty"`
 	RingID string `json:"ring_id,omitempty"`
+	// friend.call: a video call
+	Video bool `json:"video,omitempty"`
 }
 
 type Handler struct {
@@ -174,7 +176,7 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 		case "friend.request":
 			h.friendRequest(ctx, uid, m.CallID)
 		case "friend.call":
-			h.startRing(ctx, uid, m.UserID)
+			h.startRing(ctx, uid, m.UserID, m.Video)
 		case "ring.accept", "ring.decline", "ring.cancel":
 			h.answerRing(ctx, uid, m.RingID, strings.TrimPrefix(m.Type, "ring."))
 		case "gift.dismiss":

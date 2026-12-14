@@ -21,9 +21,18 @@ enum CallPhase {
 
 /// Someone calling me directly (a friend, or from People), not yet answered.
 class IncomingRing {
-  const IncomingRing(this.id, this.from, {this.rate = 0, this.friend = true});
+  const IncomingRing(
+    this.id,
+    this.from, {
+    this.rate = 0,
+    this.friend = true,
+    this.video = false,
+  });
   final String id;
   final Peer from;
+
+  /// A video call.
+  final bool video;
 
   /// What they pay me per minute (0 = free).
   final int rate;
@@ -31,19 +40,38 @@ class IncomingRing {
 }
 
 class Peer {
-  Peer(this.id, this.name, this.gender, [this.avatarUrl, this.rate = 0]);
+  Peer(this.id, this.name, this.gender, [this.avatarUrl, this.rate = 0])
+    : videoCalls = false,
+      videoRate = 0;
+
+  Peer.full(
+    this.id,
+    this.name,
+    this.gender,
+    this.avatarUrl, {
+    this.rate = 0,
+    this.videoCalls = false,
+    this.videoRate = 0,
+  });
+
   final String id, name, gender;
   final String? avatarUrl;
 
   /// What calling them costs per minute, in paise (0 = free).
   final int rate;
 
-  factory Peer.fromJson(Map<String, dynamic> p) => Peer(
+  /// They take video calls, at videoRate per minute (paise, 0 = free).
+  final bool videoCalls;
+  final int videoRate;
+
+  factory Peer.fromJson(Map<String, dynamic> p) => Peer.full(
     p['id'],
     p['display_name'] ?? '',
     p['gender'] ?? '',
     p['avatar_url'],
-    (p['rate_per_minute'] as num?)?.toInt() ?? 0,
+    rate: (p['rate_per_minute'] as num?)?.toInt() ?? 0,
+    videoCalls: p['video_calls'] == true,
+    videoRate: (p['video_rate_per_minute'] as num?)?.toInt() ?? 0,
   );
 }
 
@@ -192,10 +220,24 @@ class CallService extends ChangeNotifier {
   }
 
   RTCPeerConnection? _pc;
-  MediaStream? _mic;
-  // Plays the other person's audio. Browsers only play remote WebRTC audio
-  // through a media element; on web the renderer creates a hidden <audio autoplay>.
+  MediaStream? _mic; // my microphone, and camera on a video call
+  // Plays the other person's audio (and shows their video on a video call).
+  // Browsers only play remote WebRTC audio through a media element; on web
+  // the renderer creates a hidden <audio autoplay>.
   RTCVideoRenderer? _remoteAudio;
+  MediaStream? _remoteStream;
+
+  /// A video call: set when it starts ringing or is accepted.
+  bool video = false;
+  bool cameraOn = true;
+  bool frontCamera = true;
+
+  /// My camera preview, and the other person's video (video calls).
+  RTCVideoRenderer? localVideo;
+  RTCVideoRenderer? get remoteVideo => _remoteAudio;
+
+  /// The other person's video has arrived.
+  bool remoteVideoReady = false;
   bool _isCaller = false;
   bool _reportedConnected = false;
   final _pendingCandidates = <RTCIceCandidate>[];
@@ -252,16 +294,18 @@ class CallService extends ChangeNotifier {
   // back to searching for strangers.
   bool _friendCall = false;
 
-  /// Calls a friend directly. They must be online and taking calls.
-  void callFriend(Peer friend) {
+  /// Calls a friend (or a public profile) directly. They must be online and
+  /// taking calls; a video call also needs them to take video calls.
+  void callFriend(Peer friend, {bool video = false}) {
     if (busy) return;
     _reset();
     peer = friend;
     ringId = null;
     _friendCall = true;
+    this.video = video;
     phase = CallPhase.ringing;
     notifyListeners();
-    _rt.send({'type': 'friend.call', 'user_id': friend.id});
+    _rt.send({'type': 'friend.call', 'user_id': friend.id, 'video': video});
   }
 
   /// Stops ringing a friend.
@@ -281,6 +325,7 @@ class CallService extends ChangeNotifier {
     _rt.send({'type': 'ring.accept', 'ring_id': r.id});
     _reset();
     peer = r.from;
+    video = r.video;
     _friendCall = true;
     _set(CallPhase.connecting);
   }
@@ -361,6 +406,28 @@ class CallService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Video call: turns my camera off (the other person sees nothing) or on.
+  void toggleCamera() {
+    cameraOn = !cameraOn;
+    for (final t in _mic?.getVideoTracks() ?? <MediaStreamTrack>[]) {
+      t.enabled = cameraOn;
+    }
+    notifyListeners();
+  }
+
+  /// Video call on a phone: front or back camera.
+  Future<void> switchCamera() async {
+    final tracks = _mic?.getVideoTracks() ?? <MediaStreamTrack>[];
+    if (tracks.isEmpty || kIsWeb) return;
+    try {
+      await Helper.switchCamera(tracks.first);
+      frontCamera = !frontCamera;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('switch camera: $e');
+    }
+  }
+
   Future<void> toggleSpeaker() async {
     speaker = !speaker;
     if (!kIsWeb) {
@@ -415,6 +482,7 @@ class CallService extends ChangeNotifier {
           Peer.fromJson(Map<String, dynamic>.from(m['from'])),
           rate: (m['rate_per_minute'] as num?)?.toInt() ?? 0,
           friend: m['friend'] != false,
+          video: m['video'] == true,
         );
         notifyListeners();
       case 'ring.ended':
@@ -529,6 +597,8 @@ class CallService extends ChangeNotifier {
     maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
     rate = (m['rate_per_minute'] as num?)?.toInt() ?? 0;
     iPay = m['i_pay'] == true;
+    video = m['video'] == true;
+    if (video) speaker = true; // video calls are held away from the ear
     _isCaller = m['role'] == 'caller';
     _set(CallPhase.connecting);
 
@@ -547,7 +617,14 @@ class CallService extends ChangeNotifier {
           'noiseSuppression': true,
           'autoGainControl': true,
         },
-        'video': false,
+        'video': video
+            ? {
+                'facingMode': 'user',
+                'width': {'ideal': 640},
+                'height': {'ideal': 480},
+                'frameRate': {'ideal': 24},
+              }
+            : false,
       });
       if (callId != myCall || !busy) {
         // The call ended while the permission prompt was open.
@@ -557,25 +634,32 @@ class CallService extends ChangeNotifier {
         return;
       }
       _mic = mic;
+      if (video) {
+        localVideo = RTCVideoRenderer();
+        await localVideo!.initialize();
+        localVideo!.srcObject = mic;
+      }
       _pc = await createPeerConnection({
         'iceServers': ice,
         'sdpSemantics': 'unified-plan',
       });
-      for (final t in _mic!.getAudioTracks()) {
+      for (final t in _mic!.getTracks()) {
         await _pc!.addTrack(t, _mic!);
       }
       if (!kIsWeb) await Helper.setSpeakerphoneOn(speaker);
 
-      _pc!.onTrack = (e) {
-        if (e.track.kind != 'audio') return;
+      _pc!.onTrack = (e) async {
+        if (e.track.kind == 'video') {
+          remoteVideoReady = true;
+          notifyListeners();
+        }
         if (e.streams.isNotEmpty) {
           _remoteAudio?.srcObject = e.streams.first;
         } else {
-          // Sender didn't attach a stream id: wrap the bare track.
-          createLocalMediaStream('remote').then((ms) {
-            ms.addTrack(e.track);
-            _remoteAudio?.srcObject = ms;
-          });
+          // Sender didn't attach a stream id: wrap the bare tracks.
+          _remoteStream ??= await createLocalMediaStream('remote');
+          await _remoteStream!.addTrack(e.track);
+          _remoteAudio?.srcObject = _remoteStream;
         }
       };
       _pc!.onIceCandidate = (c) {
@@ -614,7 +698,10 @@ class CallService extends ChangeNotifier {
       _ready = true;
       _startDiag();
       if (_isCaller) {
-        final offer = await _pc!.createOffer({'offerToReceiveAudio': true});
+        final offer = await _pc!.createOffer({
+          'offerToReceiveAudio': true,
+          'offerToReceiveVideo': video,
+        });
         await _pc!.setLocalDescription(offer);
         _signal({'sdp': offer.sdp, 'type': offer.type});
       }
@@ -765,10 +852,16 @@ class CallService extends ChangeNotifier {
       await _pc?.close();
       _remoteAudio?.srcObject = null;
       await _remoteAudio?.dispose();
+      localVideo?.srcObject = null;
+      await localVideo?.dispose();
+      await _remoteStream?.dispose();
     } catch (_) {}
     _mic = null;
     _pc = null;
     _remoteAudio = null;
+    localVideo = null;
+    _remoteStream = null;
+    remoteVideoReady = false;
   }
 
   void _reset() {
@@ -785,6 +878,10 @@ class CallService extends ChangeNotifier {
     lastReason = null;
     lastTalkMinutes = lastTalkSpent = lastTalkEarned = 0;
     muted = false;
+    if (video) speaker = false; // a video call turned it on
+    video = false;
+    cameraOn = true;
+    frontCamera = true;
     _reportedConnected = false;
     _remoteSet = false;
     _pendingCandidates.clear();

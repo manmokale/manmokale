@@ -19,6 +19,8 @@ class TalkCard extends StatefulWidget {
 class _TalkCardState extends State<TalkCard> {
   late bool _public;
   late int _rate;
+  late bool _video;
+  late int _videoRate;
   bool _saving = false;
 
   @override
@@ -31,6 +33,8 @@ class _TalkCardState extends State<TalkCard> {
     final me = context.read<Session>().me!;
     _public = me.publicProfile;
     _rate = me.ratePerMinute;
+    _video = me.videoCalls;
+    _videoRate = me.videoRatePerMinute;
   }
 
   @override
@@ -39,14 +43,21 @@ class _TalkCardState extends State<TalkCard> {
   }
 
   /// Saves the switch or the rate as soon as it changes.
-  Future<void> _save({bool? public, int? rate}) async {
+  Future<void> _save({
+    bool? public,
+    int? rate,
+    bool? video,
+    int? videoRate,
+  }) async {
     final i18n = context.read<I18n>();
     final session = context.read<Session>();
     final messenger = ScaffoldMessenger.of(context);
-    final before = (_public, _rate);
+    final before = (_public, _rate, _video, _videoRate);
     setState(() {
       _public = public ?? _public;
       _rate = rate ?? _rate;
+      _video = video ?? _video;
+      _videoRate = videoRate ?? _videoRate;
       _saving = true;
     });
     try {
@@ -54,6 +65,8 @@ class _TalkCardState extends State<TalkCard> {
         public: _public,
         rate: _rate,
         bio: session.me!.bio,
+        videoCalls: _video,
+        videoRate: _videoRate,
       );
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(i18n.t('talk_saved'))));
@@ -63,6 +76,8 @@ class _TalkCardState extends State<TalkCard> {
         setState(() {
           _public = before.$1;
           _rate = before.$2;
+          _video = before.$3;
+          _videoRate = before.$4;
         });
       }
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
@@ -79,26 +94,114 @@ class _TalkCardState extends State<TalkCard> {
     final keepPct = (10000 - wallet.talkCutBps) ~/ 100;
     final rates = [0, ...wallet.talkRates];
     if (!rates.contains(_rate)) rates.add(_rate);
+    final videoRates = [0, ...wallet.videoRates];
+    if (!videoRates.contains(_videoRate)) videoRates.add(_videoRate);
 
-    Widget toggle({
+    String label(int r) => r == 0
+        ? i18n.t('free_call')
+        : i18n.t('per_min', {'amount': wallet.format(r)});
+
+    // One kind of call: icon, name, current rate (or a switch), and the rates
+    // to pick from in a single scrolling row.
+    Widget panel({
       required IconData icon,
+      required Color color,
       required String title,
-      required String hint,
-      required bool value,
-      required ValueChanged<bool>? onChanged,
-    }) => SwitchListTile(
-      contentPadding: EdgeInsets.zero,
-      secondary: Icon(icon, color: value ? AppColors.rose : AppColors.muted),
-      title: Text(
-        title,
-        style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+      required String subtitle,
+      Widget? trailing,
+      List<int>? rates,
+      int current = 0,
+      void Function(int)? pick,
+    }) => Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: color.withValues(alpha: 0.14)),
       ),
-      subtitle: Text(
-        hint,
-        style: text.bodySmall?.copyWith(color: AppColors.muted),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(icon, size: 20, color: color),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: text.bodySmall?.copyWith(color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          if (rates != null) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final r in rates)
+                  Builder(
+                    builder: (_) {
+                      final on = r == current;
+                      return Material(
+                        color: on ? color : Colors.white,
+                        shape: StadiumBorder(
+                          side: BorderSide(
+                            color: on
+                                ? color
+                                : AppColors.muted.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: _saving || on ? null : () => pick!(r),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
+                            ),
+                            child: Text(
+                              // The header says "per minute"; chips show the amount.
+                              r == 0 ? i18n.t('free_call') : wallet.format(r),
+                              style: TextStyle(
+                                color: on ? Colors.white : AppColors.ink,
+                                fontWeight: on
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
-      value: value,
-      onChanged: onChanged,
     );
 
     return GlassCard(
@@ -110,44 +213,65 @@ class _TalkCardState extends State<TalkCard> {
             style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 4),
-          toggle(
-            icon: Icons.public_rounded,
-            title: i18n.t('talk_public'),
-            hint: i18n.t('talk_public_hint'),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(
+              Icons.public_rounded,
+              color: _public ? AppColors.rose : AppColors.muted,
+            ),
+            title: Text(
+              i18n.t('talk_public'),
+              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(
+              i18n.t('talk_public_hint'),
+              style: text.bodySmall?.copyWith(color: AppColors.muted),
+            ),
             value: _public,
             onChanged: _saving ? null : (v) => _save(public: v),
           ),
+          const SizedBox(height: 8),
+          panel(
+            icon: Icons.call_rounded,
+            color: AppColors.rose,
+            title: i18n.t('voice_calls'),
+            subtitle: label(_rate),
+            rates: wallet.talkEnabled ? rates : null,
+            current: _rate,
+            pick: (r) => _save(rate: r),
+          ),
+          const SizedBox(height: 10),
+          panel(
+            icon: Icons.videocam_rounded,
+            color: AppColors.violet,
+            title: i18n.t('video_calls'),
+            subtitle: _video ? label(_videoRate) : i18n.t('video_calls_hint'),
+            trailing: Switch(
+              value: _video,
+              onChanged: _saving ? null : (v) => _save(video: v),
+            ),
+            rates: _video && wallet.talkEnabled ? videoRates : null,
+            current: _videoRate,
+            pick: (r) => _save(videoRate: r),
+          ),
           if (wallet.talkEnabled) ...[
             const SizedBox(height: 10),
-            Text(
-              i18n.t('talk_rate'),
-              style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final r in rates)
-                  ChoiceChip(
-                    label: Text(
-                      r == 0
-                          ? i18n.t('free_call')
-                          : i18n.t('per_min', {'amount': wallet.format(r)}),
-                    ),
-                    selected: _rate == r,
-                    onSelected: _saving || _rate == r
-                        ? null
-                        : (_) => _save(rate: r),
-                    selectedColor: AppColors.rose.withValues(alpha: 0.16),
-                    shape: const StadiumBorder(),
+                const Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: AppColors.muted,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    i18n.t('talk_rate_hint', {'pct': '$keepPct'}),
+                    style: text.bodySmall?.copyWith(color: AppColors.muted),
                   ),
+                ),
               ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              i18n.t('talk_rate_hint', {'pct': '$keepPct'}),
-              style: text.bodySmall?.copyWith(color: AppColors.muted),
             ),
           ],
         ],

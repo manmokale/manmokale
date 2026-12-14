@@ -62,4 +62,6 @@ type Match struct {
 	// to the other. The stranger queue never sets them.
 	Rate  int64
 	Payer string
+	// A video call (direct calls only).
+	Video bool
 }

@@ -9,14 +9,20 @@ import 'call_overlay.dart';
 
 /// Calls someone directly: a friend, or a public profile from People. When
 /// they charge by the minute, first shows the rate and what the wallet covers,
-/// and offers to add money when it doesn't cover a minute.
-Future<void> startDirectCall(BuildContext context, Peer peer) async {
+/// and offers to add money when it doesn't cover a minute. A video call uses
+/// their video rate.
+Future<void> startDirectCall(
+  BuildContext context,
+  Peer peer, {
+  bool video = false,
+}) async {
   final calls = context.read<CallService>();
   if (calls.busy) {
     CallUi.open(); // already on a call or searching: go back to it
     return;
   }
-  if (peer.rate > 0) {
+  final rate = video ? peer.videoRate : peer.rate;
+  if (rate > 0) {
     final wallet = context.read<WalletService>();
     try {
       await wallet.refresh();
@@ -24,40 +30,46 @@ Future<void> startDirectCall(BuildContext context, Peer peer) async {
     if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (_) => _PaidCallDialog(peer: peer),
+      builder: (_) => _PaidCallDialog(peer: peer, rate: rate, video: video),
     );
     if (ok != true || !context.mounted) return;
-    if (wallet.balance < peer.rate) {
+    if (wallet.balance < rate) {
       await Navigator.of(context)
           .push(MaterialPageRoute(builder: (_) => const WalletScreen()));
       return;
     }
   }
   if (calls.busy) return;
-  calls.callFriend(peer);
+  calls.callFriend(peer, video: video);
   CallUi.open();
 }
 
 class _PaidCallDialog extends StatelessWidget {
-  const _PaidCallDialog({required this.peer});
+  const _PaidCallDialog({
+    required this.peer,
+    required this.rate,
+    required this.video,
+  });
   final Peer peer;
+  final int rate;
+  final bool video;
 
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final wallet = context.watch<WalletService>();
     final text = Theme.of(context).textTheme;
-    final rate = wallet.format(peer.rate);
-    final minutes = wallet.balance ~/ peer.rate;
+    final price = wallet.format(rate);
+    final minutes = wallet.balance ~/ rate;
     final enough = minutes > 0;
     return AlertDialog(
-      icon: const Icon(Icons.payments_rounded),
-      title: Text(i18n.t('paid_call')),
+      icon: Icon(video ? Icons.videocam_rounded : Icons.payments_rounded),
+      title: Text(i18n.t(video ? 'paid_video_call' : 'paid_call')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(i18n.t('paid_call_body', {'name': peer.name, 'amount': rate})),
+          Text(i18n.t('paid_call_body', {'name': peer.name, 'amount': price})),
           const SizedBox(height: 14),
           Text(
             enough
@@ -65,7 +77,7 @@ class _PaidCallDialog extends StatelessWidget {
                     'balance': wallet.format(wallet.balance),
                     'n': '$minutes',
                   })
-                : i18n.t('need_balance', {'amount': rate}),
+                : i18n.t('need_balance', {'amount': price}),
             style: text.titleSmall?.copyWith(
               color: enough ? null : Theme.of(context).colorScheme.error,
             ),
@@ -79,10 +91,14 @@ class _PaidCallDialog extends StatelessWidget {
         ),
         FilledButton.icon(
           onPressed: () => Navigator.pop(context, true),
-          icon: Icon(enough ? Icons.call_rounded : Icons.add_rounded),
+          icon: Icon(
+            enough
+                ? (video ? Icons.videocam_rounded : Icons.call_rounded)
+                : Icons.add_rounded,
+          ),
           label: Text(
             enough
-                ? i18n.t('call_rate', {'amount': rate})
+                ? i18n.t('call_rate', {'amount': price})
                 : i18n.t('add_money'),
           ),
         ),

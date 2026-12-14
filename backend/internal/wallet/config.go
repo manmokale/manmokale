@@ -35,11 +35,18 @@ type TalkConfig struct {
 	PlatformCutBps int64 `yaml:"platform_cut_bps"`
 	// The rates people can pick (0 = free), per minute.
 	Rates []int64 `yaml:"rates"`
+	// The rates people can pick for video calls (0 = free), per minute.
+	VideoRates []int64 `yaml:"video_rates"`
 }
 
 // Allowed reports whether rate is one people can choose.
 func (t TalkConfig) Allowed(rate int64) bool {
 	return rate == 0 || (t.Enabled && slices.Contains(t.Rates, rate))
+}
+
+// AllowedVideo reports whether rate is one people can choose for video.
+func (t TalkConfig) AllowedVideo(rate int64) bool {
+	return rate == 0 || (t.Enabled && slices.Contains(t.VideoRates, rate))
 }
 
 type GiftConfig struct {
@@ -78,9 +85,9 @@ func (c Config) Validate() error {
 	if t := c.Talk; t.PlatformCutBps < 0 || t.PlatformCutBps > 10000 {
 		return fmt.Errorf("wallet.talk.platform_cut_bps must be 0..10000")
 	}
-	for _, r := range c.Talk.Rates {
+	for _, r := range append(append([]int64{}, c.Talk.Rates...), c.Talk.VideoRates...) {
 		if r <= 0 {
-			return fmt.Errorf("wallet.talk.rates must be > 0")
+			return fmt.Errorf("wallet.talk.rates and video_rates must be > 0")
 		}
 	}
 	seen := map[string]bool{}
