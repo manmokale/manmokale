@@ -94,6 +94,9 @@ class CallService extends ChangeNotifier {
   String? callId;
   Peer? peer;
   List<String> commonLanguages = [];
+
+  /// Every language the other person speaks (shown behind their photo).
+  List<String> peerLanguages = [];
   DateTime? startedAt;
   int maxSeconds = 0;
 
@@ -522,6 +525,7 @@ class CallService extends ChangeNotifier {
     callId = m['call_id'];
     peer = Peer.fromJson(Map<String, dynamic>.from(m['peer']));
     commonLanguages = List<String>.from(m['common_languages'] ?? const []);
+    peerLanguages = List<String>.from(m['peer_languages'] ?? const []);
     maxSeconds = (m['max_seconds'] as num?)?.toInt() ?? 0;
     rate = (m['rate_per_minute'] as num?)?.toInt() ?? 0;
     iPay = m['i_pay'] == true;

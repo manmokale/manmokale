@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -456,7 +457,6 @@ class _InCallState extends State<_InCall> {
     final started = calls.startedAt;
     final live = started != null;
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
-    final langs = calls.commonLanguages.map(i18n.languageName).join(', ');
     final short = MediaQuery.sizeOf(context).height < 720;
 
     final body = Column(
@@ -532,23 +532,38 @@ class _InCallState extends State<_InCall> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      live
-                          ? Breathing(
-                              child: GradientAvatar(
-                                name: name,
-                                size: short ? 104 : 150,
-                                imageUrl: calls.peer?.avatarUrl,
+                      // The languages they speak float in the spaces beside
+                      // the photo (an older server sends only shared ones).
+                      _LanguageBackdrop(
+                        words: [
+                          for (final l
+                              in calls.peerLanguages.isNotEmpty
+                                  ? calls.peerLanguages
+                                  : calls.commonLanguages)
+                            i18n.languageName(l),
+                        ],
+                        width: box.maxWidth,
+                        height: live
+                            ? (short ? 140 : 200)
+                            : (short ? 170 : 230),
+                        child: live
+                            ? Breathing(
+                                child: GradientAvatar(
+                                  name: name,
+                                  size: short ? 104 : 150,
+                                  imageUrl: calls.peer?.avatarUrl,
+                                ),
+                              )
+                            : PulseRings(
+                                size: short ? 170 : 230,
+                                color: AppColors.violet,
+                                child: GradientAvatar(
+                                  name: name,
+                                  size: short ? 96 : 130,
+                                  imageUrl: calls.peer?.avatarUrl,
+                                ),
                               ),
-                            )
-                          : PulseRings(
-                              size: short ? 170 : 230,
-                              color: AppColors.violet,
-                              child: GradientAvatar(
-                                name: name,
-                                size: short ? 96 : 130,
-                                imageUrl: calls.peer?.avatarUrl,
-                              ),
-                            ),
+                      ),
                       SizedBox(height: short ? 14 : 28),
                       Text(
                         name,
@@ -558,25 +573,9 @@ class _InCallState extends State<_InCall> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      // Shared language and "Add friend", side by side and
-                      // the same size.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          if (langs.isNotEmpty)
-                            Flexible(
-                              child: _Pill(
-                                icon: Icons.translate_rounded,
-                                label: i18n.t('common_language', {
-                                  'languages': langs,
-                                }),
-                              ),
-                            ),
-                          if (langs.isNotEmpty &&
-                              live &&
-                              calls.peer != null &&
-                              calls.callId != null)
-                            const SizedBox(width: 8),
                           if (live &&
                               calls.peer != null &&
                               calls.callId != null)
@@ -1243,6 +1242,108 @@ class _Pill extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Words (the languages both people speak) drifting faintly in the spaces
+/// left and right of the photo, behind it.
+class _LanguageBackdrop extends StatefulWidget {
+  const _LanguageBackdrop({
+    required this.words,
+    required this.width,
+    required this.height,
+    required this.child,
+  });
+  final List<String> words;
+  final double width, height;
+  final Widget child;
+
+  @override
+  State<_LanguageBackdrop> createState() => _LanguageBackdropState();
+}
+
+class _LanguageBackdropState extends State<_LanguageBackdrop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 7),
+  )..repeat();
+
+  // Slots beside the photo: (left side?, height fraction, size, tilt).
+  // The first six are used for up to six languages (repeating fewer); more
+  // languages use all eight, so up to eight are shown.
+  static const _slots = [
+    (true, 0.12, 26.0, -0.10),
+    (false, 0.22, 22.0, 0.08),
+    (true, 0.52, 20.0, 0.06),
+    (false, 0.60, 28.0, -0.07),
+    (true, 0.88, 23.0, 0.09),
+    (false, 0.92, 19.0, -0.05),
+    (true, 0.32, 17.0, 0.04),
+    (false, 0.41, 18.0, -0.09),
+  ];
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = widget.words;
+    final side = widget.width * 0.30; // each side's band, under the photo edge
+    return SizedBox(
+      width: widget.width,
+      height: widget.height,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          if (words.isNotEmpty)
+            for (var i = 0; i < (words.length > 6 ? _slots.length : 6); i++)
+              _word(i, words[i % words.length], side),
+          widget.child,
+        ],
+      ),
+    );
+  }
+
+  Widget _word(int i, String word, double side) {
+    final (left, y, size, tilt) = _slots[i];
+    final color = i.isEven
+        ? Colors.white.withValues(alpha: 0.16)
+        : AppColors.rose.withValues(alpha: 0.30);
+    return Positioned(
+      left: left ? 6 : null,
+      right: left ? null : 6,
+      top: widget.height * y - size,
+      width: side,
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, child) => Transform.translate(
+          offset: Offset(0, math.sin(_c.value * 2 * math.pi + i * 1.3) * 5),
+          child: child,
+        ),
+        child: Transform.rotate(
+          angle: tilt,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: left ? Alignment.centerLeft : Alignment.centerRight,
+            child: Text(
+              word,
+              maxLines: 1,
+              style: TextStyle(
+                color: color,
+                fontSize: size,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One line of text that, when it doesn't fit, scrolls right to left in a

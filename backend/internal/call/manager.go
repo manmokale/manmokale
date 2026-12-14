@@ -162,6 +162,9 @@ func (m *Manager) OnMatch(mt matching.Match) {
 		m.End(s.id, "", "internal_error")
 		return
 	}
+	// Each side sees all the languages the other speaks (best effort).
+	la, _ := m.users.Languages(ctx, s.a.UserID)
+	lb, _ := m.users.Languages(ctx, s.b.UserID)
 
 	m.mu.Lock()
 	m.sessions[s.id] = s
@@ -170,9 +173,9 @@ func (m *Manager) OnMatch(mt matching.Match) {
 	s.timer = time.AfterFunc(m.opt.ConnectTimeout, func() { m.End(s.id, "", "connect_timeout") })
 	m.mu.Unlock()
 
-	msg := func(role string, peer *user.PublicProfile) map[string]any {
+	msg := func(role string, peer *user.PublicProfile, peerLangs []string) map[string]any {
 		out := map[string]any{
-			"type": "match.found", "call_id": s.id, "role": role, "peer": peer,
+			"type": "match.found", "call_id": s.id, "role": role, "peer": peer, "peer_languages": peerLangs,
 			"common_languages": mt.CommonLanguages, "ice_servers": m.opt.ICEServers, "max_seconds": s.maxSeconds,
 		}
 		if s.rate > 0 {
@@ -186,8 +189,8 @@ func (m *Manager) OnMatch(mt matching.Match) {
 	}
 	slog.Info("matched", "call", s.id, "caller", s.a.UserID, "callee", s.b.UserID,
 		"languages", mt.CommonLanguages, "caller_waited", s.matchedAt.Sub(mt.A.EnqueuedAt).Round(time.Second).String())
-	okA := m.notify.Send(s.a.UserID, msg("caller", pb))
-	okB := m.notify.Send(s.b.UserID, msg("callee", pa))
+	okA := m.notify.Send(s.a.UserID, msg("caller", pb, lb))
+	okB := m.notify.Send(s.b.UserID, msg("callee", pa, la))
 	if !okA || !okB {
 		m.End(s.id, "", "peer_unavailable")
 	}

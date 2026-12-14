@@ -223,6 +223,25 @@ func (r *Repo) Public(ctx context.Context, id string) (*PublicProfile, error) {
 	return &p, err
 }
 
+// Languages returns the languages id speaks, in their order.
+func (r *Repo) Languages(ctx context.Context, id string) ([]string, error) {
+	rows, err := r.Pool.Query(ctx, `SELECT lang_code FROM user_languages WHERE user_id=$1 ORDER BY position`, id)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	rows.Close()
+	return out, rows.Err()
+}
+
 // GiftTotals: gifts received in calls and what they paid out (after the
 // platform cut; pending gifts are paid when their call ends).
 func (r *Repo) GiftTotals(ctx context.Context, id string) (received int, earned int64, err error) {
