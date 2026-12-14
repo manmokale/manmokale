@@ -12,6 +12,7 @@ import 'services/i18n.dart';
 import 'services/presence.dart';
 import 'services/realtime.dart';
 import 'services/session.dart';
+import 'services/sounds.dart';
 import 'services/wallet.dart';
 import 'theme.dart';
 import 'widgets/call_overlay.dart';
@@ -23,7 +24,7 @@ Future<void> main() async {
   final i18n = I18n(api);
   final session = Session(api);
   final realtime = Realtime();
-  await Future.wait([i18n.init(), session.init()]);
+  await Future.wait([i18n.init(), session.init(), Sounds.init()]);
 
   runApp(
     MultiProvider(

@@ -108,6 +108,10 @@ class CallService extends ChangeNotifier {
   DateTime? paidUntil;
   int earned = 0;
 
+  /// Minutes left when the payer was last warned their money runs out
+  /// (they are warned again at each lower minute); 0 = not yet.
+  int lowBalanceWarnedAt = 0;
+
   /// Seconds of talk left on my money (payer of a paid call), or null.
   int? get secondsLeft {
     if (!iPay || rate == 0 || paidUntil == null) return null;
@@ -773,6 +777,7 @@ class CallService extends ChangeNotifier {
     iPay = false;
     paidMinutes = balance = earned = 0;
     paidUntil = null;
+    lowBalanceWarnedAt = 0;
     lastReason = null;
     lastTalkMinutes = lastTalkSpent = lastTalkEarned = 0;
     muted = false;

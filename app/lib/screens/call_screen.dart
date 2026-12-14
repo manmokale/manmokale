@@ -476,35 +476,40 @@ class _InCallState extends State<_InCall> {
               ),
             ),
             const Spacer(),
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: (live ? AppColors.mint : Colors.amber).withValues(
-                  alpha: 0.18,
+            // A paid call I'm earning from: the timer sits in the earnings chip.
+            if (!(live && calls.rate > 0 && !calls.iPay))
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 300),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
                 ),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.circle,
-                    size: 10,
-                    color: live ? AppColors.mint : Colors.amber,
+                decoration: BoxDecoration(
+                  color: (live ? AppColors.mint : Colors.amber).withValues(
+                    alpha: 0.18,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    live ? formatDuration(elapsed) : i18n.t('connecting'),
-                    style: text.labelLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.circle,
+                      size: 10,
+                      color: live ? AppColors.mint : Colors.amber,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Text(
+                      live ? formatDuration(elapsed) : i18n.t('connecting'),
+                      style: text.labelLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             const Spacer(),
             const SizedBox(width: 48),
           ],
@@ -621,10 +626,7 @@ class _InCallState extends State<_InCall> {
             ),
           ),
         ],
-        if (calls.rate > 0 && live) ...[
-          const SizedBox(height: 18),
-          _PaidMeter(calls: calls, i18n: i18n),
-        ],
+        if (calls.rate > 0 && live) _PaidMeter(calls: calls, i18n: i18n),
         if (live) ...[
           Row(
             children: [
@@ -1223,6 +1225,106 @@ class _PaidMeter extends StatefulWidget {
 class _PaidMeterState extends State<_PaidMeter> {
   late final Timer _tick;
 
+  /// Warn the payer when less than this much talk time is left.
+  static const _warnAt = 5 * 60;
+
+  void _addMoney() =>
+      Navigator.of(context)
+          .push(MaterialPageRoute(builder: (_) => const WalletScreen()));
+
+  /// The open warning, closed when the next minute's one replaces it.
+  BuildContext? _warning;
+
+  @override
+  void deactivate() {
+    // The call ended: take the warning down too (not mid-build).
+    WidgetsBinding.instance.addPostFrameCallback((_) => _closeWarning());
+    super.deactivate();
+  }
+
+  void _closeWarning() {
+    final w = _warning;
+    _warning = null;
+    if (w != null && w.mounted) Navigator.of(w).pop();
+  }
+
+  Future<void> _warn(int minutes) async {
+    final i18n = widget.i18n;
+    _closeWarning();
+    final add = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        _warning = ctx;
+        return AlertDialog(
+          icon: const Icon(
+            Icons.hourglass_bottom_rounded,
+            color: AppColors.coral,
+          ),
+          title: Text(i18n.t('low_balance_title')),
+          content: Text(i18n.t('low_balance_body', {'minutes': '$minutes'})),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(i18n.t('later')),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(ctx, true),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(i18n.t('add_money')),
+            ),
+          ],
+        );
+      },
+    );
+    if (add == true && mounted) _addMoney();
+  }
+
+  /// Time left only (no rate, no balance), with a way to add money.
+  Widget _payerLow(int left, bool critical) {
+    final i18n = widget.i18n;
+    final color = critical ? AppColors.coral : const Color(0xFFFFC94D);
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: color.withValues(alpha: 0.45)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.hourglass_bottom_rounded, size: 18, color: color),
+                const SizedBox(width: 6),
+                Text(
+                  i18n.t('time_left', {'left': formatDuration(left)}),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.coral,
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: _addMoney,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(i18n.t('add_money')),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
@@ -1239,71 +1341,79 @@ class _PaidMeterState extends State<_PaidMeter> {
   Widget build(BuildContext context) {
     final calls = widget.calls, i18n = widget.i18n;
     final wallet = context.watch<WalletService>();
-    final rate = wallet.format(calls.rate);
     final left = calls.secondsLeft;
     final low = left != null && left < 60;
-    final label = calls.iPay
-        ? i18n.t('call_cost', {
-            'amount': rate,
-            'left': left == null ? '…' : formatDuration(left.clamp(0, 1 << 30)),
-          })
-        : i18n.t('call_earning', {
-            'amount': rate,
-            'earned': wallet.format(calls.earned),
-          });
-    return Column(
-      children: [
-        Center(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              color: (low ? AppColors.coral : AppColors.mint).withValues(
-                alpha: 0.16,
-              ),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: (low ? AppColors.coral : AppColors.mint).withValues(
-                  alpha: 0.45,
+    // The payer sees nothing about money until it runs low: under 5 minutes
+    // a popup says so at every minute, and a countdown stays with "Add money".
+    if (calls.iPay) {
+      if (left == null || left >= _warnAt) return const SizedBox.shrink();
+      final minutes = (left / 60).ceil().clamp(1, 5);
+      final warned = calls.lowBalanceWarnedAt;
+      if (warned == 0 || minutes < warned) {
+        calls.lowBalanceWarnedAt = minutes;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _warn(minutes);
+        });
+      } else if (minutes > warned) {
+        calls.lowBalanceWarnedAt = minutes; // topped up: warn again from here
+      }
+      return _payerLow(left.clamp(0, 1 << 30), low);
+    }
+    // The receiver sees the call time and what they've earned, not the rate.
+    final started = calls.startedAt;
+    final elapsed = started == null
+        ? 0
+        : DateTime.now().difference(started).inSeconds;
+    const tabular = [FontFeature.tabularFigures()];
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: AppColors.mint.withValues(alpha: 0.16),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.mint.withValues(alpha: 0.45)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.timer_outlined, size: 18, color: AppColors.mint),
+              const SizedBox(width: 6),
+              Text(
+                formatDuration(elapsed),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: tabular,
                 ),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  calls.iPay ? Icons.payments_rounded : Icons.savings_rounded,
-                  size: 18,
-                  color: low ? AppColors.coral : AppColors.mint,
+              Container(
+                width: 1,
+                height: 16,
+                margin: const EdgeInsets.symmetric(horizontal: 12),
+                color: Colors.white24,
+              ),
+              const Icon(
+                Icons.savings_rounded,
+                size: 18,
+                color: AppColors.mint,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                i18n.t('earned_amount', {
+                  'amount': wallet.format(calls.earned),
+                }),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: tabular,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
-        if (low) ...[
-          const SizedBox(height: 10),
-          Text(
-            i18n.t('low_balance'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Color(0xFFFFCCBC)),
-          ),
-          const SizedBox(height: 6),
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.coral),
-            onPressed: () => Navigator.of(context)
-                .push(MaterialPageRoute(builder: (_) => const WalletScreen())),
-            icon: const Icon(Icons.add_rounded),
-            label: Text(i18n.t('add_money')),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }

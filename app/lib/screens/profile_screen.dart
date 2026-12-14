@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
+import '../services/sounds.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
@@ -582,6 +583,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Column(
         children: [
+          _soundSwitch(
+            Sounds.callSounds,
+            Icons.ring_volume_rounded,
+            i18n.t('sound_calls'),
+            i18n.t('sound_calls_hint'),
+            Sounds.setCallSounds,
+            text,
+          ),
+          divider,
+          _soundSwitch(
+            Sounds.messageSounds,
+            Icons.notifications_active_rounded,
+            i18n.t('sound_messages'),
+            i18n.t('sound_messages_hint'),
+            Sounds.setMessageSounds,
+            text,
+          ),
+          divider,
           link(
             Icons.translate_rounded,
             i18n.t('choose_language'),
@@ -703,6 +722,44 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   /// Talk totals and how close I am to earning.
+  /// An on/off row in Settings for one kind of sound (saved on this device).
+  Widget _soundSwitch(
+    ValueNotifier<bool> value,
+    IconData icon,
+    String label,
+    String hint,
+    Future<void> Function(bool) set,
+    TextTheme text,
+  ) => ValueListenableBuilder<bool>(
+    valueListenable: value,
+    builder: (context, on, _) => SwitchListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+      secondary: Container(
+        width: 40,
+        height: 40,
+        decoration: BoxDecoration(
+          color: AppColors.violet.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Icon(
+          on ? icon : Icons.volume_off_rounded,
+          size: 20,
+          color: AppColors.violet,
+        ),
+      ),
+      title: Text(
+        label,
+        style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        hint,
+        style: text.bodySmall?.copyWith(color: AppColors.muted),
+      ),
+      value: on,
+      onChanged: (v) => set(v),
+    ),
+  );
+
   Widget _statsSection(
     I18n i18n,
     TextTheme text,
