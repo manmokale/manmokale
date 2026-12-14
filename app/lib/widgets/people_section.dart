@@ -25,13 +25,23 @@ class PublicPerson {
       List<String>.from(json['languages'] ?? const []);
   String get bio => json['bio'] ?? '';
   int get rate => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
+  bool get videoCalls => json['video_calls'] == true;
+  int get videoRate => (json['video_rate_per_minute'] as num?)?.toInt() ?? 0;
   bool get online => json['online'] == true;
   bool get available => json['available'] == true;
   bool get friend => json['friend'] == true;
   int get stories => (json['stories'] as num?)?.toInt() ?? 0;
   bool get unseenStories => json['unseen_stories'] == true;
 
-  Peer get peer => Peer(id, name, gender, avatarUrl, rate);
+  Peer get peer => Peer.full(
+    id,
+    name,
+    gender,
+    avatarUrl,
+    rate: rate,
+    videoCalls: videoCalls,
+    videoRate: videoRate,
+  );
 }
 
 /// People with a public profile, shown on Home under "Find someone": who's
@@ -81,7 +91,8 @@ class PeopleSectionState extends State<PeopleSection> {
     }
   }
 
-  void _call(PublicPerson p) => startDirectCall(context, p.peer);
+  void _call(PublicPerson p, {bool video = false}) =>
+      startDirectCall(context, p.peer, video: video);
 
   /// Opens their profile; back on Home, the list refreshes (story rings).
   Future<void> _open(PublicPerson p) async {
@@ -133,6 +144,7 @@ class PeopleSectionState extends State<PeopleSection> {
             person: _people[i],
             onTap: () => _open(_people[i]),
             onCall: () => _call(_people[i]),
+            onVideo: () => _call(_people[i], video: true),
           ),
         ),
       ],
@@ -145,9 +157,10 @@ class _PersonCard extends StatelessWidget {
     required this.person,
     required this.onTap,
     required this.onCall,
+    required this.onVideo,
   });
   final PublicPerson person;
-  final VoidCallback onTap, onCall;
+  final VoidCallback onTap, onCall, onVideo;
 
   @override
   Widget build(BuildContext context) {
@@ -204,7 +217,7 @@ class _PersonCard extends StatelessWidget {
                   style: text.bodyMedium?.copyWith(color: AppColors.ink),
                 ),
               ),
-              _CallButton(person: p, onCall: onCall),
+              _CallButton(person: p, onCall: onCall, onVideo: onVideo),
             ],
           ),
         ),
@@ -286,9 +299,13 @@ class _RateChip extends StatelessWidget {
 }
 
 class _CallButton extends StatelessWidget {
-  const _CallButton({required this.person, required this.onCall});
+  const _CallButton({
+    required this.person,
+    required this.onCall,
+    required this.onVideo,
+  });
   final PublicPerson person;
-  final VoidCallback onCall;
+  final VoidCallback onCall, onVideo;
 
   @override
   Widget build(BuildContext context) {
@@ -313,11 +330,44 @@ class _CallButton extends StatelessWidget {
         ),
       );
     }
-    return GradientButton(
+    final voice = GradientButton(
       label: label,
       icon: Icons.call_rounded,
       height: 40,
       onPressed: onCall,
+    );
+    if (!p.videoCalls) return voice;
+    // They take video calls too: a second button at their video rate.
+    final wallet = context.read<WalletService>();
+    return Row(
+      children: [
+        Expanded(child: voice),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: onVideo,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(40),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              foregroundColor: AppColors.violet,
+              side: const BorderSide(color: AppColors.violet, width: 1.4),
+            ),
+            icon: const Icon(Icons.videocam_rounded, size: 18),
+            label: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                p.videoRate > 0
+                    ? i18n.t('video_short_rate', {
+                        'amount': wallet.format(p.videoRate),
+                      })
+                    : i18n.t('video_short_free'),
+                maxLines: 1,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

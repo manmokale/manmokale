@@ -15,7 +15,9 @@ import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../services/wallet.dart';
 import '../widgets/gift_sheet.dart';
+import '../services/stories.dart';
 import '../widgets/call_overlay.dart';
+import '../widgets/paid_call.dart';
 import '../widgets/reactions.dart';
 import 'wallet_screen.dart';
 
@@ -1098,6 +1100,28 @@ class _Ended extends StatelessWidget {
     }
   }
 
+  /// Rings them again, with their current rates (they may have changed, and
+  /// a call they made to me carried no rates of theirs).
+  Future<void> _callAgain(BuildContext context) async {
+    final last = calls.peer!;
+    final video = calls.video;
+    var peer = last;
+    try {
+      final p = await StoriesApi(context.read<Session>().api).profile(last.id);
+      peer = Peer.full(
+        p.id,
+        p.name,
+        p.gender,
+        p.avatarUrl,
+        rate: p.rate,
+        videoCalls: p.videoCalls,
+        videoRate: p.videoRate,
+      );
+    } catch (_) {}
+    if (!context.mounted) return;
+    startDirectCall(context, peer, video: video && peer.videoCalls);
+  }
+
   Future<void> _block(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
@@ -1257,11 +1281,19 @@ class _Ended extends StatelessWidget {
             ],
           ),
         const Spacer(),
-        GradientButton(
-          label: i18n.t('find_someone'),
-          icon: Icons.refresh_rounded,
-          onPressed: () => _again(calls),
-        ),
+        // A direct call rings the same person again (video if it was one);
+        // a stranger call searches again.
+        calls.directCall && calls.peer != null
+            ? GradientButton(
+                label: i18n.t('call_again'),
+                icon: calls.video ? Icons.videocam_rounded : Icons.call_rounded,
+                onPressed: () => _callAgain(context),
+              )
+            : GradientButton(
+                label: i18n.t('find_someone'),
+                icon: Icons.refresh_rounded,
+                onPressed: () => _again(calls),
+              ),
         const SizedBox(height: 10),
         TextButton(
           onPressed: () => Navigator.pop(context),

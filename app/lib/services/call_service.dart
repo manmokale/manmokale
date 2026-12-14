@@ -388,6 +388,10 @@ class CallService extends ChangeNotifier {
   // back to searching for strangers.
   bool _friendCall = false;
 
+  /// The call (or the one that just ended) was with someone I called, or who
+  /// called me, directly: "call again" rings them, not the stranger queue.
+  bool get directCall => _friendCall;
+
   /// Calls a friend (or a public profile) directly. They must be online and
   /// taking calls; a video call also needs them to take video calls.
   void callFriend(Peer friend, {bool video = false}) {
