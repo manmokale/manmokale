@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -142,9 +140,6 @@ class _StatsScreenState extends State<StatsScreen> {
     bool flushTop = false,
   }) {
     final st = Map<String, dynamic>.from(d['stats'] ?? const {});
-    final earner = d['earner'] == null
-        ? null
-        : Map<String, dynamic>.from(d['earner']);
     final gifts = Map<String, dynamic>.from(d['gifts'] ?? const {});
     final wallet = context.watch<WalletService>();
     int n(Map m, String k) => (m[k] as num?)?.toInt() ?? 0;
@@ -297,10 +292,6 @@ class _StatsScreenState extends State<StatsScreen> {
             ),
           ),
         ],
-        if (earner != null) ...[
-          const SizedBox(height: 14),
-          EarnerCard(i18n: i18n, stats: st, earner: earner),
-        ],
       ],
     );
   }
@@ -349,150 +340,4 @@ class StatTile extends StatelessWidget {
       ),
     );
   }
-}
-
-class EarnerCard extends StatelessWidget {
-  const EarnerCard({
-    super.key,
-    required this.i18n,
-    required this.stats,
-    required this.earner,
-  });
-  final I18n i18n;
-  final Map<String, dynamic> stats, earner;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final needSec = (earner['required_total_seconds'] as num).toInt();
-    final needLong = (earner['required_long_calls'] as num).toInt();
-    final haveSec = (stats['total_seconds'] as num).toInt();
-    final haveLong = (stats['long_calls_count'] as num).toInt();
-    final eligible = earner['eligible'] == true;
-    final progress = eligible
-        ? 1.0
-        : (needSec == 0 ? 1.0 : (haveSec / needSec).clamp(0.0, 1.0));
-
-    return GlassCard(
-      child: Row(
-        children: [
-          TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: progress),
-            duration: const Duration(milliseconds: 1200),
-            curve: Curves.easeOutCubic,
-            builder: (context, v, _) => SizedBox(
-              width: 108,
-              height: 108,
-              child: CustomPaint(
-                painter: _RingPainter(v),
-                child: Center(
-                  child: eligible
-                      ? const Icon(
-                          Icons.workspace_premium_rounded,
-                          color: AppColors.rose,
-                          size: 44,
-                        )
-                      : Text(
-                          '${(v * 100).round()}%',
-                          style: text.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  eligible
-                      ? i18n.t('earner_eligible')
-                      : i18n.t('earner_progress', {'hours': needSec ~/ 3600}),
-                  style: text.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                if (!eligible) ...[
-                  const SizedBox(height: 10),
-                  _Check(
-                    done: haveSec >= needSec,
-                    label:
-                        '${formatDuration(haveSec)} / ${formatDuration(needSec)}',
-                  ),
-                  const SizedBox(height: 4),
-                  _Check(
-                    done: haveLong >= needLong,
-                    label: '${i18n.t('long_calls')}: $haveLong / $needLong',
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Check extends StatelessWidget {
-  const _Check({required this.done, required this.label});
-  final bool done;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Icon(
-        done
-            ? Icons.check_circle_rounded
-            : Icons.radio_button_unchecked_rounded,
-        size: 18,
-        color: done ? AppColors.mint : AppColors.muted,
-      ),
-      const SizedBox(width: 6),
-      Expanded(
-        child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-      ),
-    ],
-  );
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter(this.value);
-  final double value;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final stroke = size.width * 0.1;
-    final r = rect.deflate(stroke / 2);
-    canvas.drawArc(
-      r,
-      0,
-      2 * math.pi,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..color = AppColors.violet.withValues(alpha: 0.1),
-    );
-    canvas.drawArc(
-      r,
-      -math.pi / 2,
-      2 * math.pi * value,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke
-        ..strokeCap = StrokeCap.round
-        ..shader = const SweepGradient(
-          colors: [AppColors.rose, AppColors.violet, AppColors.rose],
-          transform: GradientRotation(-math.pi / 2),
-        ).createShader(rect),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) => old.value != value;
 }
