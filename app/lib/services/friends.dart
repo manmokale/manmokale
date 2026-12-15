@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../config.dart';
 import 'api.dart';
 import 'call_service.dart';
 import 'realtime.dart';
@@ -76,8 +77,27 @@ class ChatMsg {
   final String? filename;
 
   String? get mediaKind => media?['kind'] as String?;
-  String? get mediaUrl => media?['url'] as String?;
+
+  /// Where to load the media from. Paid media has a signed path on the API.
+  String? get mediaUrl {
+    final u = media?['url'] as String?;
+    if (u == null || u.isEmpty) return null;
+    return u.startsWith('/') ? AppConfig.http(u).toString() : u;
+  }
+
   int get durationMs => (media?['duration_ms'] as num?)?.toInt() ?? 0;
+
+  /// Paid media: what opening it costs (0 = free).
+  int get price => (media?['price'] as num?)?.toInt() ?? 0;
+
+  /// Paid media I haven't paid for: no link yet, only [preview].
+  bool get locked => media?['locked'] == true;
+
+  /// Paid media the friend has paid for (mine: they opened it).
+  bool get unlocked => media?['unlocked'] == true;
+
+  /// A tiny picture of a locked photo (data URI), shown blurred.
+  String? get preview => media?['preview'] as String?;
   DateTime createdAt;
   DateTime? readAt;
   bool pending, failed;
@@ -300,6 +320,7 @@ class FriendsService extends ChangeNotifier {
     int durationMs = 0,
     int width = 0,
     int height = 0,
+    int price = 0,
   }) async {
     final local = ChatMsg(
       id: -DateTime.now().microsecondsSinceEpoch,
@@ -314,6 +335,7 @@ class FriendsService extends ChangeNotifier {
         if (durationMs > 0) 'duration_ms': durationMs,
         if (width > 0) 'width': width,
         if (height > 0) 'height': height,
+        if (price > 0) 'price': price,
       },
       localBytes: bytes,
       filename: filename,
@@ -384,12 +406,24 @@ class FriendsService extends ChangeNotifier {
       m.filename ?? 'file',
       fields: {
         'kind': '${media['kind']}',
-        for (final k in const ['duration_ms', 'width', 'height'])
+        for (final k in const ['duration_ms', 'width', 'height', 'price'])
           if (media[k] != null) k: '${media[k]}',
       },
       // A video on a slow connection: give it time.
       timeout: Duration(seconds: m.mediaKind == 'video' ? 600 : 120),
     );
+  }
+
+  /// Pays to open their paid media. Returns my balance after paying (null
+  /// if it was already paid for). Throws `insufficient_balance` and the like.
+  Future<int?> unlockMedia(String friendId, ChatMsg m) async {
+    final d = Map<String, dynamic>.from(
+      await _api.post('/v1/chats/$friendId/media/${m.id}/unlock'),
+    );
+    final opened = ChatMsg.fromJson(Map<String, dynamic>.from(d['message']));
+    m.media = opened.media;
+    notifyListeners();
+    return (d['balance'] as num?)?.toInt();
   }
 
   Future<void> markRead(String friendId) async {
@@ -461,6 +495,15 @@ class FriendsService extends ChangeNotifier {
           refresh().catchError((_) {});
         }
         notifyListeners();
+      case 'chat.media_unlocked':
+        // A friend paid to open my media: mark it, and say what I earned.
+        final id = (m['message_id'] as num).toInt();
+        for (final x in threads[m['user_id']] ?? const <ChatMsg>[]) {
+          if (x.id == id && x.media != null) x.media!['unlocked'] = true;
+        }
+        Sounds.chime();
+        notifyListeners();
+        _events.add(m);
       case 'chat.read':
         final upto = (m['upto'] as num).toInt();
         for (final x in threads[m['user_id']] ?? const <ChatMsg>[]) {

@@ -152,7 +152,7 @@ class RecentCallsRowState extends State<RecentCallsRow> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SectionLabel(i18n.t('recent_calls')),
+            SectionLabel(i18n.t('recent_calls'), big: true),
             SizedBox(
               height: 92,
               child: Shimmer(
@@ -194,7 +194,7 @@ class RecentCallsRowState extends State<RecentCallsRow> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SectionLabel(i18n.t('recent_calls')),
+          SectionLabel(i18n.t('recent_calls'), big: true),
           // Sized by its items, not a fixed height: larger system font
           // sizes make the name and time taller.
           SingleChildScrollView(

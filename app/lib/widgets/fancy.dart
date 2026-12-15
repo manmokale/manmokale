@@ -166,6 +166,7 @@ class GradientButton extends StatefulWidget {
     this.loading = false,
     this.height = 58,
     this.gradient = AppColors.brand,
+    this.compact = false,
   });
   final String label;
   final VoidCallback? onPressed;
@@ -173,6 +174,10 @@ class GradientButton extends StatefulWidget {
   final bool loading;
   final double height;
   final Gradient gradient;
+
+  /// Small text and icon, for a button among others on a card (it then
+  /// matches the Material buttons beside it).
+  final bool compact;
 
   @override
   State<GradientButton> createState() => _GradientButtonState();
@@ -201,6 +206,8 @@ class _GradientButtonState extends State<GradientButton> {
           duration: const Duration(milliseconds: 200),
           child: Container(
             height: widget.height,
+            // Room between the label and the rounded ends.
+            padding: EdgeInsets.symmetric(horizontal: widget.compact ? 14 : 20),
             decoration: BoxDecoration(
               gradient: widget.gradient,
               borderRadius: BorderRadius.circular(widget.height / 2),
@@ -226,18 +233,29 @@ class _GradientButtonState extends State<GradientButton> {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (widget.icon != null) ...[
-                        Icon(widget.icon, color: Colors.white),
-                        const SizedBox(width: 10),
+                        Icon(
+                          widget.icon,
+                          color: Colors.white,
+                          size: widget.compact ? 18 : null,
+                        ),
+                        SizedBox(width: widget.compact ? 6 : 10),
                       ],
                       Flexible(
                         child: Text(
                           widget.label,
+                          maxLines: widget.compact ? 1 : null,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          style: widget.compact
+                              ? const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                )
+                              : Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                         ),
                       ),
                     ],
@@ -565,21 +583,33 @@ class ChoiceTile extends StatelessWidget {
 
 /// Small uppercase section label.
 class SectionLabel extends StatelessWidget {
-  const SectionLabel(this.text, {super.key});
+  const SectionLabel(this.text, {super.key, this.big = false});
   final String text;
 
+  /// A section heading in its own right (e.g. "Recent calls"), not a small
+  /// label over a form field.
+  final bool big;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 10, left: 4),
-    child: Text(
-      text,
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-        color: AppColors.muted,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.4,
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10, left: 4),
+      child: Text(
+        text,
+        style: big
+            ? t.titleMedium?.copyWith(
+                color: AppColors.ink,
+                fontWeight: FontWeight.w700,
+              )
+            : t.labelLarge?.copyWith(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.4,
+              ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Brand mark: gradient bubble with a voice icon.

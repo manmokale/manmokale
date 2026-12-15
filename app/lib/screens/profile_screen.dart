@@ -440,6 +440,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               for (final l in i18n.talkLanguages)
                 FilterChip(
                   label: Text(l.native),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   selected: _langs.contains(l.code),
                   onSelected: (on) {
                     if (on && _langs.length >= 5) return;

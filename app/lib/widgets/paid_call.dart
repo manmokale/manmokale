@@ -98,7 +98,8 @@ class _PaidCallDialog extends StatelessWidget {
           ),
           label: Text(
             enough
-                ? i18n.t('call_rate', {'amount': price})
+                // Just the price: the icon says voice or video.
+                ? i18n.t('per_min', {'amount': price})
                 : i18n.t('add_money'),
           ),
         ),

@@ -17,6 +17,7 @@ import '../theme.dart';
 import '../services/wallet.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/chat_media.dart';
+import '../widgets/confirm.dart';
 import '../widgets/paid_call.dart';
 import '../widgets/fancy.dart';
 import '../widgets/gift_sheet.dart';
@@ -55,6 +56,13 @@ class _ChatScreenState extends State<ChatScreen> {
   /// Biggest video the server takes (config storage.max_media_bytes).
   static const _maxVideoBytes = 50 << 20;
 
+  /// Price the voice note being recorded will have (0 = free).
+  int _voicePrice = 0;
+
+  /// Paid media I'm paying for right now (message ids).
+  final Set<int> _unlocking = {};
+  StreamSubscription? _events;
+
   @override
   void initState() {
     super.initState();
@@ -63,7 +71,76 @@ class _ChatScreenState extends State<ChatScreen> {
     _scroll.addListener(_maybeLoadOlder);
     // The send button turns into a mic when there's nothing typed.
     _input.addListener(_typed);
+    _events = _fs.events.listen(_onEvent);
     _load();
+  }
+
+  /// This friend paid to open my media: say what I earned.
+  void _onEvent(Map<String, dynamic> e) {
+    if (!mounted ||
+        e['type'] != 'chat.media_unlocked' ||
+        e['user_id'] != widget.friendId) {
+      return;
+    }
+    final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    final f = _fs.friend(widget.friendId);
+    wallet.refresh().catchError((_) {});
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          i18n.t('media_unlocked_toast', {
+            'name': f?.person.name ?? '',
+            'kind': i18n.t('media_kind_${e['kind'] ?? 'image'}'),
+            'amount': wallet.format((e['price'] as num?)?.toInt() ?? 0),
+            'net': wallet.format((e['net'] as num?)?.toInt() ?? 0),
+          }),
+        ),
+      ),
+    );
+  }
+
+  /// Pays to open their paid photo, video or voice note, after asking.
+  Future<void> _unlock(ChatMsg m) async {
+    final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final amount = wallet.format(m.price);
+    if (wallet.loaded && wallet.balance < m.price) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(i18n.t('media_insufficient')),
+          action: SnackBarAction(
+            label: i18n.t('add_money'),
+            onPressed: () => nav.push(
+              MaterialPageRoute(builder: (_) => const WalletScreen()),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    if (!await confirm(
+      context,
+      i18n.t('media_unlock_confirm', {
+        'amount': amount,
+        'kind': i18n.t('media_kind_${m.mediaKind ?? 'image'}'),
+      }),
+      action: i18n.t('media_unlock_pay', {'amount': amount}),
+      keepKey: 'cancel',
+    )) {
+      return;
+    }
+    setState(() => _unlocking.add(m.id));
+    try {
+      await _fs.unlockMedia(widget.friendId, m);
+      wallet.refresh().catchError((_) {});
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    } finally {
+      if (mounted) setState(() => _unlocking.remove(m.id));
+    }
   }
 
   bool _hasText = false;
@@ -104,6 +181,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_fs.openChat == widget.friendId) _fs.openChat = null;
     _recTick?.cancel();
     _recorder?.dispose();
+    _events?.cancel();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -141,26 +219,45 @@ class _ChatScreenState extends State<ChatScreen> {
   /// The paperclip: a photo or video, from the gallery or the camera.
   Future<void> _attach() async {
     final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    var price = 0;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (v, icon, label) in [
-              ('photo', Icons.photo_library_rounded, 'attach_photo'),
-              ('camera', Icons.photo_camera_rounded, 'attach_camera'),
-              ('video', Icons.video_library_rounded, 'attach_video'),
-              ('record', Icons.videocam_rounded, 'attach_record_video'),
-            ])
-              ListTile(
-                leading: Icon(icon, color: AppColors.violet),
-                title: Text(i18n.t(label)),
-                onTap: () => Navigator.pop(ctx, v),
-              ),
-            const SizedBox(height: 8),
-          ],
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Charge to view: the friend pays this once to open it.
+              if (wallet.mediaEnabled && wallet.mediaPrices.isNotEmpty)
+                _PricePicker(
+                  title: i18n.t('media_charge'),
+                  freeLabel: i18n.t('media_free'),
+                  hint: price > 0
+                      ? i18n.t('media_price_hint', {
+                          'net': wallet.format(wallet.mediaNet(price)),
+                        })
+                      : null,
+                  prices: wallet.mediaPrices,
+                  format: wallet.format,
+                  value: price,
+                  onChanged: (p) => setSheet(() => price = p),
+                ),
+              for (final (v, icon, label) in [
+                ('photo', Icons.photo_library_rounded, 'attach_photo'),
+                ('camera', Icons.photo_camera_rounded, 'attach_camera'),
+                ('video', Icons.video_library_rounded, 'attach_video'),
+                ('record', Icons.videocam_rounded, 'attach_record_video'),
+              ])
+                ListTile(
+                  leading: Icon(icon, color: AppColors.violet),
+                  title: Text(i18n.t(label)),
+                  onTap: () => Navigator.pop(ctx, v),
+                ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -169,10 +266,12 @@ class _ChatScreenState extends State<ChatScreen> {
       if (choice == 'photo' || choice == 'camera') {
         await _sendPhoto(
           choice == 'photo' ? ImageSource.gallery : ImageSource.camera,
+          price,
         );
       } else {
         await _sendVideo(
           choice == 'video' ? ImageSource.gallery : ImageSource.camera,
+          price,
         );
       }
     } catch (e) {
@@ -183,7 +282,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  Future<void> _sendPhoto(ImageSource source) async {
+  Future<void> _sendPhoto(ImageSource source, int price) async {
     final me = context.read<Session>().me!.id;
     // Resized on the phone: sharp on screen, quick to send.
     final file = await ImagePicker().pickImage(
@@ -209,11 +308,12 @@ class _ChatScreenState extends State<ChatScreen> {
       filename: file.name.isEmpty ? 'photo.jpg' : file.name,
       width: w,
       height: h,
+      price: price,
     );
     _toBottom();
   }
 
-  Future<void> _sendVideo(ImageSource source) async {
+  Future<void> _sendVideo(ImageSource source, int price) async {
     final me = context.read<Session>().me!.id;
     final file = await ImagePicker().pickVideo(
       source: source,
@@ -231,6 +331,7 @@ class _ChatScreenState extends State<ChatScreen> {
       kind: 'video',
       bytes: bytes,
       filename: file.name.isEmpty ? 'video.mp4' : file.name,
+      price: price,
     );
     _toBottom();
   }
@@ -276,6 +377,7 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _recording = true;
       _recStart = DateTime.now();
+      _voicePrice = 0;
     });
     _recTick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       if (!mounted) return;
@@ -314,6 +416,7 @@ class _ChatScreenState extends State<ChatScreen> {
         bytes: bytes,
         filename: _recName,
         durationMs: length.inMilliseconds,
+        price: _voicePrice,
       );
       _toBottom();
     } catch (e) {
@@ -435,6 +538,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final me = context.read<Session>().me!.id;
     final msgs = fs.threads[widget.friendId] ?? const <ChatMsg>[];
     final text = Theme.of(context).textTheme;
+    final wallet = context.watch<WalletService>();
 
     if (f == null) {
       return Scaffold(
@@ -608,6 +712,8 @@ class _ChatScreenState extends State<ChatScreen> {
                               onRetry: m.failed
                                   ? () => fs.retry(widget.friendId, m)
                                   : null,
+                              onUnlock: m.locked ? () => _unlock(m) : null,
+                              unlocking: _unlocking.contains(m.id),
                             ),
                         ],
                       );
@@ -628,30 +734,39 @@ class _ChatScreenState extends State<ChatScreen> {
                         Icons.delete_outline_rounded,
                         color: AppColors.muted,
                       ),
-                    )
-                  else ...[
-                    IconButton(
-                      tooltip: i18n.t('send_gift'),
-                      onPressed: _pickGift,
-                      icon: const Icon(
-                        Icons.card_giftcard_rounded,
-                        color: Color(0xFFFF8A65),
-                      ),
                     ),
-                    IconButton(
-                      tooltip: i18n.t('attach'),
-                      onPressed: _attach,
-                      icon: const Icon(
-                        Icons.attach_file_rounded,
-                        color: AppColors.violet,
-                      ),
-                    ),
-                  ],
                   Expanded(
                     child: _recording
                         ? _RecordingBar(
                             label: i18n.t('voice_recording'),
                             elapsed: DateTime.now().difference(_recStart!),
+                            // Charge to listen, like a photo or video.
+                            trailing:
+                                wallet.mediaEnabled &&
+                                    wallet.mediaPrices.isNotEmpty
+                                ? PopupMenuButton<int>(
+                                    tooltip: i18n.t('media_charge'),
+                                    initialValue: _voicePrice,
+                                    onSelected: (p) =>
+                                        setState(() => _voicePrice = p),
+                                    itemBuilder: (_) => [
+                                      PopupMenuItem(
+                                        value: 0,
+                                        child: Text(i18n.t('media_free')),
+                                      ),
+                                      for (final p in wallet.mediaPrices)
+                                        PopupMenuItem(
+                                          value: p,
+                                          child: Text('🔒 ${wallet.format(p)}'),
+                                        ),
+                                    ],
+                                    child: _PriceChip(
+                                      label: _voicePrice > 0
+                                          ? '🔒 ${wallet.format(_voicePrice)}'
+                                          : i18n.t('media_free'),
+                                    ),
+                                  )
+                                : null,
                           )
                         : TextField(
                             controller: _input,
@@ -666,9 +781,33 @@ class _ChatScreenState extends State<ChatScreen> {
                               counterText: '',
                               filled: true,
                               fillColor: Colors.white,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 12,
+                              contentPadding: const EdgeInsets.fromLTRB(
+                                18,
+                                12,
+                                4,
+                                12,
+                              ),
+                              // Attach and gift sit inside the box, so the
+                              // text gets the row. Gift steps aside while
+                              // typing, for even more room.
+                              suffixIcon: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _InputIcon(
+                                    tooltip: i18n.t('attach'),
+                                    icon: Icons.attach_file_rounded,
+                                    color: AppColors.violet,
+                                    onTap: _attach,
+                                  ),
+                                  if (!_hasText)
+                                    _InputIcon(
+                                      tooltip: i18n.t('send_gift'),
+                                      icon: Icons.card_giftcard_rounded,
+                                      color: const Color(0xFFFF8A65),
+                                      onTap: _pickGift,
+                                    ),
+                                  const SizedBox(width: 6),
+                                ],
                               ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(26),
@@ -794,11 +933,42 @@ class _GiftBubble extends StatelessWidget {
   }
 }
 
+/// A small icon button inside the message box.
+class _InputIcon extends StatelessWidget {
+  const _InputIcon({
+    required this.tooltip,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+  final String tooltip;
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onTap,
+    icon: Icon(icon, color: color, size: 22),
+    visualDensity: VisualDensity.compact,
+    constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
+    padding: EdgeInsets.zero,
+  );
+}
+
 /// In place of the text box while a voice note records: a red dot and time.
 class _RecordingBar extends StatelessWidget {
-  const _RecordingBar({required this.label, required this.elapsed});
+  const _RecordingBar({
+    required this.label,
+    required this.elapsed,
+    this.trailing,
+  });
   final String label;
   final Duration elapsed;
+
+  /// The price picker, when paid media is on.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -836,6 +1006,87 @@ class _RecordingBar extends StatelessWidget {
             style: const TextStyle(color: AppColors.muted),
           ),
         ),
+        ?trailing,
+      ],
+    ),
+  );
+}
+
+/// "Free" or "🔒 ₹20": what the voice note being recorded will cost.
+class _PriceChip extends StatelessWidget {
+  const _PriceChip({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+    decoration: BoxDecoration(
+      color: AppColors.violet.withValues(alpha: 0.1),
+      borderRadius: BorderRadius.circular(14),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(
+        color: AppColors.violet,
+        fontWeight: FontWeight.w700,
+        fontSize: 12,
+      ),
+    ),
+  );
+}
+
+/// "Charge to view": Free or one of the allowed prices, for the next photo
+/// or video.
+class _PricePicker extends StatelessWidget {
+  const _PricePicker({
+    required this.title,
+    required this.freeLabel,
+    required this.prices,
+    required this.format,
+    required this.value,
+    required this.onChanged,
+    this.hint,
+  });
+  final String title, freeLabel;
+  final String? hint;
+  final List<int> prices;
+  final String Function(int) format;
+  final int value;
+  final ValueChanged<int> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in [0, ...prices])
+              ChoiceChip(
+                label: Text(p == 0 ? freeLabel : '🔒 ${format(p)}'),
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                selected: value == p,
+                onSelected: (_) => onChanged(p),
+              ),
+          ],
+        ),
+        if (hint != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            hint!,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+        ],
+        const Divider(height: 24),
       ],
     ),
   );
@@ -862,49 +1113,67 @@ class _Bubble extends StatelessWidget {
     required this.seen,
     required this.seenLabel,
     this.onRetry,
+    this.onUnlock,
+    this.unlocking = false,
   });
   final ChatMsg m;
   final bool mine, seen;
   final String seenLabel;
   final VoidCallback? onRetry;
 
+  /// Paid media I haven't opened: pays for it.
+  final VoidCallback? onUnlock;
+  final bool unlocking;
+
   @override
   Widget build(BuildContext context) {
     final time =
         '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
     final kind = m.mediaKind;
-    // Photos and videos fill the bubble, with a thin frame.
-    final framed = kind == 'image' || kind == 'video';
-    final Widget content = switch (kind) {
-      'image' || 'video' => ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            kind == 'image' ? ChatImage(m: m) : ChatVideo(m: m),
-            // Still uploading.
-            if (m.pending)
-              const SizedBox(
-                width: 36,
-                height: 36,
-                child: CircularProgressIndicator(
-                  strokeWidth: 3,
-                  color: Colors.white,
-                ),
+    final wallet = context.read<WalletService>();
+    final i18n = context.read<I18n>();
+    // Photos and videos (and anything locked) fill the bubble, with a frame.
+    final framed = kind == 'image' || kind == 'video' || m.locked;
+    final Widget content = m.locked
+        ? ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: LockedMedia(
+              m: m,
+              label: i18n.t('media_unlock', {'amount': wallet.format(m.price)}),
+              onUnlock: onUnlock ?? () {},
+              busy: unlocking,
+            ),
+          )
+        : switch (kind) {
+            'image' || 'video' => ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  kind == 'image' ? ChatImage(m: m) : ChatVideo(m: m),
+                  // Still uploading.
+                  if (m.pending)
+                    const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: Colors.white,
+                      ),
+                    ),
+                ],
               ),
-          ],
-        ),
-      ),
-      'voice' => ChatVoice(m: m, mine: mine),
-      _ => LinkText(
-        m.body,
-        style: TextStyle(
-          color: mine ? Colors.white : AppColors.ink,
-          fontSize: 15,
-        ),
-        linkColor: mine ? Colors.white : AppColors.violet,
-      ),
-    };
+            ),
+            'voice' => ChatVoice(m: m, mine: mine),
+            _ => LinkText(
+              m.body,
+              style: TextStyle(
+                color: mine ? Colors.white : AppColors.ink,
+                fontSize: 15,
+              ),
+              linkColor: mine ? Colors.white : AppColors.violet,
+            ),
+          };
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
@@ -942,6 +1211,31 @@ class _Bubble extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  // Paid media: its price, and (mine) whether they opened it.
+                  if (m.price > 0 && !m.locked) ...[
+                    Icon(
+                      mine && !m.unlocked
+                          ? Icons.lock_rounded
+                          : Icons.lock_open_rounded,
+                      size: 12,
+                      color: mine ? Colors.white70 : AppColors.muted,
+                    ),
+                    const SizedBox(width: 3),
+                    Flexible(
+                      child: Text(
+                        mine
+                            ? '${wallet.format(m.price)} · ${i18n.t(m.unlocked ? 'media_opened' : 'media_not_opened')}'
+                            : wallet.format(m.price),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: mine ? Colors.white70 : AppColors.muted,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   if (seen) ...[
                     Text(
                       seenLabel,

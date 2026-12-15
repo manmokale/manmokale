@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -85,6 +86,33 @@ func (s *Store) PutFile(ctx context.Context, prefix, userID string, r io.Reader,
 		CacheControl: "public, max-age=31536000, immutable",
 	})
 	return key, err
+}
+
+// Object is a stored file opened for reading; it seeks, so it can serve
+// range requests (a video player jumping ahead).
+type Object struct {
+	io.ReadSeekCloser
+	Size        int64
+	ContentType string
+	Modified    time.Time
+}
+
+// Get opens the object at key (paid chat media is served this way, never by
+// its public URL).
+func (s *Store) Get(ctx context.Context, key string) (*Object, error) {
+	if s == nil {
+		return nil, ErrDisabled
+	}
+	o, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	st, err := o.Stat()
+	if err != nil {
+		o.Close()
+		return nil, err
+	}
+	return &Object{ReadSeekCloser: o, Size: st.Size, ContentType: st.ContentType, Modified: st.LastModified}, nil
 }
 
 func (s *Store) Remove(ctx context.Context, key string) error {

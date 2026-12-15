@@ -362,63 +362,61 @@ class _CallButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final p = person;
-    final label = p.rate > 0
-        ? i18n.t('call_rate', {
-            'amount': context.read<WalletService>().format(p.rate),
+    // Just the price: the phone and camera icons say which call it is.
+    String price(int rate) => rate > 0
+        ? i18n.t('per_min', {
+            'amount': context.read<WalletService>().format(rate),
           })
-        : i18n.t('call_free');
-    if (!p.available) {
-      return OutlinedButton.icon(
-        onPressed: null,
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(40)),
-        icon: const Icon(Icons.call_end_rounded, size: 18),
-        label: Text(
+        : i18n.t('free_call');
+    final label = price(p.rate);
+    // Can't call them now: the same buttons, faded; a tap says why.
+    void why() => ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
           p.online
               ? i18n.t('call_unavailable', {'name': p.name})
               : i18n.t('people_offline'),
+        ),
+      ),
+    );
+    final can = p.available;
+    // Voice is the plain button; video, the richer call, gets the gradient.
+    final voice = OutlinedButton.icon(
+      onPressed: can ? onCall : why,
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size.fromHeight(40),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        foregroundColor: AppColors.violet,
+        side: const BorderSide(color: AppColors.violet, width: 1.4),
+      ),
+      icon: const Icon(Icons.call_rounded, size: 18),
+      label: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          label,
           maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w700),
         ),
-      );
-    }
-    final voice = GradientButton(
-      label: label,
-      icon: Icons.call_rounded,
-      height: 40,
-      onPressed: onCall,
+      ),
     );
-    if (!p.videoCalls) return voice;
     // They take video calls too: a second button at their video rate.
-    final wallet = context.read<WalletService>();
-    return Row(
-      children: [
-        Expanded(child: voice),
-        const SizedBox(width: 8),
-        Expanded(
-          child: OutlinedButton.icon(
-            onPressed: onVideo,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size.fromHeight(40),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              foregroundColor: AppColors.violet,
-              side: const BorderSide(color: AppColors.violet, width: 1.4),
-            ),
-            icon: const Icon(Icons.videocam_rounded, size: 18),
-            label: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                p.videoRate > 0
-                    ? i18n.t('video_short_rate', {
-                        'amount': wallet.format(p.videoRate),
-                      })
-                    : i18n.t('video_short_free'),
-                maxLines: 1,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+    final Widget buttons = !p.videoCalls
+        ? voice
+        : Row(
+            children: [
+              Expanded(child: voice),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GradientButton(
+                  label: price(p.videoRate),
+                  icon: Icons.videocam_rounded,
+                  height: 40,
+                  compact: true,
+                  onPressed: can ? onVideo : why,
+                ),
               ),
-            ),
-          ),
-        ),
-      ],
-    );
+            ],
+          );
+    return can ? buttons : Opacity(opacity: 0.4, child: buttons);
   }
 }

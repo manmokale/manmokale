@@ -110,6 +110,13 @@ wallet:
     rates: [100, 200, 500, 1000, 2000, 5000]   # ₹1 ₹2 ₹5 ₹10 ₹20 ₹50 per minute
     # Video calls have their own rate (people opt in to video separately).
     video_rates: [200, 500, 1000, 2000, 5000, 10000]   # ₹2 ₹5 ₹10 ₹20 ₹50 ₹100
+  # Paid media: a photo, video or voice note sent in chat can have a price.
+  # The friend sees it locked and pays once to open it; the sender gets it
+  # minus the cut, at once.
+  media:
+    enabled: true
+    platform_cut_bps: 3000   # platform keeps 30%, the sender gets 70%
+    prices: [1000, 2000, 5000, 10000, 20000, 50000]   # ₹10 ₹20 ₹50 ₹100 ₹200 ₹500
 
 # Profile photos: any S3-compatible bucket (MinIO). Empty endpoint = disabled.
 # Usually set by env: S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET,

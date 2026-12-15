@@ -177,7 +177,8 @@ func run(cfgPath string) error {
 	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
 		Catalog: catalog, Presence: presence, Wallet: wallets}
-	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets}
+	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets, Paid: wallets,
+		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret)}
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
 	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}
@@ -207,6 +208,8 @@ func run(cfgPath string) error {
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
 		r.Post("/auth/google", authH.GoogleLogin)
 		r.Get("/ws", wsH.ServeHTTP)
+		// Paid chat media: the signed link is the permission (players send no token).
+		r.Get("/media/{msg}", mediaH.Serve)
 
 		r.Group(func(r chi.Router) {
 			r.Use(tokens.Middleware)
@@ -241,6 +244,7 @@ func run(cfgPath string) error {
 			r.Post("/chats/{id}/read", socialH.Read)
 			r.Post("/chats/{id}/gifts", socialH.Gift)
 			r.Post("/chats/{id}/media", mediaH.Send)
+			r.Post("/chats/{id}/media/{msg}/unlock", mediaH.Unlock)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})

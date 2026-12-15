@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:ui' show ImageFilter;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -15,12 +18,15 @@ import 'photo_viewer.dart';
 
 /// What a message shows in one line (the friends list): its text, or
 /// "📷 Photo" and the like for media.
-String messagePreview(I18n i18n, ChatMsg m) => switch (m.mediaKind) {
-  'image' => i18n.t('media_photo'),
-  'video' => i18n.t('media_video'),
-  'voice' => i18n.t('media_voice'),
-  _ => m.body,
-};
+String messagePreview(I18n i18n, ChatMsg m) {
+  final label = switch (m.mediaKind) {
+    'image' => i18n.t('media_photo'),
+    'video' => i18n.t('media_video'),
+    'voice' => i18n.t('media_voice'),
+    _ => m.body,
+  };
+  return m.price > 0 ? '🔒 $label' : label;
+}
 
 /// 0:07, 1:23, 12:05.
 String formatDuration(Duration d) {
@@ -510,5 +516,157 @@ class _ChatVoiceState extends State<ChatVoice> {
         ],
       ),
     );
+  }
+}
+
+// ---------------------------------------------------------------- paid
+
+/// Paid media I haven't paid for: a blurred hint of a photo (or a tile for
+/// a video or voice note) and what opening it costs. Tap to pay.
+class LockedMedia extends StatelessWidget {
+  const LockedMedia({
+    super.key,
+    required this.m,
+    required this.label,
+    required this.onUnlock,
+    this.busy = false,
+  });
+  final ChatMsg m;
+
+  /// "Unlock for ₹20".
+  final String label;
+  final VoidCallback onUnlock;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = m.mediaKind;
+    final w = (m.media?['width'] as num?)?.toDouble() ?? 0;
+    final h = (m.media?['height'] as num?)?.toDouble() ?? 0;
+    final ratio = kind == 'image' && w > 0 && h > 0
+        ? (w / h).clamp(0.6, 1.8)
+        : 220 / 150;
+    final preview = _previewBytes(m.preview);
+    final d = m.durationMs;
+    return GestureDetector(
+      onTap: busy ? null : onUnlock,
+      child: SizedBox(
+        width: 220,
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (preview != null)
+                // Heavily blurred: a hint of colours, not the photo.
+                ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Image.memory(
+                    preview,
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.low,
+                  ),
+                )
+              else
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [Color(0xFF2B2140), Color(0xFF4A2F6B)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                ),
+              ColoredBox(color: Colors.black.withValues(alpha: 0.25)),
+              Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        switch (kind) {
+                          'video' => Icons.videocam_rounded,
+                          'voice' => Icons.mic_rounded,
+                          _ => Icons.photo_rounded,
+                        },
+                        color: Colors.white,
+                        size: 18,
+                      ),
+                      if (d > 0) ...[
+                        const SizedBox(width: 4),
+                        Text(
+                          formatDuration(Duration(milliseconds: d)),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.brand,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (busy)
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        else
+                          const Icon(
+                            Icons.lock_rounded,
+                            color: Colors.white,
+                            size: 16,
+                          ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bytes of a "data:image/jpeg;base64,..." preview, or null.
+Uint8List? _previewBytes(String? dataUri) {
+  if (dataUri == null) return null;
+  final i = dataUri.indexOf(',');
+  if (i < 0) return null;
+  try {
+    return base64Decode(dataUri.substring(i + 1));
+  } catch (_) {
+    return null;
   }
 }

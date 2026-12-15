@@ -73,17 +73,17 @@ class _GiftSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Text(
+              i18n.t('send_gift'),
+              style: text.titleLarge?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Balance on the left, "Add money" on the right.
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    i18n.t('send_gift'),
-                    style: text.titleLarge?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -112,7 +112,7 @@ class _GiftSheet extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: 8),
+                const Spacer(),
                 TextButton.icon(
                   style: TextButton.styleFrom(
                     foregroundColor: const Color(0xFFFFC94D),

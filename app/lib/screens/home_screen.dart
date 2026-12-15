@@ -179,6 +179,9 @@ class _HomeScreenState extends State<HomeScreen> {
               for (final code in me.languages)
                 FilterChip(
                   label: Text(i18n.languageName(code)),
+                  // No invisible 48px touch padding: wrapped rows sit as
+                  // close as the chips in a row.
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   selected: _langs.contains(code),
                   onSelected: (on) => setState(() {
                     if (on) {

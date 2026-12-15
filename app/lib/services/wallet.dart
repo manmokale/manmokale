@@ -48,6 +48,15 @@ class WalletService extends ChangeNotifier {
   /// What the person called gets of a rate, after the platform's cut.
   int talkNet(int rate) => rate - rate * talkCutBps ~/ 10000;
 
+  /// Paid chat media: the prices people can put on a photo, video or voice
+  /// note, and the platform's cut of each unlock.
+  bool mediaEnabled = false;
+  List<int> mediaPrices = [];
+  int mediaCutBps = 0;
+
+  /// What the sender gets when a friend pays price to open their media.
+  int mediaNet(int price) => price - price * mediaCutBps ~/ 10000;
+
   Future<void> refresh() async {
     final d = await _api.get('/v1/wallet') as Map<String, dynamic>;
     enabled = d['enabled'] == true;
@@ -75,6 +84,10 @@ class WalletService extends ChangeNotifier {
       for (final r in t['video_rates'] ?? const []) (r as num).toInt(),
     ];
     talkCutBps = (t['platform_cut_bps'] as num?)?.toInt() ?? 0;
+    final m = Map<String, dynamic>.from(d['media'] ?? const {});
+    mediaEnabled = m['enabled'] == true;
+    mediaPrices = [for (final p in m['prices'] ?? const []) (p as num).toInt()];
+    mediaCutBps = (m['platform_cut_bps'] as num?)?.toInt() ?? 0;
     loaded = true;
     notifyListeners();
   }

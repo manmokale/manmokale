@@ -23,8 +23,24 @@ type Config struct {
 		Provider    string `yaml:"provider"`
 		DummySecret string `yaml:"dummy_secret"` // env PAYMENT_DUMMY_SECRET
 	} `yaml:"payments"`
-	Gifts GiftConfig `yaml:"gifts"`
-	Talk  TalkConfig `yaml:"talk"`
+	Gifts GiftConfig  `yaml:"gifts"`
+	Talk  TalkConfig  `yaml:"talk"`
+	Media MediaConfig `yaml:"media"`
+}
+
+// MediaConfig: a photo, video or voice note sent in chat can have a price;
+// the friend pays it once to open it, and the sender gets it minus the cut.
+type MediaConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Share of each unlock the platform keeps, in basis points (3000 = 30%).
+	PlatformCutBps int64 `yaml:"platform_cut_bps"`
+	// The prices people can pick (free is always allowed).
+	Prices []int64 `yaml:"prices"`
+}
+
+// MediaPriceAllowed reports whether price is one people can put on media (0 = free).
+func (c Config) MediaPriceAllowed(price int64) bool {
+	return price == 0 || (c.Enabled && c.Media.Enabled && slices.Contains(c.Media.Prices, price))
 }
 
 // TalkConfig: people set a per-minute rate for direct calls to them. The
@@ -88,6 +104,14 @@ func (c Config) Validate() error {
 	for _, r := range append(append([]int64{}, c.Talk.Rates...), c.Talk.VideoRates...) {
 		if r <= 0 {
 			return fmt.Errorf("wallet.talk.rates and video_rates must be > 0")
+		}
+	}
+	if m := c.Media; m.PlatformCutBps < 0 || m.PlatformCutBps > 10000 {
+		return fmt.Errorf("wallet.media.platform_cut_bps must be 0..10000")
+	}
+	for _, p := range c.Media.Prices {
+		if p <= 0 {
+			return fmt.Errorf("wallet.media.prices must be > 0")
 		}
 	}
 	seen := map[string]bool{}

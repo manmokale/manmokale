@@ -47,6 +47,8 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		"talk": map[string]any{"enabled": c.Enabled && c.Talk.Enabled, "rates": c.Talk.Rates,
 			"video_rates":      c.Talk.VideoRates,
 			"platform_cut_bps": c.Talk.PlatformCutBps},
+		"media": map[string]any{"enabled": c.Enabled && c.Media.Enabled, "prices": c.Media.Prices,
+			"platform_cut_bps": c.Media.PlatformCutBps},
 		"history": hist,
 	})
 }

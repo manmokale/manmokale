@@ -43,6 +43,10 @@ type Service struct {
 	Notify Notifier
 	// Gifts in chat; nil turns them off.
 	Gifts Gifter
+	// Paid chat media; nil turns prices off.
+	Paid PaidMedia
+	// MediaSecret signs the expiring links to paid media.
+	MediaSecret []byte
 }
 
 // Status of the relationship as seen by "me".
@@ -254,12 +258,14 @@ func (s *Service) List(ctx context.Context, me string) (*List, error) {
 			f.CallsOpen, _ = s.CallsOpen(ctx, r.other)
 			a, b := pair(me, r.other)
 			var m Message
+			var unlocked bool
 			err := s.Pool.QueryRow(ctx, `
-				SELECT id, sender, body, created_at, read_at, gift, media FROM messages
+				SELECT id, sender, body, created_at, read_at, gift, media,
+				       EXISTS (SELECT 1 FROM media_unlocks u WHERE u.message_id = messages.id) FROM messages
 				WHERE user_a=$1 AND user_b=$2 ORDER BY id DESC LIMIT 1`, a, b).
-				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media)
+				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &unlocked)
 			if err == nil {
-				s.mediaURL(&m)
+				s.viewMedia(&m, me, unlocked)
 				m.To = r.other
 				if m.From == r.other {
 					m.To = me
@@ -369,7 +375,8 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 		before = 1<<62 - 1
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, sender, body, created_at, read_at, gift, media FROM messages
+		SELECT id, sender, body, created_at, read_at, gift, media,
+				       EXISTS (SELECT 1 FROM media_unlocks u WHERE u.message_id = messages.id) FROM messages
 		WHERE user_a=$1 AND user_b=$2 AND id < $3 ORDER BY id DESC LIMIT $4`, a, b, before, limit)
 	if err != nil {
 		return nil, err
@@ -378,10 +385,11 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media); err != nil {
+		var unlocked bool
+		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &unlocked); err != nil {
 			return nil, err
 		}
-		s.mediaURL(&m)
+		s.viewMedia(&m, me, unlocked)
 		m.To = other
 		if m.From == other {
 			m.To = me

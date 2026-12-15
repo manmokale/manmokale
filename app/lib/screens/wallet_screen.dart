@@ -39,9 +39,8 @@ class _WalletScreenState extends State<WalletScreen> {
       await context.read<WalletService>().refresh();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
   }
 
@@ -430,6 +429,8 @@ class _Tx extends StatelessWidget {
         '${i18n.t('tx_talk_charge')} · ${meta['minutes'] ?? 1} min',
       'talk_earning' =>
         '${i18n.t('tx_talk_earning')} · ${meta['minutes'] ?? 1} min',
+      'media_purchase' => i18n.t('tx_media_purchase'),
+      'media_earning' => i18n.t('tx_media_earning'),
       _ => i18n.t('tx_other'),
     };
     final when = DateTime.tryParse(e['created_at'] ?? '')?.toLocal();
