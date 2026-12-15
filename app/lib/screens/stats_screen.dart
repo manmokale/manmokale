@@ -8,6 +8,7 @@ import '../services/session.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import 'call_screen.dart';
+import '../widgets/shimmer.dart';
 
 /// Talk totals, progress towards earning (for earner genders), wallet when billing is on.
 class StatsScreen extends StatefulWidget {
@@ -44,7 +45,10 @@ class _StatsScreenState extends State<StatsScreen> {
                     return Center(child: Text(i18n.error(snap.error!)));
                   }
                   if (!snap.hasData) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, 32),
+                      child: BoneStats(),
+                    );
                   }
                   final d = snap.data!;
                   final s = d['stats'] as Map<String, dynamic>;

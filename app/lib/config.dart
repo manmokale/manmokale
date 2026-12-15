@@ -16,6 +16,13 @@ class AppConfig {
   static const googleIosClientId =
       '529336548546-sj12e15i7ht61ctqmpkfd4678fojevm4.apps.googleusercontent.com';
 
+  /// Phone (OTP) login: on for dev builds (a plain http server), off for
+  /// production ones (https) where Google sign-in is the way in. Turn it on
+  /// anyway with --dart-define=PHONE_LOGIN=true.
+  static final bool phoneLogin =
+      const bool.fromEnvironment('PHONE_LOGIN') ||
+      !apiBaseUrl.startsWith('https://');
+
   static Uri http(String path) => Uri.parse('$apiBaseUrl$path');
 
   static Uri ws(String path, String token) {

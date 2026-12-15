@@ -10,6 +10,8 @@ import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
 import 'chat_screen.dart';
+import '../widgets/shimmer.dart';
+import '../widgets/confirm.dart';
 
 /// Friend requests and the friends list (most recent chat first).
 class FriendsScreen extends StatefulWidget {
@@ -111,7 +113,15 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       ),
                       IconButton(
                         tooltip: i18n.t('decline'),
-                        onPressed: () => _act(() => fs.remove(p.id)),
+                        onPressed: () async {
+                          if (await confirm(
+                            context,
+                            i18n.t('decline_request_confirm', {'name': p.name}),
+                            action: i18n.t('decline'),
+                          )) {
+                            _act(() => fs.remove(p.id));
+                          }
+                        },
                         icon: const Icon(Icons.close_rounded),
                       ),
                       FilledButton(
@@ -242,11 +252,24 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 ),
                 trailing: IconButton(
                   tooltip: i18n.t('cancel'),
-                  onPressed: () => _act(() => fs.remove(p.id)),
+                  onPressed: () async {
+                    if (await confirm(
+                      context,
+                      i18n.t('cancel_request_confirm', {'name': p.name}),
+                      action: i18n.t('cancel_request'),
+                    )) {
+                      _act(() => fs.remove(p.id));
+                    }
+                  },
                   icon: const Icon(Icons.close_rounded),
                 ),
               ),
           ],
+          if (!fs.loaded &&
+              fs.friends.isEmpty &&
+              fs.incoming.isEmpty &&
+              fs.outgoing.isEmpty)
+            const BoneList(count: 6),
           if (fs.loaded &&
               fs.friends.isEmpty &&
               fs.incoming.isEmpty &&

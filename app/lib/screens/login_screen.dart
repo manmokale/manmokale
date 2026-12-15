@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../config.dart';
 import '../services/google_auth.dart';
 import '../services/i18n.dart';
 import '../services/presence.dart';
@@ -140,8 +141,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               children: [
                                 if (GoogleAuth.supported &&
                                     (_googleReady || !GoogleAuth.usesWebButton))
-                                  _googleStep(i18n, text),
-                                _phoneStep(i18n, text),
+                                  _googleStep(i18n, text, divider: _phoneLogin),
+                                if (_phoneLogin) _phoneStep(i18n, text),
                               ],
                             )
                           : _otpStep(i18n, text),
@@ -172,6 +173,10 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
+  // Production builds sign in with Google only, where it works (Android has
+  // no Google sign-in yet, so phone stays there).
+  static bool get _phoneLogin => AppConfig.phoneLogin || !GoogleAuth.supported;
+
   Widget _phoneStep(I18n i18n, TextTheme text) => Column(
     key: const ValueKey('phone'),
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -185,7 +190,11 @@ class _LoginScreenState extends State<LoginScreen> {
         controller: _phone,
         keyboardType: TextInputType.phone,
         style: text.titleMedium,
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+]'))],
+        // A 10-digit Indian mobile number (the +91 is shown in front).
+        inputFormatters: [
+          FilteringTextInputFormatter.digitsOnly,
+          LengthLimitingTextInputFormatter(10),
+        ],
         decoration: InputDecoration(
           hintText: i18n.t('phone_hint'),
           prefixIcon: const Padding(
@@ -200,20 +209,26 @@ class _LoginScreenState extends State<LoginScreen> {
             minHeight: 0,
           ),
         ),
-        onSubmitted: (_) => _send(),
+        onSubmitted: (_) {
+          if (_phone.text.length == 10) _send();
+        },
       ),
       const SizedBox(height: 18),
-      GradientButton(
-        label: i18n.t('send_otp'),
-        icon: Icons.sms_rounded,
-        loading: _busy,
-        onPressed: _send,
+      // Disabled until all 10 digits are in.
+      ValueListenableBuilder(
+        valueListenable: _phone,
+        builder: (_, v, _) => GradientButton(
+          label: i18n.t('send_otp'),
+          icon: Icons.sms_rounded,
+          loading: _busy,
+          onPressed: v.text.length == 10 ? _send : null,
+        ),
       ),
     ],
   );
 
   /// "Continue with Google" above the phone form, with an "or" divider.
-  Widget _googleStep(I18n i18n, TextTheme text) {
+  Widget _googleStep(I18n i18n, TextTheme text, {required bool divider}) {
     final line = Expanded(
       child: Divider(color: AppColors.muted.withValues(alpha: 0.25)),
     );
@@ -225,21 +240,23 @@ class _LoginScreenState extends State<LoginScreen> {
           loading: _busy,
           onPressed: () => _run(GoogleAuth.signIn),
         ),
-        const SizedBox(height: 18),
-        Row(
-          children: [
-            line,
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                i18n.t('or_phone'),
-                style: text.bodySmall?.copyWith(color: AppColors.muted),
+        if (divider) ...[
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              line,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  i18n.t('or_phone'),
+                  style: text.bodySmall?.copyWith(color: AppColors.muted),
+                ),
               ),
-            ),
-            line,
-          ],
-        ),
-        const SizedBox(height: 18),
+              line,
+            ],
+          ),
+          const SizedBox(height: 18),
+        ],
       ],
     );
   }

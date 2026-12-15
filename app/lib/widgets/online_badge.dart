@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../theme.dart';
+import 'shimmer.dart';
 
 /// "● 128 online · 40 talking now", with a pulsing live dot. [compact] shows
 /// only icons and numbers ("● 128  📞 40"); tapping it explains them.
@@ -30,7 +31,11 @@ class OnlineBadge extends StatelessWidget {
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 300),
       child: online == null
-          ? const SizedBox(height: 34)
+          // Until the first count comes: a pill of the same size.
+          ? Shimmer(
+              key: const ValueKey('loading'),
+              child: Bone(width: compact ? 72 : 150, height: 34, radius: 20),
+            )
           : Container(
               key: const ValueKey('badge'),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),

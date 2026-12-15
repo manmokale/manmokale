@@ -9,6 +9,7 @@ import '../services/session.dart';
 import '../theme.dart';
 import 'fancy.dart';
 import 'people_section.dart' show PublicPerson;
+import 'shimmer.dart';
 
 /// One person I talked to lately.
 class RecentCall {
@@ -34,6 +35,7 @@ class RecentCallsRow extends StatefulWidget {
 
 class RecentCallsRowState extends State<RecentCallsRow> {
   List<RecentCall> _calls = [];
+  bool _loaded = false; // the first answer came (shimmer until then)
   bool _wasBusy = false;
 
   @override
@@ -48,6 +50,7 @@ class RecentCallsRowState extends State<RecentCallsRow> {
       final d = await context.read<Session>().api.get('/v1/me/recent-calls');
       if (!mounted) return;
       setState(() {
+        _loaded = true;
         _calls = [
           for (final c in d['calls'] ?? const [])
             RecentCall(Map<String, dynamic>.from(c)),
@@ -55,6 +58,7 @@ class RecentCallsRowState extends State<RecentCallsRow> {
       });
     } catch (_) {
       // Keep what we have.
+      if (mounted && !_loaded) setState(() => _loaded = true);
     }
   }
 
@@ -142,6 +146,40 @@ class RecentCallsRowState extends State<RecentCallsRow> {
       });
     }
     _wasBusy = busy;
+    if (!_loaded) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SectionLabel(i18n.t('recent_calls')),
+            SizedBox(
+              height: 92,
+              child: Shimmer(
+                child: Row(
+                  children: [
+                    for (var i = 0; i < 5; i++)
+                      const Padding(
+                        padding: EdgeInsets.only(right: 14),
+                        child: SizedBox(
+                          width: 64,
+                          child: Column(
+                            children: [
+                              Bone.circle(58),
+                              SizedBox(height: 8),
+                              Bone(width: 40, height: 10),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     if (_calls.isEmpty) return const SizedBox.shrink();
     final text = Theme.of(context).textTheme;
 

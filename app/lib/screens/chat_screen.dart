@@ -14,6 +14,7 @@ import '../widgets/paid_call.dart';
 import '../widgets/fancy.dart';
 import '../widgets/gift_sheet.dart';
 import 'wallet_screen.dart';
+import '../widgets/shimmer.dart';
 
 /// Text chat with one friend.
 class ChatScreen extends StatefulWidget {
@@ -204,9 +205,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return Scaffold(
         appBar: AppBar(automaticallyImplyLeading: widget.onClose == null),
         body: Center(
-          child: fs.loaded
-              ? Text(i18n.t('not_friends'))
-              : const CircularProgressIndicator(),
+          child: fs.loaded ? Text(i18n.t('not_friends')) : const BoneChat(),
         ),
       );
     }
@@ -314,7 +313,9 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(
         children: [
           Expanded(
-            child: msgs.isEmpty
+            child: fs.threads[widget.friendId] == null
+                ? const BoneChat()
+                : msgs.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32),

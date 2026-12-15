@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Shows a profile photo full screen: pinch or double-tap to zoom, drag to
@@ -80,8 +81,8 @@ class _PhotoViewState extends State<_PhotoView>
                 maxScale: 5,
                 onInteractionStart: (_) => _anim.stop(),
                 child: Center(
-                  child: Image.network(
-                    widget.url,
+                  child: Image(
+                    image: CachedNetworkImageProvider(widget.url),
                     fit: BoxFit.contain,
                     filterQuality: FilterQuality.medium,
                     loadingBuilder: (_, child, progress) => progress == null

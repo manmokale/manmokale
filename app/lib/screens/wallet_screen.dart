@@ -7,6 +7,7 @@ import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
 import 'dummy_checkout.dart';
+import '../widgets/shimmer.dart';
 
 /// Balance, add money, and the transaction history.
 class WalletScreen extends StatefulWidget {
@@ -202,6 +203,8 @@ class _WalletScreenState extends State<WalletScreen> {
                         child: ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: [
+                            if (!wallet.loaded)
+                              const BoneList(count: 5, trailing: true),
                             if (wallet.loaded && wallet.history.isEmpty) empty,
                             ...txs,
                           ],
@@ -232,6 +235,7 @@ class _WalletScreenState extends State<WalletScreen> {
                 children: [
                   historyTitle,
                   const SizedBox(height: 8),
+                  if (!wallet.loaded) const BoneList(count: 5, trailing: true),
                   if (wallet.loaded && wallet.history.isEmpty) empty,
                   ...txs,
                 ],

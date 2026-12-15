@@ -11,6 +11,7 @@ import '../screens/person_screen.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
+import 'shimmer.dart';
 
 /// A public profile: anyone can call them, at their rate, while they take calls.
 class PublicPerson {
@@ -59,6 +60,7 @@ class PeopleSection extends StatefulWidget {
 
 class PeopleSectionState extends State<PeopleSection> {
   List<PublicPerson> _people = [];
+  bool _loaded = false; // the first answer came (shimmer until then)
   Timer? _poll;
 
   @override
@@ -81,6 +83,7 @@ class PeopleSectionState extends State<PeopleSection> {
       final d = await context.read<Session>().api.get('/v1/people');
       if (!mounted) return;
       setState(() {
+        _loaded = true;
         _people = [
           for (final p in d['people'] ?? const [])
             PublicPerson(Map<String, dynamic>.from(p)),
@@ -88,6 +91,7 @@ class PeopleSectionState extends State<PeopleSection> {
       });
     } catch (_) {
       // Keep what we have; the next poll tries again.
+      if (mounted && !_loaded) setState(() => _loaded = true);
     }
   }
 
@@ -106,7 +110,7 @@ class PeopleSectionState extends State<PeopleSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (_people.isEmpty) return const SizedBox.shrink();
+    if (_loaded && _people.isEmpty) return const SizedBox.shrink();
     final i18n = context.watch<I18n>();
     final text = Theme.of(context).textTheme;
     return Column(
@@ -139,17 +143,64 @@ class PeopleSectionState extends State<PeopleSection> {
             crossAxisSpacing: 14,
             mainAxisSpacing: 14,
           ),
-          itemCount: _people.length,
-          itemBuilder: (_, i) => _PersonCard(
-            person: _people[i],
-            onTap: () => _open(_people[i]),
-            onCall: () => _call(_people[i]),
-            onVideo: () => _call(_people[i], video: true),
-          ),
+          itemCount: _loaded ? _people.length : 2,
+          itemBuilder: (_, i) => !_loaded
+              ? const _PersonCardBones()
+              : _PersonCard(
+                  person: _people[i],
+                  onTap: () => _open(_people[i]),
+                  onCall: () => _call(_people[i]),
+                  onVideo: () => _call(_people[i], video: true),
+                ),
         ),
       ],
     );
   }
+}
+
+/// A person card's shape while the list loads.
+class _PersonCardBones extends StatelessWidget {
+  const _PersonCardBones();
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(16),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.78),
+      borderRadius: BorderRadius.circular(22),
+      border: Border.all(color: Colors.white.withValues(alpha: 0.9)),
+    ),
+    child: const Shimmer(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Bone.circle(56),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Bone(width: 120, height: 16),
+                    SizedBox(height: 8),
+                    Bone(width: 80, height: 12),
+                  ],
+                ),
+              ),
+              Bone(width: 64, height: 26, radius: 20),
+            ],
+          ),
+          SizedBox(height: 16),
+          Bone(height: 12),
+          SizedBox(height: 8),
+          FractionallySizedBox(widthFactor: 0.6, child: Bone(height: 12)),
+          Spacer(),
+          Bone(height: 40, radius: 20),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PersonCard extends StatelessWidget {

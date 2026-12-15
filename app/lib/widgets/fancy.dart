@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -295,7 +296,7 @@ class GradientAvatar extends StatelessWidget {
           // the circle and covers it fully whatever its aspect ratio.
           image: hasPhoto
               ? DecorationImage(
-                  image: NetworkImage(imageUrl!),
+                  image: CachedNetworkImageProvider(imageUrl!),
                   fit: BoxFit.cover,
                   onError: (_, _) {}, // keep the gradient if it can't load
                 )

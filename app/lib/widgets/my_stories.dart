@@ -11,6 +11,7 @@ import '../services/stories.dart';
 import '../theme.dart';
 import 'fancy.dart';
 import 'story_viewer.dart';
+import 'shimmer.dart';
 
 /// My stories on my profile: add a photo, see who viewed each, delete.
 class MyStoriesCard extends StatefulWidget {
@@ -168,7 +169,21 @@ class _MyStoriesCardState extends State<MyStoriesCard> {
           ),
           const SizedBox(height: 14),
           if (stories == null)
-            const Center(child: CircularProgressIndicator())
+            Shimmer(
+              child: Row(
+                children: [
+                  for (var i = 0; i < 3; i++) ...[
+                    if (i > 0) const SizedBox(width: 10),
+                    const Expanded(
+                      child: AspectRatio(
+                        aspectRatio: 9 / 16,
+                        child: Bone(radius: 14),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            )
           else
             StoryGrid(stories: stories, onOpen: _open, leading: add),
         ],

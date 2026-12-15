@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -15,6 +16,8 @@ import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
 import 'chat_screen.dart';
+import '../widgets/shimmer.dart';
+import '../widgets/confirm.dart';
 
 /// Someone's profile: who they are, their rate, a call button and their
 /// stories. Open to anyone when public, and to friends always.
@@ -131,7 +134,17 @@ class _PersonScreenState extends State<PersonScreen> {
         );
       case 'outgoing':
         button = OutlinedButton.icon(
-          onPressed: _busy ? null : () => _friendAction(() => fs.remove(p.id)),
+          onPressed: _busy
+              ? null
+              : () async {
+                  if (await confirm(
+                    context,
+                    i18n.t('cancel_request_confirm', {'name': p.name}),
+                    action: i18n.t('cancel_request'),
+                  )) {
+                    _friendAction(() => fs.remove(p.id));
+                  }
+                },
           style: OutlinedButton.styleFrom(minimumSize: size),
           icon: const Icon(Icons.hourglass_top_rounded),
           label: Text('${i18n.t('friend_requested')} · ${i18n.t('cancel')}'),
@@ -171,10 +184,10 @@ class _PersonScreenState extends State<PersonScreen> {
       final private =
           _error is ApiException &&
           (_error as ApiException).code == 'profile_private';
-      body = Center(
-        child: _error == null
-            ? const CircularProgressIndicator()
-            : Padding(
+      body = _error == null
+          ? const SingleChildScrollView(child: BoneProfile())
+          : Center(
+              child: Padding(
                 padding: const EdgeInsets.all(32),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -193,7 +206,7 @@ class _PersonScreenState extends State<PersonScreen> {
                   ],
                 ),
               ),
-      );
+            );
     } else {
       final hasPhoto = (p.avatarUrl ?? '').isNotEmpty;
       body = RefreshIndicator(
@@ -434,8 +447,8 @@ class _Thumb extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.network(
-              story.url,
+            Image(
+              image: CachedNetworkImageProvider(story.url),
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) =>
                   const Icon(Icons.broken_image_rounded, color: Colors.white),

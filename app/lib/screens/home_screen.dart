@@ -44,12 +44,25 @@ class _HomeScreenState extends State<HomeScreen> {
     _langs = List.of(context.read<Session>().me!.languages);
     context.read<Session>().shareLocation();
     context.read<WalletService>().refresh().catchError((_) {});
-    context.read<FriendsService>().refresh().catchError((_) {});
+    // The online count and my "take calls" setting show at the top: fetch
+    // them now (the socket's first push can lag), retrying a failed load.
+    context.read<Presence>().refresh();
+    _loadFriends();
     final calls = context.read<CallService>();
     _updates = Updater.watch(() => mounted && !calls.busy && !_opening);
   }
 
   Timer? _updates;
+
+  Future<void> _loadFriends([int attempt = 0]) async {
+    try {
+      await context.read<FriendsService>().refresh();
+    } catch (_) {
+      if (!mounted || attempt >= 4) return;
+      await Future.delayed(Duration(seconds: 2 << attempt));
+      if (mounted) _loadFriends(attempt + 1);
+    }
+  }
 
   @override
   void dispose() {

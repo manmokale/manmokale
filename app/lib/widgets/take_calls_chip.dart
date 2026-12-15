@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../theme.dart';
+import 'shimmer.dart';
 
 /// A pill switch for "Take calls": when on, friends (and anyone, with a
 /// public profile) can call me. Sits next to the online count on Home.
@@ -37,7 +38,12 @@ class _TakeCallsChipState extends State<TakeCallsChip>
   Widget build(BuildContext context) {
     final fs = context.watch<FriendsService>();
     final i18n = context.watch<I18n>();
-    if (!fs.loaded) return const SizedBox.shrink();
+    // Until my setting loads: a pill of the same size.
+    if (!fs.loaded) {
+      return Shimmer(
+        child: Bone(width: widget.compact ? 72 : 130, height: 36, radius: 20),
+      );
+    }
     final on = fs.callsOpen;
     if (on && _spin.isAnimating) {
       _spin.stop();

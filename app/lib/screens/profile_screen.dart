@@ -1,5 +1,6 @@
-import 'dart:typed_data';
+import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +20,7 @@ import 'call_screen.dart' show formatDuration;
 import 'crop_screen.dart';
 import 'language_screen.dart';
 import 'stats_screen.dart';
+import '../widgets/shimmer.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
@@ -51,6 +53,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   /// The Profile tab opens read-only; first-time setup is a form at once.
   late bool _editing = !widget.tab;
+
+  // Editing on the Profile tab saves as you go (first-time setup has a Save
+  // button: everything is needed before going on). Typing waits for a pause.
+  Timer? _typing;
+  bool _saving = false, _saveAgain = false;
+  String _status = ''; // '', 'saving' or 'saved'
 
   // Talk and earning stats, shown on the Profile tab.
   Future<Map<String, dynamic>>? _stats;
@@ -88,6 +96,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   @override
   void dispose() {
     _calls?.removeListener(_onCall);
+    _typing?.cancel();
     _name.dispose();
     _bio.dispose();
     super.dispose();
@@ -106,10 +115,79 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _cancelEdit() => setState(() {
-    _loadFields();
-    _editing = false;
-  });
+  /// A field changed: on the Profile tab, save it (typing: after a pause).
+  void _changed({bool typing = false}) {
+    setState(() {});
+    if (!widget.tab) return;
+    _typing?.cancel();
+    if (typing) {
+      _typing = Timer(const Duration(milliseconds: 900), _autosave);
+    } else {
+      _autosave();
+    }
+  }
+
+  /// Sends what changed. One save at a time; changes made meanwhile follow.
+  Future<void> _autosave() async {
+    _typing?.cancel();
+    if (!_ready || !mounted) return;
+    if (_saving) {
+      _saveAgain = true;
+      return;
+    }
+    final i18n = context.read<I18n>();
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _saving = true;
+      _status = 'saving';
+    });
+    try {
+      final me = session.me!;
+      final name = _name.text.trim();
+      if (name != me.displayName ||
+          _gender != me.gender ||
+          _birthYear != me.birthYear ||
+          !listEquals(_langs, me.languages)) {
+        await session.saveProfile(
+          name: name,
+          gender: _gender!,
+          birthYear: _birthYear!,
+          languages: List.of(_langs),
+          uiLanguage: i18n.lang ?? 'en',
+        );
+      }
+      final bio = _bio.text.trim();
+      final now = session.me!;
+      if (bio != now.bio) {
+        await session.saveTalk(
+          public: now.publicProfile,
+          rate: now.ratePerMinute,
+          bio: bio,
+        );
+      }
+      _status = 'saved';
+    } catch (e) {
+      _status = '';
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    } finally {
+      _saving = false;
+      if (mounted) setState(() {});
+      if (_saveAgain) {
+        _saveAgain = false;
+        _autosave();
+      }
+    }
+  }
+
+  /// Back to the profile view, sending any change still waiting.
+  void _doneEdit() {
+    if (_typing?.isActive ?? false) _autosave();
+    setState(() {
+      _editing = false;
+      _status = '';
+    });
+  }
 
   bool get _ready =>
       _name.text.trim().isNotEmpty &&
@@ -284,7 +362,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               prefixIcon: Icon(Icons.person_rounded),
               counterText: '',
             ),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) => _changed(typing: true),
+            onSubmitted: (_) => _autosave(),
           ),
           const SizedBox(height: 20),
           SectionLabel(i18n.t('talk_bio')),
@@ -297,6 +376,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               prefixIcon: const Icon(Icons.format_quote_rounded),
               hintText: i18n.t('talk_bio_hint'),
             ),
+            onChanged: (_) => _changed(typing: true),
           ),
           const SizedBox(height: 12),
           SectionLabel(i18n.t('gender')),
@@ -312,7 +392,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     label: i18n.t('gender_$g'),
                     icon: icon,
                     selected: _gender == g,
-                    onTap: () => setState(() => _gender = g),
+                    onTap: () {
+                      if (_gender == g) return;
+                      _gender = g;
+                      _changed();
+                    },
                   ),
                 ),
                 if (g != 'other') const SizedBox(width: 10),
@@ -334,7 +418,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               for (var y = thisYear - 18; y >= thisYear - 80; y--)
                 DropdownMenuItem(value: y, child: Text('$y')),
             ],
-            onChanged: (v) => setState(() => _birthYear = v),
+            onChanged: (v) {
+              _birthYear = v;
+              _changed();
+            },
           ),
         ],
       ),
@@ -352,13 +439,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 FilterChip(
                   label: Text(l.native),
                   selected: _langs.contains(l.code),
-                  onSelected: (on) => setState(() {
-                    if (on && _langs.length < 5) {
-                      _langs.add(l.code);
-                    } else {
-                      _langs.remove(l.code);
+                  onSelected: (on) {
+                    if (on && _langs.length >= 5) return;
+                    // Saved as you go, so the last one stays.
+                    if (!on && widget.tab && _langs.length == 1) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(i18n.t('one_language_needed'))),
+                      );
+                      return;
                     }
-                  }),
+                    on ? _langs.add(l.code) : _langs.remove(l.code);
+                    _changed();
+                  },
                 ),
             ],
           ),
@@ -377,19 +469,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
         body: _view(i18n, text, avatar(96)),
       );
     }
-    final actions = widget.tab
-        ? Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    // The Profile tab saves as you go: no buttons, a way back and a status.
+    final Widget actions = widget.tab ? const SizedBox.shrink() : save;
+    final header = widget.tab
+        ? Row(
             children: [
-              save,
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: _busy ? null : _cancelEdit,
-                child: Text(i18n.t('cancel')),
+              IconButton(
+                tooltip: i18n.t('edit_profile'),
+                onPressed: _doneEdit,
+                icon: const Icon(Icons.arrow_back_rounded),
               ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  i18n.t('edit_profile'),
+                  style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: _status.isEmpty
+                    ? const SizedBox.shrink()
+                    : Row(
+                        key: ValueKey(_status),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _status == 'saving'
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(
+                                  Icons.check_circle_rounded,
+                                  size: 16,
+                                  color: Color(0xFF12A579),
+                                ),
+                          const SizedBox(width: 6),
+                          Text(
+                            i18n.t(_status),
+                            style: text.labelLarge?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+              ),
+              const SizedBox(width: 8),
             ],
           )
-        : save;
+        : null;
 
     final wide = widget.tab && MediaQuery.sizeOf(context).width >= kWideLayout;
     final Widget content;
@@ -399,6 +530,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
           children: [
+            if (header != null) ...[header, const SizedBox(height: 16)],
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -427,6 +559,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
           children: [
+            if (header != null) ...[header, const SizedBox(height: 8)],
             photo,
             const SizedBox(height: 24),
             basics,
@@ -538,7 +671,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
           right: 10,
           child: IconButton.filledTonal(
             tooltip: i18n.t('edit_profile'),
-            onPressed: () => setState(() => _editing = true),
+            onPressed: () => setState(() {
+              _loadFields(); // fresh from the server's copy
+              _editing = true;
+            }),
             icon: const Icon(Icons.edit_rounded, size: 20),
           ),
         ),
@@ -631,8 +767,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
             flushTop: wide && !earnings,
           );
         }
-        // Loading shows nothing; a failure says so once (on the stats part).
-        if (!snap.hasError || earnings) return const SizedBox.shrink();
+        // Loading shows the shapes; a failure says so once (on the stats part).
+        if (!snap.hasError) return BoneStats(big: !earnings);
+        if (earnings) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.only(top: 16),
           child: GlassCard(

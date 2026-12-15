@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -93,7 +94,7 @@ class _StoryViewerState extends State<StoryViewer>
     widget.onSeen?.call(_story);
     // Fetch the next one meanwhile, so tapping on is instant.
     if (_i + 1 < _stories.length) {
-      precacheImage(NetworkImage(_stories[_i + 1].url), context);
+      precacheImage(CachedNetworkImageProvider(_stories[_i + 1].url), context);
     }
   }
 
@@ -181,8 +182,8 @@ class _StoryViewerState extends State<StoryViewer>
         fit: StackFit.expand,
         children: [
           Positioned.fill(
-            child: Image.network(
-              story.url,
+            child: Image(
+              image: CachedNetworkImageProvider(story.url),
               key: ValueKey(story.id),
               fit: BoxFit.cover,
               frameBuilder: (_, child, frame, _) {
