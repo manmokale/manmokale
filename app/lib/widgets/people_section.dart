@@ -206,9 +206,7 @@ class _PersonCardBones extends StatelessWidget {
                   children: [
                     Bone(width: 120, height: 16),
                     SizedBox(height: 8),
-                    Bone(width: 80, height: 12),
-                    SizedBox(height: 6),
-                    Bone(width: 110, height: 10),
+                    Bone(width: 110, height: 12),
                   ],
                 ),
               ),
@@ -272,16 +270,6 @@ class _PersonCard extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        if (p.age > 0) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            i18n.t('age_years', {'age': p.age}),
-                            style: text.bodySmall?.copyWith(
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
                         if (p.languages.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
