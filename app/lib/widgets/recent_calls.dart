@@ -7,6 +7,7 @@ import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
+import 'edge_fade.dart';
 import 'fancy.dart';
 import 'people_section.dart' show PublicPerson, presenceColor;
 import 'shimmer.dart';
@@ -191,13 +192,8 @@ class RecentCallsRowState extends State<RecentCallsRow> {
           SectionLabel(i18n.t('recent_calls'), big: true),
           // Sized by its items, not a fixed height: larger system font
           // sizes make the name and time taller.
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 14,
-              children: [for (final c in _calls) _item(context, i18n, text, c)],
-            ),
+          FadingRow(
+            children: [for (final c in _calls) _item(context, i18n, text, c)],
           ),
         ],
       ),

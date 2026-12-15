@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../screens/person_screen.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
-import 'fancy.dart';
+import 'edge_fade.dart';
 import 'people_section.dart' show PublicPerson;
 import 'recent_calls.dart' show PersonBubble, timeAgo;
 
@@ -55,31 +55,29 @@ class NewPeopleRowState extends State<NewPeopleRow> {
   Widget build(BuildContext context) {
     if (_people.isEmpty) return const SizedBox.shrink();
     final i18n = context.watch<I18n>();
-    return Padding(
-      padding: const EdgeInsets.only(top: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SectionLabel(i18n.t('new_people'), big: true),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 14,
-              children: [
-                for (final p in _people)
-                  PersonBubble(
-                    person: p,
-                    subtitle: p.joinedAt == null
-                        ? ''
-                        : timeAgo(i18n, p.joinedAt!),
-                    onTap: () => _open(p),
-                  ),
-              ],
-            ),
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // The same heading as "Talk to someone" below.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 36, 4, 14),
+          child: Text(
+            i18n.t('new_people'),
+            style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
-        ],
-      ),
+        ),
+        FadingRow(
+          children: [
+            for (final p in _people)
+              PersonBubble(
+                person: p,
+                subtitle: p.joinedAt == null ? '' : timeAgo(i18n, p.joinedAt!),
+                onTap: () => _open(p),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

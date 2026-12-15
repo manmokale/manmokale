@@ -234,8 +234,9 @@ class _HomeScreenState extends State<HomeScreen> {
     final Widget body = wide
         // Desktop: the call side on the left, who to talk to on the right.
         ? Frame(
+            padding: EdgeInsets.zero,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -249,7 +250,6 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 16),
                           _hero(i18n, text),
                           RecentCallsRow(key: _recent),
-                          NewPeopleRow(key: _new),
                         ],
                       ),
                     ),
@@ -262,15 +262,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                NewPeopleRow(key: _new),
                 PeopleSection(key: _people, wide: true),
               ],
             ),
           )
         : Frame(
             maxWidth: kColumnWidth,
+            padding: EdgeInsets.zero,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
               children: [
                 online,
                 const SizedBox(height: 16),

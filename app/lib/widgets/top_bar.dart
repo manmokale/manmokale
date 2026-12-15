@@ -24,19 +24,26 @@ const kColumnWidth = 640.0;
 
 /// Centres [child] in the shared frame with the shared side padding.
 class Frame extends StatelessWidget {
-  const Frame({super.key, required this.child, this.maxWidth = kFrameWidth});
+  const Frame({
+    super.key,
+    required this.child,
+    this.maxWidth = kFrameWidth,
+    this.padding = const EdgeInsets.symmetric(horizontal: 20),
+  });
   final Widget child;
   final double maxWidth;
+
+  /// Space around the child. A scroll view clips at its own edges: give it
+  /// none here and put the space inside it instead, so glows and shadows
+  /// near the sides aren't cut.
+  final EdgeInsets padding;
 
   @override
   Widget build(BuildContext context) => Align(
     alignment: Alignment.topCenter,
     child: ConstrainedBox(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        child: child,
-      ),
+      child: Padding(padding: padding, child: child),
     ),
   );
 }
