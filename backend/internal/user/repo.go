@@ -32,6 +32,10 @@ type Profile struct {
 	// Video calls: whether I take them, and their own rate.
 	VideoCalls         bool  `json:"video_calls"`
 	VideoRatePerMinute int64 `json:"video_rate_per_minute"`
+	// Terms: the version I accepted, the current one, and whether that's it.
+	TermsVersion  int  `json:"terms_version"`
+	TermsCurrent  int  `json:"terms_current"`
+	TermsAccepted bool `json:"terms_accepted"`
 }
 
 // MatchProfile is the server's view of a user when they ask for a match.
@@ -68,6 +72,8 @@ type Repo struct {
 	Pool *pgxpool.Pool
 	// AvatarBase turns a stored object key into a public URL ("" = no avatars).
 	AvatarBase string
+	// TermsVersion is the current terms and conditions version.
+	TermsVersion int
 }
 
 func (r *Repo) avatarURL(key *string) string {
@@ -123,12 +129,12 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
 		SELECT u.id, COALESCE(u.phone, ''), u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
-		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute,
+		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute, u.terms_version,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
 		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar,
-			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.Languages)
+			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.TermsVersion, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -143,7 +149,17 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	}
 	p.ProfileComplete = p.DisplayName != "" && p.Gender != "" && p.BirthYear > 0 && len(p.Languages) > 0
 	p.AvatarURL = r.avatarURL(avatar)
+	p.TermsCurrent = r.TermsVersion
+	p.TermsAccepted = p.TermsVersion >= r.TermsVersion
 	return &p, nil
+}
+
+// AcceptTerms records that id accepted terms version v (never goes back).
+func (r *Repo) AcceptTerms(ctx context.Context, id string, v int) error {
+	_, err := r.Pool.Exec(ctx, `
+		UPDATE users SET terms_version = $2, terms_accepted_at = now()
+		WHERE id = $1 AND terms_version < $2`, id, v)
+	return err
 }
 
 type ProfileUpdate struct {

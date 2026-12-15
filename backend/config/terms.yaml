@@ -1,0 +1,135 @@
+# Terms and conditions, shown before login and accepted there.
+#
+# - Edit the text freely: it reaches the app with the next deploy.
+# - Raise `version` when the change matters: everyone is asked to accept the
+#   new terms the next time they open the app.
+# - {placeholders} are filled in from config.yaml, so the numbers here always
+#   match the app: {app}, {min_age}, {talk_cut}, {talk_keep}, {gift_cut},
+#   {gift_keep} (percentages).
+# - A language without its own text gets the default language's.
+version: 1
+updated: "2026-12-15"
+default_language: en
+
+languages:
+  en:
+    title: "Terms and Conditions"
+    intro: |
+      Welcome to {app}. These terms are an agreement between you and {app}
+      about using the app and its website. Please read them carefully. By
+      tapping "I agree" and creating or using an account, you accept these
+      terms. If you do not agree, please do not use {app}.
+    sections:
+      - heading: "1. Who can use {app}"
+        body: |
+          You must be at least {min_age} years old to use {app}. By using it you
+          confirm that you are {min_age} or older and that the details you give
+          us (such as your birth year) are true.
+
+          One person may hold one account. You are responsible for everything
+          done from your account, so keep your phone and login private.
+
+      - heading: "2. What {app} is"
+        body: |
+          {app} connects you with other people for voice and video
+          conversations: strangers matched by language and preference, friends
+          you add, and people with a public profile. {app} is a place to talk.
+          It is not a dating, escort, medical, legal or counselling service.
+
+          We do not check who other users are. Be careful about what you share,
+          and never share passwords, OTPs, bank details or your home address
+          with anyone you meet on {app}.
+
+      - heading: "3. How you must behave"
+        body: |
+          Be respectful. You must not:
+          • harass, threaten, bully or abuse anyone, or use hate speech;
+          • show or ask for sexual content, nudity, or anything involving minors;
+          • cheat people out of money, send spam, or promote anything without
+            our permission;
+          • pretend to be someone else, or lie about your age;
+          • record, screenshot or share another person's call or messages
+            without their consent;
+          • break any law of India or of the place where you are.
+
+          You can block and report people from inside the app.
+          We review reports and may warn, suspend or remove accounts that break
+          these rules, with or without notice.
+
+      - heading: "4. Calls and privacy"
+        body: |
+          Calls go directly between the two phones where possible. {app} does
+          not record the audio or video of your calls. We keep information
+          about calls (who talked, when and for how long) to run the service,
+          handle payments and keep people safe.
+
+          When you report someone, we may look at the information about that
+          call and your messages with that person to review the report.
+
+          We use your approximate location only for "nearby" matching, and we
+          never show it to other users. We collect your phone number or Google
+          account to log you in, and the profile details you choose to give.
+
+      - heading: "5. Wallet, paid calls and gifts"
+        body: |
+          You can add money to your {app} wallet and spend it on paid calls and
+          gifts. Money in the wallet can only be used inside {app}. It is not a
+          bank account and does not earn interest.
+
+          A paid call costs the rate per minute shown before you call, for
+          every minute started. A video call may have a different rate from a
+          voice call. The call ends when your wallet cannot pay for the next
+          minute.
+
+          If you take paid calls or receive gifts, the amounts shown to you
+          during a call or a chat are the full amounts the other person paid.
+          {app} keeps a platform fee: {talk_cut}% of paid call earnings and
+          {gift_cut}% of gifts. You receive the rest ({talk_keep}% of call
+          earnings and {gift_keep}% of gifts), which is the amount credited to
+          your wallet.
+
+          Payments are made through our payment partner. Money added to the
+          wallet and money spent on calls or gifts is not refundable, except
+          where the law requires it or where we find a charge was made in
+          error. Write to us within 7 days if you think a charge was wrong.
+
+      - heading: "6. Your content"
+        body: |
+          You own the photos, stories, bio and messages you post. You allow
+          {app} to store and show them to the people the app shows them to (for
+          example, your profile photo to people you talk with, and stories to
+          people who can see your profile). Stories disappear after a day.
+
+          Do not post anything you do not have the right to share. We may
+          remove content that breaks these terms.
+
+      - heading: "7. Ending your account"
+        body: |
+          You can stop using {app} at any time. We may suspend or close your
+          account if you break these terms, if the law requires it, or to
+          protect other users. Money in the wallet of an account closed for
+          breaking these terms may be forfeited.
+
+      - heading: "8. Our responsibility"
+        body: |
+          We work to keep {app} running and safe, but it is provided "as is".
+          Calls can drop and features can change or stop. We are not
+          responsible for what other users say or do, on or off {app}.
+
+          To the extent the law allows, {app}'s total responsibility to you for
+          any claim is limited to the amount you paid to {app} in the 3 months
+          before the claim.
+
+      - heading: "9. Changes to these terms"
+        body: |
+          We may update these terms. When a change matters, the app will show
+          you the new terms and ask you to accept them before you continue.
+          If you do not accept them, please stop using {app}.
+
+      - heading: "10. Law and disputes"
+        body: |
+          These terms are governed by the laws of India. Any dispute will be
+          handled by the courts of India.
+
+          For questions or complaints, contact us through the website where you
+          use {app}, or report the problem from inside the app.

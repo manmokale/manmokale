@@ -56,6 +56,10 @@ type Config struct {
 		DefaultLanguage string `yaml:"default_language"`
 	} `yaml:"i18n"`
 
+	Terms struct {
+		File string `yaml:"file"`
+	} `yaml:"terms"`
+
 	Billing billing.Config `yaml:"billing"`
 
 	// Wallet: top-ups through a payment gateway and paid gifts in calls.
@@ -76,6 +80,8 @@ type Storage struct {
 	PublicURL string `yaml:"public_url"`
 	// MaxAvatarBytes caps an upload (the app resizes before uploading).
 	MaxAvatarBytes int64 `yaml:"max_avatar_bytes"`
+	// MaxMediaBytes caps a chat video (photos and voice notes are smaller).
+	MaxMediaBytes int64 `yaml:"max_media_bytes"`
 	// CreateBucket makes the bucket (public read) if missing. Dev only:
 	// production credentials are scoped to an existing bucket.
 	CreateBucket bool `yaml:"create_bucket"`
@@ -177,12 +183,18 @@ func (c *Config) validate() error {
 	if c.Storage.MaxAvatarBytes <= 0 {
 		c.Storage.MaxAvatarBytes = 5 << 20
 	}
+	if c.Storage.MaxMediaBytes <= 0 {
+		c.Storage.MaxMediaBytes = 50 << 20
+	}
 	c.Storage.PublicURL = strings.TrimRight(c.Storage.PublicURL, "/")
 	if c.Calls.LongCallSeconds <= 0 {
 		c.Calls.LongCallSeconds = 600
 	}
 	if c.Users.MinAge <= 0 {
 		c.Users.MinAge = 18
+	}
+	if c.Terms.File == "" {
+		c.Terms.File = "config/terms.yaml"
 	}
 	if c.I18n.DefaultLanguage == "" {
 		c.I18n.DefaultLanguage = "en"

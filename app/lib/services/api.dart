@@ -28,17 +28,23 @@ class Api {
   Future<dynamic> put(String path, [Object? body]) => _send('PUT', path, body);
   Future<dynamic> delete(String path) => _send('DELETE', path);
 
-  /// Uploads a file as multipart field "file".
-  Future<dynamic> upload(String path, List<int> bytes, String filename) async {
+  /// Uploads a file as multipart field "file", with any [fields] beside it.
+  /// Videos take a while on mobile data: pass a longer [timeout].
+  Future<dynamic> upload(
+    String path,
+    List<int> bytes,
+    String filename, {
+    Map<String, String> fields = const {},
+    Duration timeout = const Duration(seconds: 60),
+  }) async {
     final req = http.MultipartRequest('POST', AppConfig.http(path))
+      ..fields.addAll(fields)
       ..files.add(
         http.MultipartFile.fromBytes('file', bytes, filename: filename),
       );
     if (token != null) req.headers['Authorization'] = 'Bearer $token';
     return _decode(
-      await http.Response.fromStream(
-        await req.send().timeout(const Duration(seconds: 60)),
-      ),
+      await http.Response.fromStream(await req.send().timeout(timeout)),
     );
   }
 

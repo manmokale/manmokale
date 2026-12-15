@@ -5,10 +5,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../config.dart';
+import '../services/api.dart';
 import '../services/google_auth.dart';
 import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../services/session.dart';
+import 'terms_screen.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
@@ -29,6 +31,86 @@ class _LoginScreenState extends State<LoginScreen> {
   StreamSubscription<String>? _google;
   bool _googleReady = false; // the web button renders only after init
 
+  // The terms must be accepted before logging in; the login sends the
+  // version accepted, and the server records it.
+  TermsDoc? _terms;
+  bool _agreed = false;
+
+  Future<void> _loadTerms() async {
+    try {
+      final t = await TermsDoc.fetch(
+        context.read<Session>().api,
+        context.read<I18n>().lang,
+      );
+      if (mounted) setState(() => _terms = t);
+    } catch (_) {
+      // Login still works: the terms are then asked for right after it.
+    }
+  }
+
+  void _needAgree() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(context.read<I18n>().t('terms_need_agree'))),
+    );
+  }
+
+  Future<void> _openTerms() => Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (ctx) => TermsScreen(
+        terms: _terms,
+        onAccept: (t) async {
+          setState(() {
+            _terms = t;
+            _agreed = true;
+          });
+          Navigator.of(ctx).pop();
+        },
+      ),
+    ),
+  );
+
+  Widget _termsRow(I18n i18n, TextTheme text) => InkWell(
+    borderRadius: BorderRadius.circular(12),
+    onTap: () => setState(() => _agreed = !_agreed),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Checkbox(
+            value: _agreed,
+            onChanged: (v) => setState(() => _agreed = v ?? false),
+          ),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                style: text.bodyMedium,
+                children: [
+                  TextSpan(text: '${i18n.t('terms_agree_prefix')} '),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: GestureDetector(
+                      onTap: _openTerms,
+                      child: Text(
+                        i18n.t('terms_link'),
+                        style: text.bodyMedium?.copyWith(
+                          color: AppColors.violet,
+                          fontWeight: FontWeight.w700,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppColors.violet,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -38,13 +120,23 @@ class _LoginScreenState extends State<LoginScreen> {
           .then((_) {
             if (!mounted) return;
             _google = GoogleAuth.idTokens.listen(
-              (t) => _run(() => context.read<Session>().googleLogin(t)),
+              (t) {
+                // Google's own web button can't be disabled: check here.
+                if (!_agreed) return _needAgree();
+                _run(
+                  () => context.read<Session>().googleLogin(
+                    t,
+                    terms: _terms?.version,
+                  ),
+                );
+              },
               onError: (_) {}, // closed or failed sheet: stay on this screen
             );
             setState(() => _googleReady = true);
           })
           .catchError((_) {});
     }
+    _loadTerms();
     // No socket before login: poll the public count instead.
     final presence = context.read<Presence>();
     presence.refresh();
@@ -76,13 +168,27 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _send() => _run(() async {
     final phone = _phone.text.trim();
-    final devCode = await context.read<Session>().requestOtp(phone);
-    if (devCode != null) _otp.text = devCode; // dev servers only
+    try {
+      final devCode = await context.read<Session>().requestOtp(phone);
+      if (devCode != null) _otp.text = devCode; // dev servers only
+    } on ApiException catch (e) {
+      // Sent again within the server's cooldown (back, then Send): the
+      // earlier OTP is still valid, so go on to enter it.
+      if (e.code != 'otp_cooldown' || !mounted) rethrow;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.read<I18n>().t('otp_already_sent'))),
+      );
+    }
     setState(() => _sentTo = phone);
   });
 
-  void _verify() =>
-      _run(() => context.read<Session>().verifyOtp(_sentTo!, _otp.text.trim()));
+  void _verify() => _run(
+    () => context.read<Session>().verifyOtp(
+      _sentTo!,
+      _otp.text.trim(),
+      terms: _terms?.version,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -139,6 +245,8 @@ class _LoginScreenState extends State<LoginScreen> {
                               key: const ValueKey('start'),
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
+                                _termsRow(i18n, text),
+                                const SizedBox(height: 12),
                                 if (GoogleAuth.supported &&
                                     (_googleReady || !GoogleAuth.usesWebButton))
                                   _googleStep(i18n, text, divider: _phoneLogin),
@@ -221,7 +329,7 @@ class _LoginScreenState extends State<LoginScreen> {
           label: i18n.t('send_otp'),
           icon: Icons.sms_rounded,
           loading: _busy,
-          onPressed: v.text.length == 10 ? _send : null,
+          onPressed: v.text.length == 10 && _agreed ? _send : null,
         ),
       ),
     ],
@@ -235,10 +343,14 @@ class _LoginScreenState extends State<LoginScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GoogleButton(
-          label: i18n.t('continue_with_google'),
-          loading: _busy,
-          onPressed: () => _run(GoogleAuth.signIn),
+        AnimatedOpacity(
+          duration: const Duration(milliseconds: 200),
+          opacity: _agreed ? 1 : 0.45,
+          child: GoogleButton(
+            label: i18n.t('continue_with_google'),
+            loading: _busy,
+            onPressed: _agreed ? () => _run(GoogleAuth.signIn) : _needAgree,
+          ),
         ),
         if (divider) ...[
           const SizedBox(height: 18),

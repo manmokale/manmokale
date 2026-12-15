@@ -91,6 +91,32 @@ func (h *Handler) GetMe(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, p)
 }
 
+// AcceptTerms: POST /v1/me/terms {version}: I accept the current terms.
+// An older version (the terms changed meanwhile) is refused: show them again.
+func (h *Handler) AcceptTerms(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version int `json:"version"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if req.Version != h.Repo.TermsVersion {
+		httpx.Error(w, http.StatusConflict, "terms_outdated", "the terms have changed: read them again")
+		return
+	}
+	uid := httpx.UserID(r.Context())
+	if err := h.Repo.AcceptTerms(r.Context(), uid, req.Version); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	p, err := h.Repo.Profile(r.Context(), uid)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, p)
+}
+
 func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		DisplayName string   `json:"display_name"`

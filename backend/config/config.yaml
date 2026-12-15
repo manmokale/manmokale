@@ -52,6 +52,10 @@ i18n:
   strings_file: "config/strings.yaml"
   default_language: "en"
 
+# Terms and conditions (text and version): accepted before login.
+terms:
+  file: "config/terms.yaml"
+
 # ---------------------------------------------------------------------------
 # Monetization (future). Talk stats + earner eligibility are ALWAYS tracked;
 # charging and paying out only happen when enabled: true.
@@ -115,3 +119,4 @@ storage:
   bucket: manmokale-avatars
   public_url: ""            # browsers load <public_url>/<bucket>/<key>
   max_avatar_bytes: 5242880
+  max_media_bytes: 52428800  # chat videos

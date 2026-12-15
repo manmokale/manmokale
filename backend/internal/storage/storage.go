@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -66,6 +67,22 @@ func (s *Store) PutImage(ctx context.Context, prefix, userID string, data []byte
 	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{
 		ContentType:  contentType,
 		CacheControl: "public, max-age=31536000, immutable", // a new picture gets a new key
+	})
+	return key, err
+}
+
+// PutFile streams size bytes from r under <prefix>/<user>/<random><ext>
+// (chat videos and voice notes, too big to hold in memory) and returns the key.
+func (s *Store) PutFile(ctx context.Context, prefix, userID string, r io.Reader, size int64, contentType, ext string) (string, error) {
+	if s == nil {
+		return "", ErrDisabled
+	}
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	key := fmt.Sprintf("%s/%s/%s%s", prefix, userID, hex.EncodeToString(b), ext)
+	_, err := s.client.PutObject(ctx, s.bucket, key, r, size, minio.PutObjectOptions{
+		ContentType:  contentType,
+		CacheControl: "public, max-age=31536000, immutable",
 	})
 	return key, err
 }

@@ -136,13 +136,17 @@ class _GiftSheet extends StatelessWidget {
                 ),
               )
             else
-              GridView.count(
-                crossAxisCount: 4,
+              GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 0.82,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  // Tall enough for the tile's emoji, name and price at the
+                  // phone's font size, not a fixed shape that clips them.
+                  mainAxisExtent: _GiftTile.height(context),
+                ),
                 children: [
                   for (final g in wallet.gifts)
                     _GiftTile(
@@ -173,6 +177,18 @@ class _GiftTile extends StatelessWidget {
   final String name, price;
   final bool affordable;
   final VoidCallback onTap;
+
+  /// Padding, the emoji, the name and the price, with the phone's text scale.
+  static double height(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context);
+    return 16 +
+        4 +
+        2 +
+        6 +
+        scale.scale(34) * 1.3 +
+        scale.scale(12) * 1.4 +
+        scale.scale(13) * 1.4;
+  }
 
   @override
   Widget build(BuildContext context) => Material(

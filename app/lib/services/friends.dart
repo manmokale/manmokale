@@ -58,12 +58,26 @@ class ChatMsg {
     this.pending = false,
     this.failed = false,
     this.gift,
+    this.media,
+    this.localBytes,
+    this.filename,
   });
   int id;
   final String from, to, body;
 
   /// Set when the message is a gift: gift_id, emoji, price, net.
   final Map<String, dynamic>? gift;
+
+  /// Set when the message is a photo, video or voice note: kind
+  /// (image|video|voice), url, content_type, size, duration_ms, width, height.
+  /// Before it is uploaded there is no url: [localBytes] has the file.
+  Map<String, dynamic>? media;
+  Uint8List? localBytes;
+  final String? filename;
+
+  String? get mediaKind => media?['kind'] as String?;
+  String? get mediaUrl => media?['url'] as String?;
+  int get durationMs => (media?['duration_ms'] as num?)?.toInt() ?? 0;
   DateTime createdAt;
   DateTime? readAt;
   bool pending, failed;
@@ -78,6 +92,7 @@ class ChatMsg {
         ? null
         : DateTime.parse(j['read_at']).toLocal(),
     gift: j['gift'] == null ? null : Map<String, dynamic>.from(j['gift']),
+    media: j['media'] == null ? null : Map<String, dynamic>.from(j['media']),
   );
 }
 
@@ -274,6 +289,40 @@ class FriendsService extends ChangeNotifier {
     await _deliver(friendId, local);
   }
 
+  /// Sends a photo, video or voice note. It shows at once from [bytes] and
+  /// is uploaded behind it; a failed upload can be retried like a message.
+  Future<void> sendMedia(
+    String friendId, {
+    required String me,
+    required String kind,
+    required Uint8List bytes,
+    required String filename,
+    int durationMs = 0,
+    int width = 0,
+    int height = 0,
+  }) async {
+    final local = ChatMsg(
+      id: -DateTime.now().microsecondsSinceEpoch,
+      from: me,
+      to: friendId,
+      body: '',
+      createdAt: DateTime.now(),
+      pending: true,
+      media: {
+        'kind': kind,
+        'size': bytes.length,
+        if (durationMs > 0) 'duration_ms': durationMs,
+        if (width > 0) 'width': width,
+        if (height > 0) 'height': height,
+      },
+      localBytes: bytes,
+      filename: filename,
+    );
+    (threads[friendId] ??= []).add(local);
+    notifyListeners();
+    await _deliver(friendId, local);
+  }
+
   /// Sends a gift in chat: paid now, and they get it at once.
   Future<void> sendGift(String friendId, String giftId) async {
     final d = await _api.post('/v1/chats/$friendId/gifts', {'gift_id': giftId});
@@ -299,13 +348,20 @@ class FriendsService extends ChangeNotifier {
     try {
       final saved = ChatMsg.fromJson(
         Map<String, dynamic>.from(
-          await _api.post('/v1/chats/$friendId/messages', {'body': local.body}),
+          local.media == null
+              ? await _api.post('/v1/chats/$friendId/messages', {
+                  'body': local.body,
+                })
+              : await _uploadMedia(friendId, local),
         ),
       );
       local
         ..id = saved.id
         ..createdAt = saved.createdAt
+        ..media = saved.media ?? local.media
         ..pending = false;
+      // Uploaded: the bubble shows the stored copy from now on.
+      if (saved.mediaUrl != null) local.localBytes = null;
       final f = friend(friendId);
       if (f != null) {
         f.last = local;
@@ -318,6 +374,22 @@ class FriendsService extends ChangeNotifier {
       _events.add({'type': 'chat.error', 'error': e});
     }
     notifyListeners();
+  }
+
+  Future<dynamic> _uploadMedia(String friendId, ChatMsg m) {
+    final media = m.media!;
+    return _api.upload(
+      '/v1/chats/$friendId/media',
+      m.localBytes!,
+      m.filename ?? 'file',
+      fields: {
+        'kind': '${media['kind']}',
+        for (final k in const ['duration_ms', 'width', 'height'])
+          if (media[k] != null) k: '${media[k]}',
+      },
+      // A video on a slow connection: give it time.
+      timeout: Duration(seconds: m.mediaKind == 'video' ? 600 : 120),
+    );
   }
 
   Future<void> markRead(String friendId) async {

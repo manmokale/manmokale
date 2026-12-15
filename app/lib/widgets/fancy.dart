@@ -147,7 +147,9 @@ class GlassCard extends StatelessWidget {
                     ),
                   ],
           ),
-          child: child,
+          // Tiles and InkWells inside paint their splashes here, above the
+          // card's own background instead of hidden under it.
+          child: Material(type: MaterialType.transparency, child: child),
         ),
       ),
     );

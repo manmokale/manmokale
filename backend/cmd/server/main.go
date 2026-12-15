@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
 	"github.com/pavanyewale/manmokale/backend/internal/social"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
+	"github.com/pavanyewale/manmokale/backend/internal/terms"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 	"github.com/pavanyewale/manmokale/backend/internal/ws"
@@ -75,7 +77,19 @@ func run(cfgPath string) error {
 	} else if err := store.Check(ctx); err != nil {
 		slog.Error("storage check failed: profile pictures will fail", "err", err)
 	}
-	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase()}
+	pct := func(bps int64) string { return strconv.FormatInt(bps/100, 10) }
+	tc, err := terms.Load(cfg.Terms.File, map[string]string{
+		"app":       "Manmokale",
+		"min_age":   strconv.Itoa(cfg.Users.MinAge),
+		"talk_cut":  pct(cfg.Wallet.Talk.PlatformCutBps),
+		"talk_keep": pct(10000 - cfg.Wallet.Talk.PlatformCutBps),
+		"gift_cut":  pct(cfg.Wallet.Gifts.PlatformCutBps),
+		"gift_keep": pct(10000 - cfg.Wallet.Gifts.PlatformCutBps),
+	})
+	if err != nil {
+		return err
+	}
+	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase(), TermsVersion: tc.Version}
 	ledger := &billing.Ledger{Cfg: cfg.Billing, Pool: pool}
 	callRepo := &call.Repo{Pool: pool, Billing: cfg.Billing}
 	if n, err := callRepo.FailOrphans(ctx); err != nil {
@@ -149,7 +163,7 @@ func run(cfgPath string) error {
 			Length: cfg.Auth.OTP.Length, TTL: cfg.Auth.OTP.TTL, Cooldown: cfg.Auth.OTP.Cooldown,
 			MaxAttempts: cfg.Auth.OTP.MaxAttempts, Sender: auth.LogSender{}, // TODO: real SMS provider for prod
 		},
-		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode,
+		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode, TermsVersion: tc.Version,
 		Google: &auth.GoogleVerifier{ClientIDs: cfg.Auth.Google.ClientIDs},
 	}
 	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
@@ -167,6 +181,7 @@ func run(cfgPath string) error {
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
 	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}
+	mediaH := &social.MediaHandler{Svc: socialSvc, Store: store, MaxImageBytes: cfg.Storage.MaxAvatarBytes, MaxVideoBytes: cfg.Storage.MaxMediaBytes}
 	if store != nil {
 		go socialSvc.RunStoryExpiry(ctx, store)
 	}
@@ -187,6 +202,7 @@ func run(cfgPath string) error {
 		r.Get("/presence", presence.HandlePresence)
 		r.Get("/i18n/languages", catalog.HandleLanguages)
 		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
+		r.Get("/terms", tc.Handle)
 		r.Post("/auth/otp/request", authH.RequestOTP)
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
 		r.Post("/auth/google", authH.GoogleLogin)
@@ -196,6 +212,7 @@ func run(cfgPath string) error {
 			r.Use(tokens.Middleware)
 			r.Get("/me", userH.GetMe)
 			r.Put("/me", userH.UpdateMe)
+			r.Post("/me/terms", userH.AcceptTerms)
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Put("/me/talk", userH.UpdateTalk)
 			r.Get("/people", socialH.People)
@@ -223,6 +240,7 @@ func run(cfgPath string) error {
 			r.Post("/chats/{id}/messages", socialH.Send)
 			r.Post("/chats/{id}/read", socialH.Read)
 			r.Post("/chats/{id}/gifts", socialH.Gift)
+			r.Post("/chats/{id}/media", mediaH.Send)
 			r.Post("/users/{id}/block", safetyH.Block)
 			r.Post("/users/{id}/report", safetyH.Report)
 		})

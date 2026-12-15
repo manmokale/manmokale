@@ -1,5 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
+import 'package:record/record.dart';
 
 import 'person_screen.dart';
 
@@ -10,6 +16,7 @@ import '../services/session.dart';
 import '../theme.dart';
 import '../services/wallet.dart';
 import '../widgets/call_overlay.dart';
+import '../widgets/chat_media.dart';
 import '../widgets/paid_call.dart';
 import '../widgets/fancy.dart';
 import '../widgets/gift_sheet.dart';
@@ -35,23 +42,47 @@ class _ChatScreenState extends State<ChatScreen> {
   late final FriendsService _fs;
   bool _loadingOlder = false;
 
+  // Voice note being recorded.
+  AudioRecorder? _recorder;
+  bool _recording = false;
+  DateTime? _recStart;
+  Timer? _recTick;
+  String _recName = 'voice.m4a';
+
+  /// Longest voice note; recording stops and sends itself here.
+  static const _maxVoice = Duration(minutes: 5);
+
+  /// Biggest video the server takes (config storage.max_media_bytes).
+  static const _maxVideoBytes = 50 << 20;
+
   @override
   void initState() {
     super.initState();
     _fs = context.read<FriendsService>();
     _fs.openChat = widget.friendId;
     _scroll.addListener(_maybeLoadOlder);
+    // The send button turns into a mic when there's nothing typed.
+    _input.addListener(_typed);
     _load();
   }
 
+  bool _hasText = false;
+  void _typed() {
+    final has = _input.text.trim().isNotEmpty;
+    if (has != _hasText) setState(() => _hasText = has);
+  }
+
+  // Runs from initState, so the messenger is looked up only after the
+  // await: inherited widgets can't be read before initState completes.
   Future<void> _load() async {
     final i18n = context.read<I18n>();
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await _fs.loadMessages(widget.friendId);
       await _fs.markRead(widget.friendId);
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
   }
 
@@ -71,6 +102,8 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     if (_fs.openChat == widget.friendId) _fs.openChat = null;
+    _recTick?.cancel();
+    _recorder?.dispose();
     _input.dispose();
     _scroll.dispose();
     super.dispose();
@@ -87,6 +120,208 @@ class _ChatScreenState extends State<ChatScreen> {
         duration: const Duration(milliseconds: 200),
         curve: Curves.easeOut,
       );
+    }
+  }
+
+  void _toBottom() {
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _say(String key) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(context.read<I18n>().t(key))));
+  }
+
+  /// The paperclip: a photo or video, from the gallery or the camera.
+  Future<void> _attach() async {
+    final i18n = context.read<I18n>();
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final (v, icon, label) in [
+              ('photo', Icons.photo_library_rounded, 'attach_photo'),
+              ('camera', Icons.photo_camera_rounded, 'attach_camera'),
+              ('video', Icons.video_library_rounded, 'attach_video'),
+              ('record', Icons.videocam_rounded, 'attach_record_video'),
+            ])
+              ListTile(
+                leading: Icon(icon, color: AppColors.violet),
+                title: Text(i18n.t(label)),
+                onTap: () => Navigator.pop(ctx, v),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      if (choice == 'photo' || choice == 'camera') {
+        await _sendPhoto(
+          choice == 'photo' ? ImageSource.gallery : ImageSource.camera,
+        );
+      } else {
+        await _sendVideo(
+          choice == 'video' ? ImageSource.gallery : ImageSource.camera,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      }
+    }
+  }
+
+  Future<void> _sendPhoto(ImageSource source) async {
+    final me = context.read<Session>().me!.id;
+    // Resized on the phone: sharp on screen, quick to send.
+    final file = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 1600,
+      maxHeight: 1600,
+      imageQuality: 85,
+    );
+    if (file == null) return;
+    final bytes = await file.readAsBytes();
+    var w = 0, h = 0;
+    try {
+      final im = await decodeImageFromList(bytes);
+      w = im.width;
+      h = im.height;
+      im.dispose();
+    } catch (_) {}
+    _fs.sendMedia(
+      widget.friendId,
+      me: me,
+      kind: 'image',
+      bytes: bytes,
+      filename: file.name.isEmpty ? 'photo.jpg' : file.name,
+      width: w,
+      height: h,
+    );
+    _toBottom();
+  }
+
+  Future<void> _sendVideo(ImageSource source) async {
+    final me = context.read<Session>().me!.id;
+    final file = await ImagePicker().pickVideo(
+      source: source,
+      maxDuration: const Duration(minutes: 3),
+    );
+    if (file == null) return;
+    if (await file.length() > _maxVideoBytes) {
+      if (mounted) _say('video_too_large');
+      return;
+    }
+    final bytes = await file.readAsBytes();
+    _fs.sendMedia(
+      widget.friendId,
+      me: me,
+      kind: 'video',
+      bytes: bytes,
+      filename: file.name.isEmpty ? 'video.mp4' : file.name,
+    );
+    _toBottom();
+  }
+
+  /// The mic: starts recording a voice note.
+  Future<void> _startVoice() async {
+    if (context.read<CallService>().busy) {
+      _say('voice_in_call');
+      return;
+    }
+    final rec = _recorder ??= AudioRecorder();
+    try {
+      if (!await rec.hasPermission()) {
+        if (mounted) _say('voice_mic_denied');
+        return;
+      }
+      // AAC (.m4a) plays everywhere; browsers that can't record it use Opus.
+      final aac = await rec.isEncoderSupported(AudioEncoder.aacLc);
+      _recName = aac ? 'voice.m4a' : 'voice.webm';
+      final path = kIsWeb
+          ? ''
+          : '${(await getTemporaryDirectory()).path}/$_recName';
+      await rec.start(
+        RecordConfig(
+          encoder: aac ? AudioEncoder.aacLc : AudioEncoder.opus,
+          bitRate: 64000,
+          numChannels: 1,
+        ),
+        path: path,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.read<I18n>().error(e))));
+      }
+      return;
+    }
+    if (!mounted) {
+      await rec.cancel();
+      return;
+    }
+    setState(() {
+      _recording = true;
+      _recStart = DateTime.now();
+    });
+    _recTick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (!mounted) return;
+      if (DateTime.now().difference(_recStart!) >= _maxVoice) {
+        _stopVoice(send: true);
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  /// Stops recording, and sends the voice note unless it was discarded.
+  Future<void> _stopVoice({required bool send}) async {
+    final rec = _recorder;
+    if (!_recording || rec == null) return;
+    _recTick?.cancel();
+    final length = DateTime.now().difference(_recStart!);
+    setState(() => _recording = false);
+    if (!send) {
+      await rec.cancel();
+      return;
+    }
+    final path = await rec.stop();
+    if (path == null || !mounted) return;
+    if (length < const Duration(seconds: 1)) {
+      _say('voice_too_short');
+      return;
+    }
+    try {
+      final bytes = await XFile(path).readAsBytes();
+      if (!mounted) return;
+      _fs.sendMedia(
+        widget.friendId,
+        me: context.read<Session>().me!.id,
+        kind: 'voice',
+        bytes: bytes,
+        filename: _recName,
+        durationMs: length.inMilliseconds,
+      );
+      _toBottom();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(context.read<I18n>().error(e))));
+      }
     }
   }
 
@@ -385,38 +620,62 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.fromLTRB(12, 6, 8, 10),
               child: Row(
                 children: [
-                  IconButton(
-                    tooltip: i18n.t('send_gift'),
-                    onPressed: _pickGift,
-                    icon: const Icon(
-                      Icons.card_giftcard_rounded,
-                      color: Color(0xFFFF8A65),
-                    ),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: 1000,
-                      textCapitalization: TextCapitalization.sentences,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: (_) => _send(),
-                      decoration: InputDecoration(
-                        hintText: i18n.t('chat_hint'),
-                        counterText: '',
-                        filled: true,
-                        fillColor: Colors.white,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(26),
-                          borderSide: BorderSide.none,
-                        ),
+                  if (_recording)
+                    IconButton(
+                      tooltip: i18n.t('voice_discard'),
+                      onPressed: () => _stopVoice(send: false),
+                      icon: const Icon(
+                        Icons.delete_outline_rounded,
+                        color: AppColors.muted,
+                      ),
+                    )
+                  else ...[
+                    IconButton(
+                      tooltip: i18n.t('send_gift'),
+                      onPressed: _pickGift,
+                      icon: const Icon(
+                        Icons.card_giftcard_rounded,
+                        color: Color(0xFFFF8A65),
                       ),
                     ),
+                    IconButton(
+                      tooltip: i18n.t('attach'),
+                      onPressed: _attach,
+                      icon: const Icon(
+                        Icons.attach_file_rounded,
+                        color: AppColors.violet,
+                      ),
+                    ),
+                  ],
+                  Expanded(
+                    child: _recording
+                        ? _RecordingBar(
+                            label: i18n.t('voice_recording'),
+                            elapsed: DateTime.now().difference(_recStart!),
+                          )
+                        : TextField(
+                            controller: _input,
+                            minLines: 1,
+                            maxLines: 5,
+                            maxLength: 1000,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _send(),
+                            decoration: InputDecoration(
+                              hintText: i18n.t('chat_hint'),
+                              counterText: '',
+                              filled: true,
+                              fillColor: Colors.white,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide.none,
+                              ),
+                            ),
+                          ),
                   ),
                   const SizedBox(width: 6),
                   Container(
@@ -424,11 +683,26 @@ class _ChatScreenState extends State<ChatScreen> {
                       gradient: AppColors.brand,
                       shape: BoxShape.circle,
                     ),
-                    child: IconButton(
-                      tooltip: i18n.t('chat_hint'),
-                      onPressed: _send,
-                      icon: const Icon(Icons.send_rounded, color: Colors.white),
-                    ),
+                    // Nothing typed: the mic records a voice note.
+                    child: _recording || _hasText
+                        ? IconButton(
+                            tooltip: i18n.t('chat_hint'),
+                            onPressed: _recording
+                                ? () => _stopVoice(send: true)
+                                : _send,
+                            icon: const Icon(
+                              Icons.send_rounded,
+                              color: Colors.white,
+                            ),
+                          )
+                        : IconButton(
+                            tooltip: i18n.t('voice_record'),
+                            onPressed: _startVoice,
+                            icon: const Icon(
+                              Icons.mic_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -520,6 +794,53 @@ class _GiftBubble extends StatelessWidget {
   }
 }
 
+/// In place of the text box while a voice note records: a red dot and time.
+class _RecordingBar extends StatelessWidget {
+  const _RecordingBar({required this.label, required this.elapsed});
+  final String label;
+  final Duration elapsed;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 48,
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(26),
+    ),
+    child: Row(
+      children: [
+        // Blinks once a second.
+        Opacity(
+          opacity: elapsed.inMilliseconds % 1000 < 500 ? 1 : 0.3,
+          child: const Icon(
+            Icons.fiber_manual_record_rounded,
+            color: Color(0xFFE53950),
+            size: 14,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          formatDuration(elapsed),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: AppColors.muted),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _DayChip extends StatelessWidget {
   const _DayChip(this.at);
   final DateTime at;
@@ -551,6 +872,39 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final time =
         '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
+    final kind = m.mediaKind;
+    // Photos and videos fill the bubble, with a thin frame.
+    final framed = kind == 'image' || kind == 'video';
+    final Widget content = switch (kind) {
+      'image' || 'video' => ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            kind == 'image' ? ChatImage(m: m) : ChatVideo(m: m),
+            // Still uploading.
+            if (m.pending)
+              const SizedBox(
+                width: 36,
+                height: 36,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: Colors.white,
+                ),
+              ),
+          ],
+        ),
+      ),
+      'voice' => ChatVoice(m: m, mine: mine),
+      _ => LinkText(
+        m.body,
+        style: TextStyle(
+          color: mine ? Colors.white : AppColors.ink,
+          fontSize: 15,
+        ),
+        linkColor: mine ? Colors.white : AppColors.violet,
+      ),
+    };
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: GestureDetector(
@@ -560,7 +914,9 @@ class _Bubble extends StatelessWidget {
             maxWidth: MediaQuery.sizeOf(context).width * 0.75,
           ),
           margin: const EdgeInsets.symmetric(vertical: 3),
-          padding: const EdgeInsets.fromLTRB(14, 9, 14, 7),
+          padding: framed
+              ? const EdgeInsets.fromLTRB(4, 4, 10, 6)
+              : const EdgeInsets.fromLTRB(14, 9, 14, 7),
           decoration: BoxDecoration(
             gradient: mine ? AppColors.brand : null,
             color: mine ? null : Colors.white,
@@ -581,14 +937,8 @@ class _Bubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
-                m.body,
-                style: TextStyle(
-                  color: mine ? Colors.white : AppColors.ink,
-                  fontSize: 15,
-                ),
-              ),
-              const SizedBox(height: 2),
+              content,
+              SizedBox(height: framed ? 4 : 2),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

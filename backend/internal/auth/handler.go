@@ -15,6 +15,7 @@ type UserStore interface {
 	FindOrCreateByPhone(ctx context.Context, phone string) (id string, created bool, err error)
 	FindOrCreateByGoogle(ctx context.Context, sub, email string) (id string, created bool, err error)
 	Me(ctx context.Context, id string) (any, error)
+	AcceptTerms(ctx context.Context, id string, version int) error
 }
 
 type Handler struct {
@@ -23,6 +24,8 @@ type Handler struct {
 	Users   UserStore
 	DevMode bool
 	Google  *GoogleVerifier
+	// TermsVersion: the current terms; a login that accepted them records it.
+	TermsVersion int
 }
 
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
@@ -68,6 +71,8 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Phone string `json:"phone"`
 		Code  string `json:"code"`
+		// The terms version accepted on the login screen (0: none).
+		TermsVersion int `json:"terms_version"`
 	}
 	if !httpx.Decode(w, r, &req) {
 		return
@@ -86,14 +91,15 @@ func (h *Handler) VerifyOTP(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	h.loggedIn(w, r, id, created)
+	h.loggedIn(w, r, id, created, req.TermsVersion)
 }
 
 // GoogleLogin: POST /v1/auth/google {id_token}: signs in with a Google ID
 // token from Sign in with Google, creating the account the first time.
 func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		IDToken string `json:"id_token"`
+		IDToken      string `json:"id_token"`
+		TermsVersion int    `json:"terms_version"`
 	}
 	if !httpx.Decode(w, r, &req) {
 		return
@@ -112,11 +118,19 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	h.loggedIn(w, r, id, created)
+	h.loggedIn(w, r, id, created, req.TermsVersion)
 }
 
-// loggedIn answers a successful login with our token and the profile.
-func (h *Handler) loggedIn(w http.ResponseWriter, r *http.Request, id string, created bool) {
+// loggedIn answers a successful login with our token and the profile, first
+// recording the terms if the login screen had them accepted. (An app that
+// didn't send them shows the terms after login: the profile says so.)
+func (h *Handler) loggedIn(w http.ResponseWriter, r *http.Request, id string, created bool, terms int) {
+	if terms > 0 && terms == h.TermsVersion {
+		if err := h.Users.AcceptTerms(r.Context(), id, terms); err != nil {
+			httpx.Internal(w, r, err)
+			return
+		}
+	}
 	token, err := h.Tokens.Issue(id)
 	if err != nil {
 		httpx.Internal(w, r, err)

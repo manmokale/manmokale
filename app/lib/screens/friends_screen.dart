@@ -7,6 +7,7 @@ import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
+import '../widgets/chat_media.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
 import 'chat_screen.dart';
@@ -31,13 +32,16 @@ class _FriendsScreenState extends State<FriendsScreen> {
     _refresh();
   }
 
+  // Runs from initState too, so the messenger is looked up only after the
+  // await: inherited widgets can't be read before initState completes.
   Future<void> _refresh() async {
     final i18n = context.read<I18n>();
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await context.read<FriendsService>().refresh();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
   }
 
@@ -200,7 +204,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                           ? i18n.t('say_hi', {'name': f.person.name})
                           : f.last!.gift != null
                           ? '${f.last!.body} ${i18n.t('gift_${f.last!.gift!['gift_id']}')}'
-                          : f.last!.body,
+                          : messagePreview(i18n, f.last!),
                     ),
                   ],
                 ),

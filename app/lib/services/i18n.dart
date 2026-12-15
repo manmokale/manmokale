@@ -30,6 +30,8 @@ class I18n extends ChangeNotifier {
     'choose_language': 'Choose app language',
     'continue': 'Continue',
     'error_generic': 'Something went wrong. Please try again.',
+    'logout_confirm': 'Log out of Manmokale on this device?',
+    'otp_already_sent': 'An OTP was already sent. Please enter it, or wait 30 seconds to get a new one.',
     'try_again': 'Try again',
   };
 

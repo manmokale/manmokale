@@ -11,6 +11,7 @@ import '../services/session.dart';
 import '../services/sounds.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
+import '../widgets/confirm.dart';
 import '../widgets/fancy.dart';
 import '../widgets/my_stories.dart';
 import '../widgets/photo_viewer.dart';
@@ -20,6 +21,7 @@ import 'call_screen.dart' show formatDuration;
 import 'crop_screen.dart';
 import 'language_screen.dart';
 import 'stats_screen.dart';
+import 'terms_screen.dart';
 import '../widgets/shimmer.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
@@ -744,11 +746,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           divider,
           link(
-            Icons.logout_rounded,
-            i18n.t('logout'),
-            () => context.read<Session>().logout(),
-            color: const Color(0xFFE53935),
+            Icons.description_rounded,
+            i18n.t('terms_link'),
+            () => push(const TermsScreen()),
           ),
+          divider,
+          link(Icons.logout_rounded, i18n.t('logout'), () async {
+            final session = context.read<Session>();
+            if (await confirm(
+              context,
+              i18n.t('logout_confirm'),
+              action: i18n.t('logout'),
+              keepKey: 'cancel',
+            )) {
+              await session.logout();
+            }
+          }, color: const Color(0xFFE53935)),
         ],
       ),
     );

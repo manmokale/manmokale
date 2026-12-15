@@ -17,6 +17,11 @@ class Me {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   bool get profileComplete => json['profile_complete'] == true;
+
+  /// The terms version I accepted (0: none), and whether it's the current
+  /// one (an older server doesn't say: then there's nothing to accept).
+  int get termsVersion => (json['terms_version'] as num?)?.toInt() ?? 0;
+  bool get termsAccepted => json['terms_accepted'] != false;
   String? get avatarUrl => json['avatar_url'];
 
   /// Listed on People for anyone to call.
@@ -81,17 +86,28 @@ class Session extends ChangeNotifier {
     return res['dev_code'];
   }
 
-  Future<void> verifyOtp(String phone, String code) async {
+  /// [terms]: the terms version accepted on the login screen.
+  Future<void> verifyOtp(String phone, String code, {int? terms}) async {
     final res = await api.post('/v1/auth/otp/verify', {
       'phone': phone,
       'code': code,
+      'terms_version': ?terms,
     });
     await _loggedIn(res);
   }
 
+  /// Accepts the current terms (after login, when they changed).
+  Future<void> acceptTerms(int version) async {
+    me = Me(await api.post('/v1/me/terms', {'version': version}));
+    notifyListeners();
+  }
+
   /// Signs in with a Google ID token (the server verifies it).
-  Future<void> googleLogin(String idToken) async {
-    final res = await api.post('/v1/auth/google', {'id_token': idToken});
+  Future<void> googleLogin(String idToken, {int? terms}) async {
+    final res = await api.post('/v1/auth/google', {
+      'id_token': idToken,
+      'terms_version': ?terms,
+    });
     await _loggedIn(res);
   }
 

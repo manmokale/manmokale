@@ -156,23 +156,29 @@ class RecentCallsRowState extends State<RecentCallsRow> {
             SizedBox(
               height: 92,
               child: Shimmer(
-                child: Row(
-                  children: [
-                    for (var i = 0; i < 5; i++)
-                      const Padding(
-                        padding: EdgeInsets.only(right: 14),
-                        child: SizedBox(
-                          width: 64,
-                          child: Column(
-                            children: [
-                              Bone.circle(58),
-                              SizedBox(height: 8),
-                              Bone(width: 40, height: 10),
-                            ],
+                // Five placeholders are wider than a narrow phone: let them
+                // run off the edge instead of overflowing.
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const NeverScrollableScrollPhysics(),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < 5; i++)
+                        const Padding(
+                          padding: EdgeInsets.only(right: 14),
+                          child: SizedBox(
+                            width: 64,
+                            child: Column(
+                              children: [
+                                Bone.circle(58),
+                                SizedBox(height: 8),
+                                Bone(width: 40, height: 10),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -189,72 +195,69 @@ class RecentCallsRowState extends State<RecentCallsRow> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionLabel(i18n.t('recent_calls')),
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: _calls.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 14),
-              itemBuilder: (context, i) {
-                final c = _calls[i];
-                final first = c.person.name.split(' ').first;
-                return InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () => _open(c),
-                  child: SizedBox(
-                    width: 64,
-                    child: Column(
-                      children: [
-                        Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            GradientAvatar(
-                              name: c.person.name,
-                              size: 58,
-                              imageUrl: c.person.avatarUrl,
-                            ),
-                            if (c.person.online)
-                              Positioned(
-                                right: 2,
-                                bottom: 2,
-                                child: Container(
-                                  width: 13,
-                                  height: 13,
-                                  decoration: BoxDecoration(
-                                    color: AppColors.mint,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: Colors.white,
-                                      width: 2,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          first,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: text.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          _ago(i18n, c.at),
-                          style: text.labelSmall?.copyWith(
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+          // Sized by its items, not a fixed height: larger system font
+          // sizes make the name and time taller.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 14,
+              children: [for (final c in _calls) _item(context, i18n, text, c)],
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _item(BuildContext context, I18n i18n, TextTheme text, RecentCall c) {
+    final first = c.person.name.split(' ').first;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () => _open(c),
+      child: SizedBox(
+        width: 64,
+        child: Column(
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                GradientAvatar(
+                  name: c.person.name,
+                  size: 58,
+                  imageUrl: c.person.avatarUrl,
+                ),
+                if (c.person.online)
+                  Positioned(
+                    right: 2,
+                    bottom: 2,
+                    child: Container(
+                      width: 13,
+                      height: 13,
+                      decoration: BoxDecoration(
+                        color: AppColors.mint,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white, width: 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              first,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
+            Text(
+              _ago(i18n, c.at),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: text.labelSmall?.copyWith(color: AppColors.muted),
+            ),
+          ],
+        ),
       ),
     );
   }

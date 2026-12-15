@@ -31,13 +31,17 @@ class _WalletScreenState extends State<WalletScreen> {
     _refresh();
   }
 
+  // Runs from initState too, so the messenger is looked up only after the
+  // await: inherited widgets can't be read before initState completes.
   Future<void> _refresh() async {
     final i18n = context.read<I18n>();
-    final messenger = ScaffoldMessenger.of(context);
     try {
       await context.read<WalletService>().refresh();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(i18n.error(e))));
     }
   }
 
