@@ -10,6 +10,7 @@ import '../services/google_auth.dart';
 import '../services/i18n.dart';
 import '../services/presence.dart';
 import '../services/session.dart';
+import 'language_screen.dart';
 import 'terms_screen.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
@@ -195,6 +196,23 @@ class _LoginScreenState extends State<LoginScreen> {
     final i18n = context.watch<I18n>();
     final text = Theme.of(context).textTheme;
     return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        actions: [
+          TextButton.icon(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => const LanguageScreen(popOnDone: true),
+              ),
+            ),
+            icon: const Icon(Icons.translate_rounded, size: 20),
+            label: Text(i18n.languageName(i18n.lang ?? 'en')),
+            style: TextButton.styleFrom(foregroundColor: AppColors.violet),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: AuroraBackground(
         child: SafeArea(
           child: Center(

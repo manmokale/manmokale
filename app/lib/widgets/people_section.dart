@@ -133,25 +133,45 @@ class PeopleSectionState extends State<PeopleSection> {
             ],
           ),
         ),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: widget.wide ? 360 : 640,
-            mainAxisExtent: 210,
-            crossAxisSpacing: 14,
-            mainAxisSpacing: 14,
-          ),
-          itemCount: _loaded ? _people.length : 2,
-          itemBuilder: (_, i) => !_loaded
-              ? const _PersonCardBones()
-              : _PersonCard(
-                  person: _people[i],
-                  onTap: () => _open(_people[i]),
-                  onCall: () => _call(_people[i]),
-                  onVideo: () => _call(_people[i], video: true),
-                ),
+        // Cards take their content's height (no bio, a shorter card); side
+        // by side, a row's cards match its tallest.
+        LayoutBuilder(
+          builder: (context, box) {
+            const gap = 14.0;
+            final maxExtent = widget.wide ? 360.0 : 640.0;
+            final cols = ((box.maxWidth + gap) / (maxExtent + gap)).ceil();
+            final count = _loaded ? _people.length : 2;
+            Widget card(int i) => !_loaded
+                ? const _PersonCardBones()
+                : _PersonCard(
+                    person: _people[i],
+                    onTap: () => _open(_people[i]),
+                    onCall: () => _call(_people[i]),
+                    onVideo: () => _call(_people[i], video: true),
+                  );
+            return Column(
+              children: [
+                for (var r = 0; r < count; r += cols) ...[
+                  if (r > 0) const SizedBox(height: gap),
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var c = 0; c < cols; c++) ...[
+                          if (c > 0) const SizedBox(width: gap),
+                          Expanded(
+                            child: r + c < count
+                                ? card(r + c)
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ],
     );
@@ -185,10 +205,11 @@ class _PersonCardBones extends StatelessWidget {
                     Bone(width: 120, height: 16),
                     SizedBox(height: 8),
                     Bone(width: 80, height: 12),
+                    SizedBox(height: 6),
+                    Bone(width: 110, height: 10),
                   ],
                 ),
               ),
-              Bone(width: 64, height: 26, radius: 20),
             ],
           ),
           SizedBox(height: 16),
@@ -216,7 +237,7 @@ class _PersonCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
-    context.watch<WalletService>(); // rate labels use its currency
+    context.watch<WalletService>(); // call button prices use its currency
     final text = Theme.of(context).textTheme;
     final p = person;
     return Material(
@@ -251,24 +272,35 @@ class _PersonCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         _Status(person: p),
+                        if (p.languages.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            p.languages.map(i18n.languageName).join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: text.bodySmall?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
-                  _RateChip(rate: p.rate),
                 ],
               ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: Text(
-                  p.bio.isNotEmpty
-                      ? p.bio
-                      : p.languages.map(i18n.languageName).join(' · '),
+              if (p.bio.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  p.bio,
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium?.copyWith(color: AppColors.ink),
                 ),
-              ),
-              _CallButton(person: p, onCall: onCall, onVideo: onVideo),
+              ],
+              const SizedBox(height: 14),
+              // Pins the buttons to the bottom when a row-mate is taller.
+              const Spacer(),
+              CallButtons.person(p, onCall: onCall, onVideo: onVideo),
             ],
           ),
         ),
@@ -323,68 +355,62 @@ class _Status extends StatelessWidget {
   }
 }
 
-class _RateChip extends StatelessWidget {
-  const _RateChip({required this.rate});
-  final int rate;
-
-  @override
-  Widget build(BuildContext context) {
-    final paid = rate > 0;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        gradient: paid ? AppColors.warm : null,
-        color: paid ? null : AppColors.mint.withValues(alpha: 0.18),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        rateLabel(context, rate),
-        style: TextStyle(
-          color: paid ? Colors.white : const Color(0xFF0E8A63),
-          fontWeight: FontWeight.w700,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
-}
-
-class _CallButton extends StatelessWidget {
-  const _CallButton({
-    required this.person,
+/// The voice (and, if they take them, video) call buttons with just the price,
+/// as on the public cards and someone's profile. When they can't be called now
+/// the same buttons show faded, and a tap says why.
+class CallButtons extends StatelessWidget {
+  const CallButtons({
+    super.key,
+    required this.name,
+    required this.rate,
+    required this.videoRate,
+    required this.videoCalls,
+    required this.available,
+    required this.online,
     required this.onCall,
     required this.onVideo,
+    this.height = 40,
   });
-  final PublicPerson person;
+
+  CallButtons.person(
+    PublicPerson p, {
+    super.key,
+    required this.onCall,
+    required this.onVideo,
+    this.height = 40,
+  }) : name = p.name,
+       rate = p.rate,
+       videoRate = p.videoRate,
+       videoCalls = p.videoCalls,
+       available = p.available,
+       online = p.online;
+
+  final String name;
+  final int rate, videoRate;
+  final bool videoCalls, available, online;
   final VoidCallback onCall, onVideo;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
-    final p = person;
     // Just the price: the phone and camera icons say which call it is.
-    String price(int rate) => rate > 0
-        ? i18n.t('per_min', {
-            'amount': context.read<WalletService>().format(rate),
-          })
-        : i18n.t('free_call');
-    final label = price(p.rate);
-    // Can't call them now: the same buttons, faded; a tap says why.
+    String price(int rate) => rateLabel(context, rate);
     void why() => ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          p.online
-              ? i18n.t('call_unavailable', {'name': p.name})
+          online
+              ? i18n.t('call_unavailable', {'name': name})
               : i18n.t('people_offline'),
         ),
       ),
     );
-    final can = p.available;
+    final can = available;
     // Voice is the plain button; video, the richer call, gets the gradient.
     final voice = OutlinedButton.icon(
       onPressed: can ? onCall : why,
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size.fromHeight(40),
+        minimumSize: Size.fromHeight(height),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         foregroundColor: AppColors.violet,
         side: const BorderSide(color: AppColors.violet, width: 1.4),
@@ -393,14 +419,14 @@ class _CallButton extends StatelessWidget {
       label: FittedBox(
         fit: BoxFit.scaleDown,
         child: Text(
-          label,
+          price(rate),
           maxLines: 1,
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
     );
     // They take video calls too: a second button at their video rate.
-    final Widget buttons = !p.videoCalls
+    final Widget buttons = !videoCalls
         ? voice
         : Row(
             children: [
@@ -408,9 +434,9 @@ class _CallButton extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: GradientButton(
-                  label: price(p.videoRate),
+                  label: price(videoRate),
                   icon: Icons.videocam_rounded,
-                  height: 40,
+                  height: height,
                   compact: true,
                   onPressed: can ? onVideo : why,
                 ),

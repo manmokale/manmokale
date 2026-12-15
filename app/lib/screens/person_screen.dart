@@ -8,10 +8,10 @@ import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/stories.dart';
-import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
+import '../widgets/people_section.dart' show CallButtons;
 import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
@@ -265,76 +265,29 @@ class _PersonScreenState extends State<PersonScreen> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        Chip(
-                          avatar: Icon(
-                            p.rate > 0
-                                ? Icons.payments_rounded
-                                : Icons.volunteer_activism_rounded,
-                            size: 16,
-                          ),
-                          label: Text(rateLabel(context, p.rate)),
-                          visualDensity: VisualDensity.compact,
+                    if (p.languages.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        p.languages.map(i18n.languageName).join(' · '),
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: AppColors.muted,
                         ),
-                        for (final l in p.languages)
-                          Chip(
-                            label: Text(i18n.languageName(l)),
-                            visualDensity: VisualDensity.compact,
-                          ),
-                      ],
-                    ),
+                      ),
+                    ],
                     const SizedBox(height: 18),
-                    if (p.available) ...[
-                      GradientButton(
-                        label: p.rate > 0
-                            ? i18n.t('call_rate', {
-                                'amount': context.read<WalletService>().format(
-                                  p.rate,
-                                ),
-                              })
-                            : i18n.t('call_free'),
-                        icon: Icons.call_rounded,
-                        height: 52,
-                        onPressed: () => startDirectCall(context, _peer(p)),
-                      ),
-                      if (p.videoCalls) ...[
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size.fromHeight(50),
-                          ),
-                          onPressed: () =>
-                              startDirectCall(context, _peer(p), video: true),
-                          icon: const Icon(Icons.videocam_rounded),
-                          label: Text(
-                            p.videoRate > 0
-                                ? i18n.t('video_call_rate', {
-                                    'amount': context
-                                        .read<WalletService>()
-                                        .format(p.videoRate),
-                                  })
-                                : i18n.t('video_call_free'),
-                          ),
-                        ),
-                      ],
-                    ] else
-                      OutlinedButton.icon(
-                        onPressed: null,
-                        style: OutlinedButton.styleFrom(
-                          minimumSize: const Size.fromHeight(52),
-                        ),
-                        icon: const Icon(Icons.call_end_rounded),
-                        label: Text(
-                          p.online
-                              ? i18n.t('call_unavailable', {'name': p.name})
-                              : i18n.t('people_offline'),
-                        ),
-                      ),
+                    CallButtons(
+                      name: p.name,
+                      rate: p.rate,
+                      videoRate: p.videoRate,
+                      videoCalls: p.videoCalls,
+                      available: p.available,
+                      online: p.online,
+                      height: 48,
+                      onCall: () => startDirectCall(context, _peer(p)),
+                      onVideo: () =>
+                          startDirectCall(context, _peer(p), video: true),
+                    ),
                     const SizedBox(height: 10),
                     _friendRow(p, i18n),
                   ],

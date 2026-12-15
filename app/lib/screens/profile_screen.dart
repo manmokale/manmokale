@@ -596,30 +596,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     ),
                   ],
                   if (me.languages.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final l in me.languages)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.rose.withValues(alpha: 0.08),
-                              border: Border.all(
-                                color: AppColors.rose.withValues(alpha: 0.25),
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              i18n.languageName(l),
-                              style: text.labelMedium,
-                            ),
-                          ),
-                      ],
+                    const SizedBox(height: 8),
+                    Text(
+                      me.languages.map(i18n.languageName).join(' · '),
+                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
                     ),
                   ],
                 ],

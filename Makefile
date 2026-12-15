@@ -4,6 +4,8 @@
 #
 #   make dev            app in Chrome, hot reload (press r / R in the terminal)
 #   make android        app on the USB-connected Android phone, debug, hot reload
+#   make ios            app on the connected iPhone, debug, hot reload
+#   make ios-release    release build installed on the connected iPhone
 #   make web            release web build served at http://localhost:$(WEB_PORT)
 #   make lan            same, for phones on your Wi-Fi: http://<this Mac's IP>:$(WEB_PORT)
 #   make backend        just the local backend stack (Postgres, MinIO, API)
@@ -14,6 +16,7 @@
 #
 #   make android LOCAL=1       against the local backend (starts it first)
 #   make android DEVICE=<id>   pick a phone when several are connected
+#   make ios-release LOCAL=1   iPhone against this Mac's backend (same Wi-Fi)
 #
 # Ports can be changed: make dev LOCAL=1 PORT=8096 WEB_PORT=5051
 
@@ -40,7 +43,7 @@ LAN_API := $(PROD_API)
 NEEDS   :=
 endif
 
-.PHONY: dev android web lan backend wait logs stop test e2e
+.PHONY: dev android ios ios-release web lan backend wait logs stop test e2e
 
 dev: $(NEEDS)
 	@echo "App -> $(API)"
@@ -58,6 +61,28 @@ android: $(NEEDS)
 	if [ -n "$(LOCAL)" ]; then "$(ADB)" -s $$id reverse tcp:$(PORT) tcp:$(PORT) && "$(ADB)" -s $$id reverse tcp:$(MINIO_PORT) tcp:$(MINIO_PORT); fi; \
 	echo "App on $$id -> $(API)"; \
 	cd app && flutter run -d $$id --debug --dart-define=API_BASE_URL=$(API)
+
+# The first physical iPhone `flutter devices` sees (USB, or Wi-Fi once paired
+# in Xcode). An iPhone has no adb reverse, so LOCAL=1 points it at this Mac's
+# Wi-Fi address instead of localhost.
+IOS_DEVICE = id="$(DEVICE)"; \
+	if [ -z "$$id" ]; then \
+	  id=$$(flutter devices --machine 2>/dev/null | python3 -c 'import json,sys; d=[x["id"] for x in json.load(sys.stdin) if x.get("targetPlatform")=="ios" and not x.get("emulator")]; print(d[0] if d else "")'); \
+	fi; \
+	if [ -z "$$id" ]; then echo "No iPhone found: connect it, unlock it, trust this Mac, then check 'flutter devices'."; exit 1; fi
+
+ios: $(NEEDS)
+	@$(IOS_DEVICE); \
+	echo "App on $$id -> $(LAN_API)"; \
+	cd app && flutter run -d $$id --debug --dart-define=API_BASE_URL=$(LAN_API)
+
+# Release builds keep working after the cable is unplugged (debug ones don't
+# start without Xcode or flutter attached).
+ios-release: $(NEEDS)
+	@$(IOS_DEVICE); \
+	echo "Release build for $$id -> $(LAN_API)"; \
+	cd app && flutter build ios --release --dart-define=API_BASE_URL=$(LAN_API) && \
+	flutter install -d $$id --release
 
 web: $(NEEDS)
 	@echo "App -> $(API)"
