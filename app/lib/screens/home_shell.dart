@@ -36,37 +36,52 @@ class _HomeShellState extends State<HomeShell> {
   Widget _page(AppTab t) => switch (t) {
     AppTab.home => const HomeScreen(),
     AppTab.friends => const FriendsScreen(),
-    AppTab.wallet => const WalletScreen(embedded: true),
-    AppTab.profile => ProfileScreen(tab: true, active: _tab == AppTab.profile),
+    // Phones: a header with a back arrow to Home (desktop has the top bar).
+    AppTab.wallet => WalletScreen(
+      embedded: true,
+      onBack: MediaQuery.sizeOf(context).width >= HomeShell.breakpoint
+          ? null
+          : () => _go(AppTab.home),
+    ),
+    AppTab.profile => const ProfileScreen(tab: true),
   };
 
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= HomeShell.breakpoint;
-    return Scaffold(
-      body: AuroraBackground(
-        child: SafeArea(
-          bottom: wide,
-          child: Column(
-            children: [
-              // On phones only Home has the top bar; the other tabs use
-              // the whole screen (the bottom bar switches between them).
-              if (wide || _tab == AppTab.home)
-                TopBar(tab: _tab, onTab: _go, wide: wide),
-              Expanded(
-                child: IndexedStack(
-                  index: _tab.index,
-                  children: [
-                    for (final t in AppTab.values)
-                      _visited.contains(t) ? _page(t) : const SizedBox.shrink(),
-                  ],
+    // The phone's back button on another tab goes Home, not out of the app.
+    return PopScope(
+      canPop: _tab == AppTab.home,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _go(AppTab.home);
+      },
+      child: Scaffold(
+        body: AuroraBackground(
+          child: SafeArea(
+            bottom: wide,
+            child: Column(
+              children: [
+                // On phones only Home has the top bar; the other tabs use
+                // the whole screen (the bottom bar switches between them).
+                if (wide || _tab == AppTab.home)
+                  TopBar(tab: _tab, onTab: _go, wide: wide),
+                Expanded(
+                  child: IndexedStack(
+                    index: _tab.index,
+                    children: [
+                      for (final t in AppTab.values)
+                        _visited.contains(t)
+                            ? _page(t)
+                            : const SizedBox.shrink(),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
+        bottomNavigationBar: wide ? null : _BottomBar(tab: _tab, onTab: _go),
       ),
-      bottomNavigationBar: wide ? null : _BottomBar(tab: _tab, onTab: _go),
     );
   }
 }

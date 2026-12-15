@@ -26,6 +26,9 @@ class WalletService extends ChangeNotifier {
   late final StreamSubscription _sub;
 
   bool loaded = false;
+
+  /// The last load failed before anything was loaded (so stop waiting on it).
+  bool loadFailed = false;
   bool enabled = false;
   bool testMode = false;
   bool giftsEnabled = false;
@@ -58,7 +61,17 @@ class WalletService extends ChangeNotifier {
   int mediaNet(int price) => price - price * mediaCutBps ~/ 10000;
 
   Future<void> refresh() async {
-    final d = await _api.get('/v1/wallet') as Map<String, dynamic>;
+    final Map<String, dynamic> d;
+    try {
+      d = await _api.get('/v1/wallet') as Map<String, dynamic>;
+    } catch (_) {
+      if (!loaded) {
+        loadFailed = true;
+        notifyListeners();
+      }
+      rethrow;
+    }
+    loadFailed = false;
     enabled = d['enabled'] == true;
     testMode = d['test_mode'] == true;
     giftsEnabled = d['gifts_enabled'] == true;

@@ -7,6 +7,7 @@ import '../services/session.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import 'fancy.dart';
+import 'shimmer.dart';
 
 /// Every main page uses the same frame, so the top bar and the content line
 /// up the same way on Home, Friends, Wallet and Profile.
@@ -217,6 +218,10 @@ class BalancePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final wallet = context.watch<WalletService>();
+    // Loading: a pill-shaped shimmer where the balance will be.
+    if (!wallet.loaded && !wallet.loadFailed) {
+      return const Shimmer(child: Bone(width: 92, height: 44, radius: 22));
+    }
     if (!wallet.loaded || !wallet.enabled) return const SizedBox.shrink();
     return Tooltip(
       message: context.read<I18n>().t('wallet_title'),

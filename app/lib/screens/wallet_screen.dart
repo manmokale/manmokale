@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import 'stats_screen.dart';
 import '../services/i18n.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
@@ -11,10 +12,12 @@ import '../widgets/shimmer.dart';
 
 /// Balance, add money, and the transaction history.
 class WalletScreen extends StatefulWidget {
-  const WalletScreen({super.key, this.embedded = false});
+  const WalletScreen({super.key, this.embedded = false, this.onBack});
 
   /// The Wallet tab of HomeShell (which draws the top bar). Otherwise a page
   /// of its own with a back button (from a call).
+  /// A tab on phones: shows a header whose back arrow calls this (to Home).
+  final VoidCallback? onBack;
   final bool embedded;
 
   @override
@@ -93,6 +96,39 @@ class _WalletScreenState extends State<WalletScreen> {
       label: i18n.t('wallet_balance'),
       value: wallet.loaded ? wallet.format(wallet.balance) : '—',
       tall: wide,
+    );
+
+    // My talk stats and earnings live on their own page.
+    final statsLink = GlassCard(
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        contentPadding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
+        leading: Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            gradient: AppColors.brand,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: const Icon(
+            Icons.insights_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
+        ),
+        title: Text(
+          i18n.t('earnings_stats'),
+          style: text.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        trailing: const Icon(
+          Icons.chevron_right_rounded,
+          color: AppColors.muted,
+        ),
+        onTap: () =>
+            Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const StatsScreen())),
+      ),
     );
 
     final addMoney = wallet.enabled && amounts.isNotEmpty
@@ -190,6 +226,8 @@ class _WalletScreenState extends State<WalletScreen> {
                       const SizedBox(height: 20),
                       addMoney,
                     ],
+                    const SizedBox(height: 14),
+                    statsLink,
                   ],
                 ),
               ),
@@ -233,6 +271,8 @@ class _WalletScreenState extends State<WalletScreen> {
               ?banner,
               balance,
               if (addMoney != null) ...[const SizedBox(height: 20), addMoney],
+              const SizedBox(height: 14),
+              statsLink,
               const SizedBox(height: 20),
               _Panel(
                 children: [
@@ -250,7 +290,18 @@ class _WalletScreenState extends State<WalletScreen> {
     }
 
     if (widget.embedded) {
-      return Scaffold(backgroundColor: Colors.transparent, body: body);
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: widget.onBack == null
+            ? null
+            : AppBar(
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                leading: BackButton(onPressed: widget.onBack),
+                title: Text(i18n.t('wallet_title')),
+              ),
+        body: body,
+      );
     }
     return Scaffold(
       appBar: AppBar(title: Text(i18n.t('wallet_title'))),

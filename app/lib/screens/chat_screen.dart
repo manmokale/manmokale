@@ -224,39 +224,44 @@ class _ChatScreenState extends State<ChatScreen> {
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      // As tall as its content (prices and four choices are more than the
+      // default half screen), and scrollable on a small screen.
+      isScrollControlled: true,
       builder: (ctx) => SafeArea(
         child: StatefulBuilder(
-          builder: (ctx, setSheet) => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Charge to view: the friend pays this once to open it.
-              if (wallet.mediaEnabled && wallet.mediaPrices.isNotEmpty)
-                _PricePicker(
-                  title: i18n.t('media_charge'),
-                  freeLabel: i18n.t('media_free'),
-                  hint: price > 0
-                      ? i18n.t('media_price_hint', {
-                          'net': wallet.format(wallet.mediaNet(price)),
-                        })
-                      : null,
-                  prices: wallet.mediaPrices,
-                  format: wallet.format,
-                  value: price,
-                  onChanged: (p) => setSheet(() => price = p),
-                ),
-              for (final (v, icon, label) in [
-                ('photo', Icons.photo_library_rounded, 'attach_photo'),
-                ('camera', Icons.photo_camera_rounded, 'attach_camera'),
-                ('video', Icons.video_library_rounded, 'attach_video'),
-                ('record', Icons.videocam_rounded, 'attach_record_video'),
-              ])
-                ListTile(
-                  leading: Icon(icon, color: AppColors.violet),
-                  title: Text(i18n.t(label)),
-                  onTap: () => Navigator.pop(ctx, v),
-                ),
-              const SizedBox(height: 8),
-            ],
+          builder: (ctx, setSheet) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Charge to view: the friend pays this once to open it.
+                if (wallet.mediaEnabled && wallet.mediaPrices.isNotEmpty)
+                  _PricePicker(
+                    title: i18n.t('media_charge'),
+                    freeLabel: i18n.t('media_free'),
+                    hint: price > 0
+                        ? i18n.t('media_price_hint', {
+                            'net': wallet.format(wallet.mediaNet(price)),
+                          })
+                        : null,
+                    prices: wallet.mediaPrices,
+                    format: wallet.format,
+                    value: price,
+                    onChanged: (p) => setSheet(() => price = p),
+                  ),
+                for (final (v, icon, label) in [
+                  ('photo', Icons.photo_library_rounded, 'attach_photo'),
+                  ('camera', Icons.photo_camera_rounded, 'attach_camera'),
+                  ('video', Icons.video_library_rounded, 'attach_video'),
+                  ('record', Icons.videocam_rounded, 'attach_record_video'),
+                ])
+                  ListTile(
+                    leading: Icon(icon, color: AppColors.violet),
+                    title: Text(i18n.t(label)),
+                    onTap: () => Navigator.pop(ctx, v),
+                  ),
+                const SizedBox(height: 8),
+              ],
+            ),
           ),
         ),
       ),

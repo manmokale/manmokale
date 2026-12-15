@@ -3,14 +3,18 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
+import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
-import 'call_screen.dart';
 import '../widgets/shimmer.dart';
+import '../widgets/top_bar.dart' show Frame, kColumnWidth;
+import 'call_screen.dart' show formatDuration;
 
-/// Talk totals, progress towards earning (for earner genders), wallet when billing is on.
+/// My talk stats and earnings (gifts, paid talk, progress towards earning).
+/// Opened from the wallet; refreshed after every call and by pulling down.
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key});
 
@@ -19,149 +23,285 @@ class StatsScreen extends StatefulWidget {
 }
 
 class _StatsScreenState extends State<StatsScreen> {
-  late Future<Map<String, dynamic>> _future;
+  late Future<Map<String, dynamic>> _stats;
+  late final CallService _calls;
+  CallPhase _lastPhase = CallPhase.idle;
 
   @override
   void initState() {
     super.initState();
-    _future = context.read<Session>().stats();
+    _stats = context.read<Session>().stats();
+    // New totals after every call.
+    _calls = context.read<CallService>()..addListener(_onCall);
+    _lastPhase = _calls.phase;
+  }
+
+  @override
+  void dispose() {
+    _calls.removeListener(_onCall);
+    super.dispose();
+  }
+
+  void _reload() {
+    final stats = context.read<Session>().stats();
+    setState(() {
+      _stats = stats;
+    });
+  }
+
+  void _onCall() {
+    final p = _calls.phase;
+    if (p == CallPhase.ended && _lastPhase != CallPhase.ended && mounted) {
+      _reload();
+    }
+    _lastPhase = p;
   }
 
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
+    final text = Theme.of(context).textTheme;
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: Text(i18n.t('stats_title'))),
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        title: Text(i18n.t('earnings_stats')),
+      ),
       body: AuroraBackground(
         child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: FutureBuilder<Map<String, dynamic>>(
-                future: _future,
-                builder: (context, snap) {
-                  if (snap.hasError) {
-                    return Center(child: Text(i18n.error(snap.error!)));
-                  }
-                  if (!snap.hasData) {
-                    return const SingleChildScrollView(
-                      padding: EdgeInsets.fromLTRB(20, 0, 20, 32),
-                      child: BoneStats(),
-                    );
-                  }
-                  final d = snap.data!;
-                  final s = d['stats'] as Map<String, dynamic>;
-                  final earner = d['earner'] as Map<String, dynamic>?;
-                  final wallet = d['wallet'] as Map<String, dynamic>;
-                  final total = (s['total_seconds'] as num).toInt();
-                  return RefreshIndicator(
-                    onRefresh: () {
-                      final f = context.read<Session>().stats();
-                      setState(() => _future = f);
-                      return f;
-                    },
-                    child: ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-                      children: [
-                        _BigStat(
-                          label: i18n.t('total_talk'),
-                          value: formatDuration(total),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: StatTile(
-                                icon: Icons.call_rounded,
-                                label: i18n.t('calls_count'),
-                                value: '${s['calls_count']}',
-                                colors: AppColors.forName('a'),
+          child: Frame(
+            maxWidth: kColumnWidth,
+            child: FutureBuilder<Map<String, dynamic>>(
+              future: _stats,
+              builder: (context, snap) {
+                final List<Widget> children;
+                if (snap.hasData) {
+                  children = [
+                    _statsSection(
+                      i18n,
+                      text,
+                      snap.data!,
+                      earnings: false,
+                      flushTop: true,
+                    ),
+                    _statsSection(i18n, text, snap.data!, earnings: true),
+                  ];
+                } else if (snap.hasError) {
+                  children = [
+                    GlassCard(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              i18n.t('error_generic'),
+                              style: text.bodyMedium?.copyWith(
+                                color: AppColors.muted,
                               ),
                             ),
-                            const SizedBox(width: 14),
-                            Expanded(
-                              child: StatTile(
-                                icon: Icons.star_rounded,
-                                label: i18n.t('long_calls'),
-                                value: '${s['long_calls_count']}',
-                                colors: AppColors.forName('b'),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (wallet['enabled'] == true) ...[
-                          const SizedBox(height: 14),
-                          StatTile(
-                            icon: Icons.account_balance_wallet_rounded,
-                            label: i18n.t('wallet_balance'),
-                            value:
-                                '${wallet['currency']} ${((wallet['balance'] as num) / 100).toStringAsFixed(2)}',
-                            colors: AppColors.forName('c'),
+                          ),
+                          TextButton.icon(
+                            onPressed: _reload,
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: Text(i18n.t('try_again')),
                           ),
                         ],
-                        if (earner != null) ...[
-                          const SizedBox(height: 14),
-                          EarnerCard(i18n: i18n, stats: s, earner: earner),
-                        ],
-                      ],
+                      ),
                     ),
-                  );
-                },
-              ),
+                  ];
+                } else {
+                  children = const [BoneStats(big: true), BoneStats()];
+                }
+                return RefreshIndicator(
+                  onRefresh: () async {
+                    _reload();
+                    try {
+                      await _stats;
+                    } catch (_) {}
+                  },
+                  child: ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
+                    children: children,
+                  ),
+                );
+              },
             ),
           ),
         ),
       ),
     );
   }
-}
 
-class _BigStat extends StatelessWidget {
-  const _BigStat({required this.label, required this.value});
-  final String label, value;
+  Widget _statsSection(
+    I18n i18n,
+    TextTheme text,
+    Map<String, dynamic> d, {
+    required bool earnings,
+    bool flushTop = false,
+  }) {
+    final st = Map<String, dynamic>.from(d['stats'] ?? const {});
+    final earner = d['earner'] == null
+        ? null
+        : Map<String, dynamic>.from(d['earner']);
+    final gifts = Map<String, dynamic>.from(d['gifts'] ?? const {});
+    final wallet = context.watch<WalletService>();
+    int n(Map m, String k) => (m[k] as num?)?.toInt() ?? 0;
+    final earned = n(gifts, 'earned');
+    final received = n(gifts, 'received');
+    final keepPct = (10000 - wallet.platformCutBps) ~/ 100;
+    final talk = Map<String, dynamic>.from(d['talk'] ?? const {});
 
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        gradient: AppColors.brand,
-        borderRadius: BorderRadius.circular(28),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.violet.withValues(alpha: 0.3),
-            blurRadius: 30,
-            offset: const Offset(0, 14),
+    Widget pair(Widget a, Widget b) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: a),
+        const SizedBox(width: 14),
+        Expanded(child: b),
+      ],
+    );
+    Widget heading(String t, {bool first = false}) => Padding(
+      padding: EdgeInsets.fromLTRB(4, first ? 4 : 24, 4, 12),
+      child: Text(
+        t,
+        style: text.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    );
+
+    if (!earnings) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading(i18n.t('your_stats'), first: flushTop),
+          pair(
+            StatTile(
+              icon: Icons.graphic_eq_rounded,
+              label: i18n.t('total_talk'),
+              value: formatDuration(n(st, 'total_seconds')),
+              colors: AppColors.forName('a'),
+            ),
+            StatTile(
+              icon: Icons.call_rounded,
+              label: i18n.t('calls_count'),
+              value: '${n(st, 'calls_count')}',
+              colors: AppColors.forName('b'),
+            ),
+          ),
+          const SizedBox(height: 14),
+          pair(
+            StatTile(
+              icon: Icons.star_rounded,
+              label: i18n.t('long_calls'),
+              value: '${n(st, 'long_calls_count')}',
+              colors: AppColors.forName('c'),
+            ),
+            StatTile(
+              icon: Icons.timer_rounded,
+              label: i18n.t('longest_call'),
+              value: formatDuration(n(st, 'longest_call_seconds')),
+              colors: AppColors.forName('d'),
+            ),
           ),
         ],
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        heading(i18n.t('earnings')),
+        if (wallet.giftsEnabled)
+          GlassCard(
+            child: Row(
               children: [
-                Text(
-                  label,
-                  style: text.titleSmall?.copyWith(color: Colors.white70),
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.warm,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text('🎁', style: TextStyle(fontSize: 26)),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  value,
-                  style: text.displaySmall?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w800,
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i18n.t('gifts_earned'),
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                      Text(
+                        wallet.format(earned),
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        received == 0
+                            ? '${i18n.t('earn_with_gifts')} ${i18n.t('gift_share', {'pct': '$keepPct'})}'
+                            : '${i18n.t('gifts_received_n', {'n': '$received'})} · ${i18n.t('gift_share', {'pct': '$keepPct'})}',
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          const Icon(Icons.graphic_eq_rounded, color: Colors.white54, size: 56),
+        if (wallet.talkEnabled) ...[
+          const SizedBox(height: 14),
+          GlassCard(
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    gradient: AppColors.brand,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.phone_in_talk_rounded,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        i18n.t('talk_earnings'),
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                      Text(
+                        wallet.format(n(talk, 'earned')),
+                        style: text.headlineSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${i18n.t('talk_minutes_n', {'n': '${n(talk, 'minutes')}'})} · ${i18n.t('talk_rate_hint', {'pct': '${(10000 - wallet.talkCutBps) ~/ 100}'})}',
+                        style: text.bodySmall?.copyWith(color: AppColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
-      ),
+        if (earner != null) ...[
+          const SizedBox(height: 14),
+          EarnerCard(i18n: i18n, stats: st, earner: earner),
+        ],
+      ],
     );
   }
 }
