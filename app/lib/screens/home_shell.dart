@@ -100,7 +100,9 @@ class _BottomBar extends StatelessWidget {
       label: Text(badge > 99 ? '99+' : '$badge'),
       backgroundColor: AppColors.rose,
       child: Icon(
-        selected ? Icons.people_alt_rounded : Icons.people_alt_outlined,
+        selected
+            ? Icons.chat_bubble_rounded
+            : Icons.chat_bubble_outline_rounded,
         color: selected ? AppColors.rose : null,
       ),
     );
@@ -128,7 +130,7 @@ class _BottomBar extends StatelessWidget {
         NavigationDestination(
           icon: friends(false),
           selectedIcon: friends(true),
-          label: i18n.t('friends_title'),
+          label: i18n.t('nav_chats'),
         ),
         NavigationDestination(
           icon: const Icon(Icons.person_outline_rounded),

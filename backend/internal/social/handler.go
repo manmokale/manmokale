@@ -29,7 +29,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusBadRequest, "unknown_gift", "no such gift")
 	case errors.Is(err, wallet.ErrDisabled):
 		httpx.Error(w, http.StatusServiceUnavailable, "gifts_disabled", "gifts are off")
-	case errors.Is(err, ErrSelf):
+	case errors.Is(err, ErrSelf), errors.Is(err, ErrBadCursor):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "bad request")
 	default:
 		httpx.Internal(w, r, err)

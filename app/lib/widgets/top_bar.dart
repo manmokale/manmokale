@@ -123,8 +123,8 @@ class TopBar extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               _NavButton(
-                icon: Icons.people_alt_rounded,
-                label: i18n.t('friends_title'),
+                icon: Icons.chat_bubble_rounded,
+                label: i18n.t('nav_chats'),
                 selected: tab == AppTab.friends,
                 badge: context.watch<FriendsService>().badge,
                 onTap: () => onTab(AppTab.friends),

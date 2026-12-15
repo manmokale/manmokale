@@ -323,15 +323,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 18, 16, 4),
-                        child: Text(
-                          i18n.t('friends_title'),
-                          style: text.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
+                      const SizedBox(height: 8),
                       Expanded(child: list),
                     ],
                   ),

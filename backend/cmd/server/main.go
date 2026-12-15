@@ -178,7 +178,8 @@ func run(cfgPath string) error {
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
 		Catalog: catalog, Presence: presence, Wallet: wallets}
 	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets, Paid: wallets,
-		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret)}
+		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret), PeoplePageSize: cfg.Users.PeoplePageSize,
+		NewPeopleMax: cfg.Users.NewPeopleMax, NewPeopleWithin: cfg.Users.NewPeopleWithin}
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
 	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}

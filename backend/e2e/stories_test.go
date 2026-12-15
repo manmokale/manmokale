@@ -105,17 +105,8 @@ func TestStories(t *testing.T) {
 	if c := call(t, "GET", "/v1/users/"+owner.id+"/profile", stranger.token, nil, &p); c != 200 || len(p.Stories) != 1 {
 		t.Fatalf("stranger, public profile: %d %+v", c, p)
 	}
-	var ppl struct {
-		People []map[string]any `json:"people"`
-	}
-	call(t, "GET", "/v1/people", stranger.token, nil, &ppl)
-	found := false
-	for _, x := range ppl.People {
-		if x["id"] == owner.id {
-			found = num(x, "stories") == 1 && x["unseen_stories"] == true
-		}
-	}
-	if !found {
+	x := findPerson(t, stranger, owner.id)
+	if x == nil || num(x, "stories") != 1 || x["unseen_stories"] != true {
 		t.Fatal("public profile's stories not on People")
 	}
 

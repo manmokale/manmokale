@@ -63,6 +63,8 @@ class PeopleSection extends StatefulWidget {
 class PeopleSectionState extends State<PeopleSection> {
   List<PublicPerson> _people = [];
   bool _loaded = false; // the first answer came (shimmer until then)
+  String? _next; // cursor of the page after the ones shown; null at the end
+  bool _loadingMore = false;
   Timer? _poll;
 
   @override
@@ -79,21 +81,70 @@ class PeopleSectionState extends State<PeopleSection> {
     super.dispose();
   }
 
-  /// Re-reads the list (also on Home's pull to refresh).
+  /// One page of People from [cursor] (null = the first), and the next
+  /// page's cursor (null at the end).
+  Future<(List<PublicPerson>, String?)> _page(String? cursor) async {
+    final d = await context.read<Session>().api.get(
+      cursor == null
+          ? '/v1/people'
+          : '/v1/people?cursor=${Uri.encodeQueryComponent(cursor)}',
+    );
+    return (
+      [
+        for (final p in d['people'] ?? const [])
+          PublicPerson(Map<String, dynamic>.from(p)),
+      ],
+      d['next'] as String?,
+    );
+  }
+
+  /// Adds [more] to [into], skipping anyone already there: presence can
+  /// change between pages, moving someone onto the next one too.
+  static void _merge(List<PublicPerson> into, List<PublicPerson> more) {
+    final ids = {for (final p in into) p.id};
+    into.addAll(more.where((p) => ids.add(p.id)));
+  }
+
+  /// Re-reads the list (also on Home's pull to refresh and every poll),
+  /// as many pages as were showing, so scrolling down isn't undone.
   Future<void> reload() async {
     try {
-      final d = await context.read<Session>().api.get('/v1/people');
+      final want = _people.length;
+      final people = <PublicPerson>[];
+      String? cursor;
+      do {
+        final (page, next) = await _page(cursor);
+        _merge(people, page);
+        cursor = next;
+      } while (cursor != null && people.length < want);
       if (!mounted) return;
       setState(() {
         _loaded = true;
-        _people = [
-          for (final p in d['people'] ?? const [])
-            PublicPerson(Map<String, dynamic>.from(p)),
-        ];
+        _people = people;
+        _next = cursor;
       });
     } catch (_) {
       // Keep what we have; the next poll tries again.
       if (mounted && !_loaded) setState(() => _loaded = true);
+    }
+  }
+
+  /// The next page, when Home scrolls near the end of the cards.
+  Future<void> loadMore() async {
+    final cursor = _next;
+    if (!_loaded || cursor == null || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final (page, next) = await _page(cursor);
+      if (!mounted || _next != cursor) return; // a reload came in between
+      setState(() {
+        _merge(_people, page);
+        _next = next;
+      });
+    } catch (_) {
+      // Try again on the next scroll.
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -175,6 +226,17 @@ class PeopleSectionState extends State<PeopleSection> {
             );
           },
         ),
+        if (_loadingMore)
+          const Padding(
+            padding: EdgeInsets.only(top: 18),
+            child: Center(
+              child: SizedBox(
+                width: 24,
+                height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.4),
+              ),
+            ),
+          ),
       ],
     );
   }

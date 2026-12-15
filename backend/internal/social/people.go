@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,9 @@ import (
 
 // ErrPrivate: the profile is neither public nor a friend's.
 var ErrPrivate = errors.New("profile_private")
+
+// ErrBadCursor: a People cursor that isn't one we gave out.
+var ErrBadCursor = errors.New("bad_cursor")
 
 // Person is a profile as others see it: in the People directory (public
 // profiles) and on the profile page (public, or a friend's).
@@ -90,12 +94,88 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 	return out, rows.Err()
 }
 
-// People lists public profiles, the ones you can call now first.
-func (s *Service) People(ctx context.Context, me string) ([]Person, error) {
-	out, err := s.persons(ctx, me, "u.public_profile")
-	if err != nil {
-		return nil, err
+// maxPeople caps how far People can be paged.
+const maxPeople = 5000
+
+// People returns one page of public profiles, the ones you can call now
+// first, from cursor ("" = the start). next is the cursor of the page after,
+// "" at the end.
+//
+// The order comes from live presence, which the database doesn't hold: a
+// light query lists who may be shown, they are ranked in memory, and only
+// this page gets the full profile query. Presence can change between pages,
+// so a later page may repeat or skip someone; the app drops repeats.
+func (s *Service) People(ctx context.Context, me, cursor string) (page []Person, next string, err error) {
+	from := 0
+	if cursor != "" {
+		if from, err = strconv.Atoi(cursor); err != nil || from < 0 {
+			return nil, "", ErrBadCursor
+		}
 	}
+	size := s.PeoplePageSize
+	if size <= 0 {
+		size = 20
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT u.id, u.friend_calls FROM users u
+		WHERE u.status='active' AND u.id <> $1 AND u.display_name <> '' AND u.public_profile
+		  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
+		        (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
+		ORDER BY u.updated_at DESC, u.id
+		LIMIT $2`, me, maxPeople)
+	if err != nil {
+		return nil, "", err
+	}
+	type entry struct {
+		id   string
+		rank int
+	}
+	var all []entry
+	for rows.Next() {
+		var e entry
+		var open bool
+		if err := rows.Scan(&e.id, &open); err != nil {
+			rows.Close()
+			return nil, "", err
+		}
+		switch online := s.Notify.IsOnline(e.id); {
+		case online && open:
+			e.rank = 0 // can call now
+		case online:
+			e.rank = 1
+		default:
+			e.rank = 2
+		}
+		all = append(all, e)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, "", err
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
+	if from >= len(all) {
+		return []Person{}, "", nil
+	}
+	to := min(from+size, len(all))
+	ids := make([]string, 0, to-from)
+	for _, e := range all[from:to] {
+		ids = append(ids, e.id)
+	}
+	people, err := s.persons(ctx, me, "u.id = ANY($2::uuid[])", ids)
+	if err != nil {
+		return nil, "", err
+	}
+	byID := make(map[string]Person, len(people))
+	for _, p := range people {
+		byID[p.ID] = p
+	}
+	page = make([]Person, 0, len(ids))
+	for _, id := range ids {
+		if p, ok := byID[id]; ok {
+			page = append(page, p)
+		}
+	}
+	// Presence is re-read per profile: keep the page in its live order.
 	rank := func(p Person) int {
 		switch {
 		case p.Available:
@@ -105,25 +185,29 @@ func (s *Service) People(ctx context.Context, me string) ([]Person, error) {
 		}
 		return 2
 	}
-	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
-	return out, nil
+	sort.SliceStable(page, func(i, j int) bool { return rank(page[i]) < rank(page[j]) })
+	if to < len(all) {
+		next = strconv.Itoa(to)
+	}
+	return page, next, nil
 }
-
-// Recently joined: how far back, and how many at most.
-const (
-	newPeopleWindow = "30 days"
-	newPeopleMax    = 20
-)
 
 // NewPeople lists public profiles that signed up lately, newest first.
 func (s *Service) NewPeople(ctx context.Context, me string) ([]Person, error) {
-	out, err := s.persons(ctx, me, "u.public_profile AND u.created_at > now() - interval '"+newPeopleWindow+"'")
+	within, max := s.NewPeopleWithin, s.NewPeopleMax
+	if within <= 0 {
+		within = 30 * 24 * time.Hour
+	}
+	if max <= 0 {
+		max = 10
+	}
+	out, err := s.persons(ctx, me, "u.public_profile AND u.created_at > $2", time.Now().Add(-within))
 	if err != nil {
 		return nil, err
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].JoinedAt.After(out[j].JoinedAt) })
-	if len(out) > newPeopleMax {
-		out = out[:newPeopleMax]
+	if len(out) > max {
+		out = out[:max]
 	}
 	return out, nil
 }
@@ -163,14 +247,18 @@ func (s *Service) IsPublic(ctx context.Context, uid string) (bool, error) {
 	return on, err
 }
 
-// People: GET /v1/people
+// People: GET /v1/people?cursor=<next from the last page>
 func (h *Handler) People(w http.ResponseWriter, r *http.Request) {
-	out, err := h.Svc.People(r.Context(), httpx.UserID(r.Context()))
+	out, next, err := h.Svc.People(r.Context(), httpx.UserID(r.Context()), r.URL.Query().Get("cursor"))
 	if err != nil {
 		h.fail(w, r, err)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"people": out})
+	resp := map[string]any{"people": out}
+	if next != "" {
+		resp["next"] = next
+	}
+	httpx.JSON(w, http.StatusOK, resp)
 }
 
 // NewPeople: GET /v1/people/new

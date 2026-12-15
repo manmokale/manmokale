@@ -42,6 +42,11 @@ type Config struct {
 	Users struct {
 		MinAge                    int `yaml:"min_age"`
 		LocationPrecisionDecimals int `yaml:"location_precision_decimals"`
+		// How many public profiles one page of People holds.
+		PeoplePageSize int `yaml:"people_page_size"`
+		// Recently joined on Home: at most this many, signed up within NewPeopleWithin.
+		NewPeopleMax    int           `yaml:"new_people_max"`
+		NewPeopleWithin time.Duration `yaml:"new_people_within"`
 	} `yaml:"users"`
 
 	Matching matching.Config `yaml:"matching"`
@@ -192,6 +197,15 @@ func (c *Config) validate() error {
 	}
 	if c.Users.MinAge <= 0 {
 		c.Users.MinAge = 18
+	}
+	if c.Users.PeoplePageSize <= 0 {
+		c.Users.PeoplePageSize = 20
+	}
+	if c.Users.NewPeopleMax <= 0 {
+		c.Users.NewPeopleMax = 10
+	}
+	if c.Users.NewPeopleWithin <= 0 {
+		c.Users.NewPeopleWithin = 30 * 24 * time.Hour
 	}
 	if c.Terms.File == "" {
 		c.Terms.File = "config/terms.yaml"

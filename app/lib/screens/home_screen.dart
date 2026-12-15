@@ -288,7 +288,20 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: Colors.transparent,
-      body: RefreshIndicator(onRefresh: _refresh, child: body),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        // Near the end of the page: the next page of people.
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n.metrics.axis == Axis.vertical &&
+                n.metrics.extentAfter < 600) {
+              _people.currentState?.loadMore();
+            }
+            return false;
+          },
+          child: body,
+        ),
+      ),
     );
   }
 

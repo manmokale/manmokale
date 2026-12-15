@@ -28,6 +28,9 @@ auth:
 users:
   min_age: 18
   location_precision_decimals: 2   # store coarse location only (~1.1 km)
+  people_page_size: 20              # public profiles per page of "Talk to someone"
+  new_people_max: 10                # "Recently joined" on Home: at most this many,
+  new_people_within: 720h           # who signed up within this long (30 days)
 
 matching:
   tick_interval: 2s

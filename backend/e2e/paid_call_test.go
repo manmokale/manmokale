@@ -95,16 +95,7 @@ func TestPaidCall(t *testing.T) {
 	}
 
 	// Listed on People, available, with the rate.
-	var ppl struct {
-		People []map[string]any `json:"people"`
-	}
-	call(t, "GET", "/v1/people", caller.token, nil, &ppl)
-	var listed map[string]any
-	for _, p := range ppl.People {
-		if p["id"] == host.id {
-			listed = p
-		}
-	}
+	listed := findPerson(t, caller, host.id)
 	if listed == nil || listed["available"] != true || num(listed, "rate_per_minute") != rate || listed["friend"] != false {
 		t.Fatalf("people: %v", listed)
 	}
