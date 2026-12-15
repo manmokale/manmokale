@@ -8,7 +8,7 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../theme.dart';
 import 'fancy.dart';
-import 'people_section.dart' show PublicPerson;
+import 'people_section.dart' show PublicPerson, presenceColor;
 import 'shimmer.dart';
 
 /// One person I talked to lately.
@@ -62,13 +62,7 @@ class RecentCallsRowState extends State<RecentCallsRow> {
     }
   }
 
-  String _ago(I18n i18n, DateTime at) {
-    final d = DateTime.now().difference(at);
-    if (d.inMinutes < 1) return i18n.t('just_now');
-    if (d.inHours < 1) return i18n.t('minutes_ago', {'n': '${d.inMinutes}'});
-    if (d.inDays < 1) return i18n.t('hours_ago', {'n': '${d.inHours}'});
-    return i18n.t('days_ago', {'n': '${d.inDays}'});
-  }
+  String _ago(I18n i18n, DateTime at) => timeAgo(i18n, at);
 
   Future<void> _open(RecentCall c) async {
     if (c.canView) {
@@ -210,11 +204,42 @@ class RecentCallsRowState extends State<RecentCallsRow> {
     );
   }
 
-  Widget _item(BuildContext context, I18n i18n, TextTheme text, RecentCall c) {
-    final first = c.person.name.split(' ').first;
+  Widget _item(BuildContext context, I18n i18n, TextTheme text, RecentCall c) =>
+      PersonBubble(
+        person: c.person,
+        subtitle: _ago(i18n, c.at),
+        onTap: () => _open(c),
+      );
+}
+
+/// "just now", "5 min ago", "3 h ago", "2 days ago".
+String timeAgo(I18n i18n, DateTime at) {
+  final d = DateTime.now().difference(at);
+  if (d.inMinutes < 1) return i18n.t('just_now');
+  if (d.inHours < 1) return i18n.t('minutes_ago', {'n': '${d.inMinutes}'});
+  if (d.inDays < 1) return i18n.t('hours_ago', {'n': '${d.inHours}'});
+  return i18n.t('days_ago', {'n': '${d.inDays}'});
+}
+
+/// A person in a row of avatars on Home: photo with their presence dot, first
+/// name and a short line under it.
+class PersonBubble extends StatelessWidget {
+  const PersonBubble({
+    super.key,
+    required this.person,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final PublicPerson person;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     return InkWell(
       borderRadius: BorderRadius.circular(16),
-      onTap: () => _open(c),
+      onTap: onTap,
       child: SizedBox(
         width: 64,
         child: Column(
@@ -223,35 +248,37 @@ class RecentCallsRowState extends State<RecentCallsRow> {
               clipBehavior: Clip.none,
               children: [
                 GradientAvatar(
-                  name: c.person.name,
+                  name: person.name,
                   size: 58,
-                  imageUrl: c.person.avatarUrl,
+                  imageUrl: person.avatarUrl,
                 ),
-                if (c.person.online)
-                  Positioned(
-                    right: 2,
-                    bottom: 2,
-                    child: Container(
-                      width: 13,
-                      height: 13,
-                      decoration: BoxDecoration(
-                        color: AppColors.mint,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: Colors.white, width: 2),
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(
+                      color: presenceColor(
+                        available: person.available,
+                        online: person.online,
                       ),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
                     ),
                   ),
+                ),
               ],
             ),
             const SizedBox(height: 6),
             Text(
-              first,
+              person.name.split(' ').first,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: text.labelMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
             Text(
-              _ago(i18n, c.at),
+              subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: text.labelSmall?.copyWith(color: AppColors.muted),

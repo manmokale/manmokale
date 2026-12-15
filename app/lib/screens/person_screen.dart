@@ -11,7 +11,7 @@ import '../services/stories.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
-import '../widgets/people_section.dart' show CallButtons;
+import '../widgets/people_section.dart' show CallButtons, presenceColor;
 import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
@@ -225,35 +225,54 @@ class _PersonScreenState extends State<PersonScreen> {
                       onTap: hasPhoto
                           ? () => showPhoto(context, p.avatarUrl!)
                           : null,
-                      child: GradientAvatar(
-                        name: p.name,
-                        size: 112,
-                        imageUrl: p.avatarUrl,
+                      child: Stack(
+                        children: [
+                          GradientAvatar(
+                            name: p.name,
+                            size: 112,
+                            imageUrl: p.avatarUrl,
+                          ),
+                          // Green free to call, coral busy, grey offline.
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: presenceColor(
+                                  available: p.available,
+                                  online: p.online,
+                                ),
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 3,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      p.age > 0 ? '${p.name}, ${p.age}' : p.name,
+                      p.name,
+                      textAlign: TextAlign.center,
                       style: text.headlineSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      p.available
-                          ? i18n.t('people_available')
-                          : p.online
-                          ? i18n.t('people_online')
-                          : i18n.t('people_offline'),
-                      style: TextStyle(
-                        color: p.available
-                            ? const Color(0xFF12A579)
-                            : p.online
-                            ? AppColors.coral
-                            : AppColors.muted,
-                        fontWeight: FontWeight.w600,
+                    if (p.age > 0) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        i18n.t('age_years', {'age': p.age}),
+                        style: text.bodyMedium?.copyWith(
+                          color: AppColors.muted,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
+                    ],
                     if (p.bio.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(

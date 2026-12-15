@@ -219,6 +219,7 @@ func run(cfgPath string) error {
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Put("/me/talk", userH.UpdateTalk)
 			r.Get("/people", socialH.People)
+			r.Get("/people/new", socialH.NewPeople)
 			r.Get("/me/recent-calls", socialH.RecentCalls)
 			r.Get("/users/{id}/profile", socialH.Profile)
 			r.Get("/me/stories", storyH.Mine)

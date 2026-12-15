@@ -37,6 +37,8 @@ type Person struct {
 	// Their live stories, and whether any is new to me (the ring).
 	Stories int  `json:"stories"`
 	Unseen  bool `json:"unseen_stories"`
+	// When they signed up.
+	JoinedAt time.Time `json:"joined_at"`
 }
 
 // persons runs the shared profile query for viewer me; where narrows it
@@ -50,7 +52,8 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 		               ((f.user_a=$1 AND f.user_b=u.id) OR (f.user_b=$1 AND f.user_a=u.id))),
 		       (SELECT count(*) FROM stories st WHERE st.user_id=u.id AND st.expires_at > now()),
 		       EXISTS (SELECT 1 FROM stories st WHERE st.user_id=u.id AND st.expires_at > now()
-		               AND NOT EXISTS (SELECT 1 FROM story_views v WHERE v.story_id=st.id AND v.viewer_id=$1))
+		               AND NOT EXISTS (SELECT 1 FROM story_views v WHERE v.story_id=st.id AND v.viewer_id=$1)),
+		       u.created_at
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.status='active' AND u.id <> $1 AND u.display_name <> ''
 		  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
@@ -71,7 +74,7 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 		var birth int
 		var open bool
 		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Gender, &birth, &avatar, &p.Bio, &p.RatePerMinute, &p.VideoCalls, &p.VideoRatePerMinute, &open,
-			&p.Public, &p.Languages, &p.Friend, &p.Stories, &p.Unseen); err != nil {
+			&p.Public, &p.Languages, &p.Friend, &p.Stories, &p.Unseen, &p.JoinedAt); err != nil {
 			return nil, err
 		}
 		if birth > 0 {
@@ -103,6 +106,25 @@ func (s *Service) People(ctx context.Context, me string) ([]Person, error) {
 		return 2
 	}
 	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
+	return out, nil
+}
+
+// Recently joined: how far back, and how many at most.
+const (
+	newPeopleWindow = "30 days"
+	newPeopleMax    = 20
+)
+
+// NewPeople lists public profiles that signed up lately, newest first.
+func (s *Service) NewPeople(ctx context.Context, me string) ([]Person, error) {
+	out, err := s.persons(ctx, me, "u.public_profile AND u.created_at > now() - interval '"+newPeopleWindow+"'")
+	if err != nil {
+		return nil, err
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].JoinedAt.After(out[j].JoinedAt) })
+	if len(out) > newPeopleMax {
+		out = out[:newPeopleMax]
+	}
 	return out, nil
 }
 
@@ -144,6 +166,16 @@ func (s *Service) IsPublic(ctx context.Context, uid string) (bool, error) {
 // People: GET /v1/people
 func (h *Handler) People(w http.ResponseWriter, r *http.Request) {
 	out, err := h.Svc.People(r.Context(), httpx.UserID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"people": out})
+}
+
+// NewPeople: GET /v1/people/new
+func (h *Handler) NewPeople(w http.ResponseWriter, r *http.Request) {
+	out, err := h.Svc.NewPeople(r.Context(), httpx.UserID(r.Context()))
 	if err != nil {
 		h.fail(w, r, err)
 		return

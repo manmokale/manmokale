@@ -33,6 +33,8 @@ class PublicPerson {
   bool get friend => json['friend'] == true;
   int get stories => (json['stories'] as num?)?.toInt() ?? 0;
   bool get unseenStories => json['unseen_stories'] == true;
+  DateTime? get joinedAt =>
+      DateTime.tryParse(json['joined_at'] ?? '')?.toLocal();
 
   Peer get peer => Peer.full(
     id,
@@ -263,15 +265,23 @@ class _PersonCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          p.age > 0 ? '${p.name}, ${p.age}' : p.name,
+                          p.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: text.titleMedium?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        _Status(person: p),
+                        if (p.age > 0) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            i18n.t('age_years', {'age': p.age}),
+                            style: text.bodySmall?.copyWith(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                         if (p.languages.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
@@ -309,6 +319,14 @@ class _PersonCard extends StatelessWidget {
   }
 }
 
+/// The dot on someone's photo: green free to call, coral busy, grey offline.
+Color presenceColor({required bool available, required bool online}) =>
+    available
+    ? AppColors.mint
+    : online
+    ? AppColors.coral
+    : const Color(0xFFB8B2C2);
+
 class _Avatar extends StatelessWidget {
   const _Avatar({required this.person, required this.size});
   final PublicPerson person;
@@ -318,41 +336,24 @@ class _Avatar extends StatelessWidget {
   Widget build(BuildContext context) => Stack(
     children: [
       GradientAvatar(name: person.name, size: size, imageUrl: person.avatarUrl),
-      if (person.online)
-        Positioned(
-          right: size * 0.02,
-          bottom: size * 0.02,
-          child: Container(
-            width: size * 0.24,
-            height: size * 0.24,
-            decoration: BoxDecoration(
-              color: person.available ? AppColors.mint : AppColors.coral,
-              shape: BoxShape.circle,
-              border: Border.all(color: Colors.white, width: 2.5),
+      Positioned(
+        right: size * 0.02,
+        bottom: size * 0.02,
+        child: Container(
+          width: size * 0.24,
+          height: size * 0.24,
+          decoration: BoxDecoration(
+            color: presenceColor(
+              available: person.available,
+              online: person.online,
             ),
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2.5),
           ),
         ),
+      ),
     ],
   );
-}
-
-class _Status extends StatelessWidget {
-  const _Status({required this.person});
-  final PublicPerson person;
-
-  @override
-  Widget build(BuildContext context) {
-    final i18n = context.watch<I18n>();
-    final (label, color) = person.available
-        ? (i18n.t('people_available'), const Color(0xFF12A579))
-        : person.online
-        ? (i18n.t('people_online'), AppColors.coral)
-        : (i18n.t('people_offline'), AppColors.muted);
-    return Text(
-      label,
-      style: TextStyle(color: color, fontWeight: FontWeight.w600, fontSize: 13),
-    );
-  }
 }
 
 /// The voice (and, if they take them, video) call buttons with just the price,

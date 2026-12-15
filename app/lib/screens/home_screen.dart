@@ -16,6 +16,7 @@ import '../theme.dart';
 import '../widgets/call_overlay.dart';
 import '../widgets/fancy.dart';
 import '../widgets/online_badge.dart';
+import '../widgets/new_people.dart';
 import '../widgets/recent_calls.dart';
 import '../widgets/top_bar.dart';
 import '../widgets/people_section.dart';
@@ -35,6 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
   late List<String> _langs;
   final _people = GlobalKey<PeopleSectionState>();
   final _recent = GlobalKey<RecentCallsRowState>();
+  final _new = GlobalKey<NewPeopleRowState>();
 
   static const _nearbyKm = 50.0;
 
@@ -91,6 +93,7 @@ class _HomeScreenState extends State<HomeScreen> {
         i18n.refresh(),
         ?_people.currentState?.reload(),
         ?_recent.currentState?.reload(),
+        ?_new.currentState?.reload(),
       ]);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
@@ -246,6 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           const SizedBox(height: 16),
                           _hero(i18n, text),
                           RecentCallsRow(key: _recent),
+                          NewPeopleRow(key: _new),
                         ],
                       ),
                     ),
@@ -276,6 +280,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 28),
                 find,
                 RecentCallsRow(key: _recent),
+                NewPeopleRow(key: _new),
                 PeopleSection(key: _people),
               ],
             ),
