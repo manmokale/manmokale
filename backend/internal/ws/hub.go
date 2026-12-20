@@ -60,6 +60,17 @@ func (h *Hub) IsOnline(userID string) bool {
 	return ok
 }
 
+// OnlineIDs lists everyone with a live connection.
+func (h *Hub) OnlineIDs() []string {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	out := make([]string, 0, len(h.conns))
+	for id := range h.conns {
+		out = append(out, id)
+	}
+	return out
+}
+
 func (h *Hub) Online() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

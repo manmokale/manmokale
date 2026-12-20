@@ -73,6 +73,20 @@ Among compatible candidates the best score wins: more common languages, same pre
 closer, and waited longer (fairness). The person who waited longer becomes the WebRTC caller.
 Tickets expire after `max_wait` (120 s) → `match.timeout`.
 
+**People ready to receive calls** (public profile + "take calls" on, online, not searching or busy) are
+the fallback (`ws/search.go`): searchers are always paired first, and whenever a ticket finds no searcher
+(on request and every tick) the best-fitting receiver is tried, by the searcher's gender preference, a
+common language, their radius, blocks and recent partners; free receivers rank first, and paid ones
+only if the searcher can afford a minute. The ticket is taken out of the queue (`Engine.Take`):
+
+- free: rung at once, an ordinary direct call (`ring.outgoing/incoming` with `matched: true`);
+- paid: the searcher is asked first, `match.offer {offer_id, peer, rate_per_minute}` →
+  `match.offer_accept` / `match.offer_decline` (30 s, else as declined), then rung at that rate.
+
+The receiver accepts or declines as for any direct call. Declined, missed, skipped or busy, the ticket
+goes back (`Engine.Requeue`, keeping its start time) with that person in `Ticket.Skip`, and the
+searcher gets `match.searching` again; `match.cancel` (or cancelling the ring) ends it all.
+
 Scaling path: one Go process handles thousands of concurrent searchers with this O(n) scan. When needed,
 shard the queue by preferred language first. If you go multi-instance, move the queue to Redis behind the
 same `Engine` API and route WebSocket messages through Redis pub/sub.

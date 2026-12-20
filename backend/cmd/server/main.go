@@ -177,6 +177,8 @@ func run(cfgPath string) error {
 	go ws.RunPresence(ctx, hub, presence, 5*time.Second)
 	wsH := &ws.Handler{Hub: hub, Tokens: tokens, Users: users, Engine: engine, Calls: calls, Ledger: ledger,
 		Catalog: catalog, Presence: presence, Wallet: wallets}
+	// Find someone: when no other searcher fits, try someone ready to receive calls.
+	engine.SetFallback(wsH.SearchFallback)
 	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets, Paid: wallets,
 		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret), PeoplePageSize: cfg.Users.PeoplePageSize,
 		NewPeopleMax: cfg.Users.NewPeopleMax, NewPeopleWithin: cfg.Users.NewPeopleWithin}

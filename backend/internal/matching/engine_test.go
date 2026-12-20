@@ -237,3 +237,103 @@ func TestInvalidTicket(t *testing.T) {
 		t.Fatalf("no languages should be invalid")
 	}
 }
+
+// A searcher with nobody to pair with goes to the fallback; a searcher who
+// can be paired never does.
+func TestFallbackOnlyWhenNoSearcherFits(t *testing.T) {
+	e, c, m, _ := newTestEngine(t)
+	var fell []string
+	e.SetFallback(func(t *Ticket) { fell = append(fell, t.UserID) })
+	_ = e.Enqueue(tk("boy", Male, Female, &pune, "mr"))
+	if len(fell) != 1 || fell[0] != "boy" {
+		t.Fatalf("fallback on enqueue: %v", fell)
+	}
+	c.add(time.Second)
+	_ = e.Enqueue(tk("girl", Female, Male, &pune, "mr"))
+	if len(*m) != 1 || len(fell) != 1 {
+		t.Fatalf("searchers first: matches %v, fallbacks %v", *m, fell)
+	}
+	_ = e.Enqueue(tk("lonely", Male, Female, &pune, "mr"))
+	e.Tick()
+	if len(fell) != 3 || fell[2] != "lonely" {
+		t.Fatalf("fallback on tick: %v", fell)
+	}
+}
+
+// Take holds a ticket out of the queue; Requeue puts it back with its
+// original start, matches it, or times it out.
+func TestTakeAndRequeue(t *testing.T) {
+	e, c, m, timeouts := newTestEngine(t)
+	boy := tk("boy", Male, Female, &pune, "mr")
+	_ = e.Enqueue(boy)
+	start := boy.EnqueuedAt
+	if !e.Take(boy) || e.IsWaiting("boy") || e.Take(boy) {
+		t.Fatal("take")
+	}
+	// While held, a searcher who'd fit isn't matched with him.
+	c.add(time.Second)
+	_ = e.Enqueue(tk("girl", Female, Male, &pune, "mr"))
+	if len(*m) != 0 {
+		t.Fatalf("matched while held: %v", *m)
+	}
+	e.Requeue(boy)
+	if len(*m) != 1 || boy.EnqueuedAt != start {
+		t.Fatalf("requeue: %v, enqueued %v want %v", *m, boy.EnqueuedAt, start)
+	}
+
+	late := tk("late", Male, Female, &pune, "mr")
+	_ = e.Enqueue(late)
+	e.Take(late)
+	c.add(61 * time.Second)
+	e.Requeue(late)
+	if e.IsWaiting("late") || len(*timeouts) != 1 {
+		t.Fatalf("requeue past MaxWait: waiting %v timeouts %v", e.IsWaiting("late"), *timeouts)
+	}
+
+	// A new search meanwhile wins over the old ticket.
+	old := tk("again", Male, Female, &pune, "mr")
+	_ = e.Enqueue(old)
+	e.Take(old)
+	fresh := tk("again", Male, Female, &pune, "hi")
+	_ = e.Enqueue(fresh)
+	e.Requeue(old)
+	if e.Take(old) || !e.Take(fresh) {
+		t.Fatal("old ticket replaced the new one")
+	}
+}
+
+func TestReceiverFit(t *testing.T) {
+	e, _, _, _ := newTestEngine(t)
+	boy := tk("boy", Male, Female, &pune, "mr", "hi")
+	boy.MaxDistanceKm = 50
+	_ = e.Enqueue(boy)
+	r := func(id string, g Gender, loc [2]float64, rate int64, langs ...string) Receiver {
+		return Receiver{UserID: id, Gender: g, Languages: langs, Lat: f(loc[0]), Lng: f(loc[1]), Rate: rate}
+	}
+	if _, ok := e.ReceiverFit(boy, r("m", Male, pune, 0, "mr")); ok {
+		t.Error("wrong gender fits")
+	}
+	if _, ok := e.ReceiverFit(boy, r("ta", Female, pune, 0, "ta")); ok {
+		t.Error("no common language fits")
+	}
+	if _, ok := e.ReceiverFit(boy, r("far", Female, delhi, 0, "mr")); ok {
+		t.Error("beyond the radius fits")
+	}
+	free, ok1 := e.ReceiverFit(boy, r("free", Female, pune2, 0, "hi"))
+	paid, ok2 := e.ReceiverFit(boy, r("paid", Female, pune, 1000, "mr"))
+	if !ok1 || !ok2 || free <= paid {
+		t.Errorf("free %v (%v) should rank above paid %v (%v)", free, ok1, paid, ok2)
+	}
+	boy.Skip = map[string]struct{}{"free": {}}
+	if _, ok := e.ReceiverFit(boy, r("free", Female, pune2, 0, "hi")); ok {
+		t.Error("skipped receiver fits")
+	}
+	boy.Blocked = map[string]struct{}{"paid": {}}
+	if _, ok := e.ReceiverFit(boy, r("paid", Female, pune, 1000, "mr")); ok {
+		t.Error("blocked receiver fits")
+	}
+	e.RecordPair("boy", "recent")
+	if _, ok := e.ReceiverFit(boy, r("recent", Female, pune, 0, "mr")); ok {
+		t.Error("recent partner fits")
+	}
+}

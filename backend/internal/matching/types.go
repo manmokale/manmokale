@@ -51,6 +51,10 @@ type Ticket struct {
 	MaxDistanceKm float64
 	// Users this one has blocked or been blocked by.
 	Blocked map[string]struct{}
+	// People ready to receive calls already offered in this search (declined,
+	// missed or skipped): not offered again. Only touched while the ticket
+	// is out of the queue (Take ... Requeue).
+	Skip map[string]struct{}
 
 	EnqueuedAt time.Time
 }

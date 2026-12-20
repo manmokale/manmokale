@@ -180,7 +180,8 @@ class _Searching extends StatefulWidget {
 }
 
 class _SearchingState extends State<_Searching> {
-  final _started = DateTime.now();
+  // Kept by the service: the search goes on after someone it rang says no.
+  late final _started = widget.calls.searchStartedAt ?? DateTime.now();
   Timer? _tick;
 
   @override
@@ -200,6 +201,10 @@ class _SearchingState extends State<_Searching> {
     final i18n = widget.i18n;
     final me = context.read<Session>().me;
     final waited = DateTime.now().difference(_started).inSeconds;
+    final offer = widget.calls.offer;
+    if (offer != null) {
+      return _OfferCard(i18n: i18n, calls: widget.calls, offer: offer);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -237,6 +242,103 @@ class _SearchingState extends State<_Searching> {
             widget.calls.cancelSearch();
             Navigator.pop(context);
           },
+        ),
+      ],
+    );
+  }
+}
+
+/// The search found someone ready to receive calls who charges: who they
+/// are, their rate, and Call or Skip (skip searches on).
+class _OfferCard extends StatelessWidget {
+  const _OfferCard({
+    required this.i18n,
+    required this.calls,
+    required this.offer,
+  });
+  final I18n i18n;
+  final CallService calls;
+  final MatchOffer offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = offer.peer;
+    final text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Spacer(),
+        Center(
+          child: GradientAvatar(name: p.name, size: 130, imageUrl: p.avatarUrl),
+        ),
+        const SizedBox(height: 28),
+        Text(
+          i18n.t('match_offer_title'),
+          textAlign: TextAlign.center,
+          style: text.titleMedium?.copyWith(color: _white70),
+        ),
+        const SizedBox(height: 6),
+        Text(p.name, textAlign: TextAlign.center, style: _title(context)),
+        const SizedBox(height: 14),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.call_rounded, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  rateLabel(context, offer.rate),
+                  style: text.titleMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          i18n.t('match_offer_paid', {'name': p.name}),
+          textAlign: TextAlign.center,
+          style: text.bodyMedium?.copyWith(color: _white70),
+        ),
+        const Spacer(),
+        Row(
+          children: [
+            Expanded(
+              child: _GlassPillButton(
+                icon: Icons.skip_next_rounded,
+                label: i18n.t('match_offer_skip'),
+                onTap: calls.skipOffer,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: GradientButton(
+                label: i18n.t('match_offer_call'),
+                icon: Icons.call_rounded,
+                onPressed: calls.acceptOffer,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () {
+            calls.cancelSearch();
+            Navigator.pop(context);
+          },
+          child: Text(
+            i18n.t('cancel'),
+            style: const TextStyle(color: _white70),
+          ),
         ),
       ],
     );
@@ -289,6 +391,7 @@ class _Ringing extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           [
+            if (calls.foundBySearch) i18n.t('found_for_you'),
             if (calls.video) i18n.t('video_call'),
             calls.ringId == null ? i18n.t('connecting') : i18n.t('ringing'),
           ].join(' · '),

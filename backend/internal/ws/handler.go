@@ -41,6 +41,8 @@ type inbound struct {
 	Video bool `json:"video,omitempty"`
 	// call.video_answer
 	Accept bool `json:"accept,omitempty"`
+	// match.offer_accept / match.offer_decline
+	OfferID string `json:"offer_id,omitempty"`
 }
 
 type Handler struct {
@@ -56,7 +58,8 @@ type Handler struct {
 	// Optional: sends the current presence to each client as it connects.
 	Presence PresenceSource
 
-	rings rings // friend calls ringing now
+	rings  rings  // friend calls ringing now
+	offers offers // Find someone: paid receivers waiting for the searcher's yes
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -99,6 +102,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	cancel()
 	if h.Hub.unregister(c) {
 		h.Engine.Cancel(uid)
+		h.offers.take(uid, "")
 		h.Calls.UserDisconnected(uid)
 		// A friend call can't ring someone who left, nor wait for a caller who did.
 		if g := h.rings.take("", uid); g != nil {
@@ -158,7 +162,10 @@ func (h *Handler) readLoop(ctx context.Context, conn *websocket.Conn, uid string
 		case "match.cancel":
 			slog.Info("match cancelled", "user", uid)
 			h.Engine.Cancel(uid)
+			h.stopSearch(uid)
 			h.Hub.Send(uid, map[string]any{"type": "match.cancelled"})
+		case "match.offer_accept", "match.offer_decline":
+			h.answerOffer(ctx, uid, m.OfferID, m.Type == "match.offer_accept")
 		case "signal":
 			h.Calls.Signal(uid, m.CallID, m.Data)
 		case "call.connected":
@@ -212,6 +219,7 @@ func (h *Handler) matchError(uid, code string) {
 }
 
 func (h *Handler) requestMatch(ctx context.Context, uid string, m inbound) {
+	h.stopSearch(uid) // a new search replaces whatever the last one was doing
 	if h.Calls.InCall(uid) {
 		h.matchError(uid, "already_in_call")
 		return

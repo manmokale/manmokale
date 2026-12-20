@@ -12,6 +12,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/social"
+	"github.com/pavanyewale/manmokale/backend/internal/user"
 )
 
 // RingTimeout is how long a friend call rings before it counts as missed.
@@ -27,6 +28,9 @@ type ring struct {
 	rate         int64
 	video        bool
 	timer        *time.Timer
+	// Set when Find someone found the callee for a searcher: if the ring
+	// doesn't become a call, the searcher goes back to searching.
+	search *matching.Ticket
 }
 
 type rings struct {
@@ -102,107 +106,129 @@ func (h *Handler) ringEnded(g *ring, reason string) {
 	for _, u := range []string{g.from, g.to} {
 		h.Hub.Send(u, map[string]any{"type": "ring.ended", "ring_id": g.id, "reason": reason})
 	}
+	if g.search != nil {
+		h.searchRingEnded(g, reason)
+	}
 }
 
 // startRing: uid calls "to" directly ("friend.call"): a friend, or anyone
 // with a public profile. A video call needs them to take video calls, and
 // costs their video rate.
 func (h *Handler) startRing(ctx context.Context, uid, to string, video bool) {
-	if h.Social == nil || to == "" || to == uid {
-		h.ringError(uid, to, "bad_request")
+	p, code := h.prepareRing(ctx, uid, to, video)
+	if code != "" {
+		h.ringError(uid, to, code)
 		return
+	}
+	if !h.launchRing(p, nil) {
+		h.ringError(uid, to, "ring_busy")
+	}
+}
+
+// pendingRing is a checked ring, ready to launch.
+type pendingRing struct {
+	g        *ring
+	me, them *user.PublicProfile
+	friend   bool
+}
+
+// prepareRing checks uid may ring "to" now and at what rate; code says why
+// not ("" = fine).
+func (h *Handler) prepareRing(ctx context.Context, uid, to string, video bool) (*pendingRing, string) {
+	if h.Social == nil || to == "" || to == uid {
+		return nil, "bad_request"
 	}
 	st, err := h.Social.Status(ctx, uid, to)
 	if err != nil {
 		slog.Error("friend call status", "err", err)
-		h.ringError(uid, to, "internal_error")
-		return
+		return nil, "internal_error"
 	}
 	if st != social.StatusFriends {
 		public, err := h.Social.IsPublic(ctx, to)
 		if err != nil || !public {
-			h.ringError(uid, to, "not_friends")
-			return
+			return nil, "not_friends"
 		}
 	}
 	if h.Calls.InCall(uid) || h.rings.busy(uid) {
-		h.ringError(uid, to, "already_in_call")
-		return
+		return nil, "already_in_call"
 	}
 	if open, err := h.Social.CallsOpen(ctx, to); err != nil || !open {
-		h.ringError(uid, to, "ring_unavailable")
-		return
+		return nil, "ring_unavailable"
 	}
 	if !h.Hub.IsOnline(to) {
-		h.ringError(uid, to, "ring_offline")
-		return
+		return nil, "ring_offline"
 	}
 	if h.Calls.InCall(to) || h.rings.busy(to) {
-		h.ringError(uid, to, "ring_busy")
-		return
+		return nil, "ring_busy"
 	}
 	p, err := h.Users.MatchProfile(ctx, uid)
 	if err != nil {
-		h.ringError(uid, to, "internal_error")
-		return
+		return nil, "internal_error"
 	}
 	if p.Status != "active" {
-		h.ringError(uid, to, "account_suspended")
-		return
+		return nil, "account_suspended"
 	}
 	if _, blocked := p.Blocked[to]; blocked {
-		h.ringError(uid, to, "ring_unavailable")
-		return
+		return nil, "ring_unavailable"
 	}
 	me, err1 := h.Users.Public(ctx, uid)
 	them, err2 := h.Users.Public(ctx, to)
 	if err1 != nil || err2 != nil {
-		h.ringError(uid, to, "internal_error")
-		return
+		return nil, "internal_error"
 	}
 	if video && !them.VideoCalls {
-		h.ringError(uid, to, "video_unavailable")
-		return
+		return nil, "video_unavailable"
 	}
-	rate := them.RatePerMinute
-	if video {
-		rate = them.VideoRatePerMinute
-	}
-	if h.Wallet == nil || !h.Wallet.Cfg.Enabled || !h.Wallet.Cfg.Talk.Enabled {
-		rate = 0
-	}
+	rate := h.talkRate(them, video)
 	if rate > 0 {
 		// The first minute is charged as soon as the call connects.
 		if bal, err := h.Ledger.Balance(ctx, uid); err != nil {
-			h.ringError(uid, to, "internal_error")
-			return
+			return nil, "internal_error"
 		} else if bal < rate {
-			h.ringError(uid, to, "insufficient_balance")
-			return
+			return nil, "insufficient_balance"
 		}
 	} else if _, err := h.Ledger.Authorize(ctx, uid, p.Gender); err != nil {
 		if errors.Is(err, billing.ErrInsufficientBalance) {
-			h.ringError(uid, to, "insufficient_balance")
-		} else {
-			h.ringError(uid, to, "internal_error")
+			return nil, "insufficient_balance"
 		}
-		return
+		return nil, "internal_error"
 	}
+	return &pendingRing{g: &ring{id: newID(), from: uid, to: to, rate: rate, video: video},
+		me: me, them: them, friend: st == social.StatusFriends}, ""
+}
 
-	g := &ring{id: newID(), from: uid, to: to, rate: rate, video: video}
+// talkRate is what calling them costs per minute now (0 = free).
+func (h *Handler) talkRate(them *user.PublicProfile, video bool) int64 {
+	if h.Wallet == nil || !h.Wallet.Cfg.Enabled || !h.Wallet.Cfg.Talk.Enabled {
+		return 0
+	}
+	if video {
+		return them.VideoRatePerMinute
+	}
+	return them.RatePerMinute
+}
+
+// launchRing starts a checked ring; false if either person got busy
+// meanwhile. search is the searcher's ticket when Find someone found them
+// (it goes back to searching if the ring doesn't become a call).
+func (h *Handler) launchRing(p *pendingRing, search *matching.Ticket) bool {
+	g := p.g
+	g.search = search
 	if !h.rings.add(g, func() {
 		if h.rings.take(g.id, g.to) != nil {
 			h.ringEnded(g, "missed")
 		}
 	}) {
-		h.ringError(uid, to, "ring_busy")
-		return
+		return false
 	}
-	slog.Info("friend call ringing", "ring", g.id, "from", uid, "to", to, "rate", rate, "video", video)
-	h.Hub.Send(uid, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": them, "rate_per_minute": rate,
-		"video": video})
-	h.Hub.Send(to, map[string]any{"type": "ring.incoming", "ring_id": g.id, "from": me, "rate_per_minute": rate,
-		"friend": st == social.StatusFriends, "video": video})
+	matched := search != nil
+	slog.Info("friend call ringing", "ring", g.id, "from", g.from, "to", g.to, "rate", g.rate, "video", g.video,
+		"matched", matched)
+	h.Hub.Send(g.from, map[string]any{"type": "ring.outgoing", "ring_id": g.id, "peer": p.them,
+		"rate_per_minute": g.rate, "video": g.video, "matched": matched})
+	h.Hub.Send(g.to, map[string]any{"type": "ring.incoming", "ring_id": g.id, "from": p.me,
+		"rate_per_minute": g.rate, "friend": p.friend, "video": g.video, "matched": matched})
+	return true
 }
 
 // answerRing: the callee accepts or declines; the caller can cancel.

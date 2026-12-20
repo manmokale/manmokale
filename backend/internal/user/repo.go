@@ -314,3 +314,40 @@ func (r *Repo) TalkTotals(ctx context.Context, id string) (minutes int, earned i
 		Scan(&minutes, &earned)
 	return minutes, earned, err
 }
+
+// Receiver is a profile that takes calls from anyone: public, taking calls,
+// active and finished. Find someone offers them to searchers.
+type Receiver struct {
+	ID        string
+	Gender    string
+	Languages []string
+	Lat, Lng  *float64
+	Rate      int64 // voice, per minute
+}
+
+// Receivers returns those of ids who are ready to receive calls from anyone.
+func (r *Repo) Receivers(ctx context.Context, ids []string) ([]Receiver, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := r.Pool.Query(ctx, `
+		SELECT u.id, u.gender, u.lat, u.lng, u.rate_per_minute,
+		       array_agg(l.lang_code ORDER BY l.position)
+		FROM users u JOIN user_languages l ON l.user_id = u.id
+		WHERE u.id = ANY($1::uuid[]) AND u.public_profile AND u.friend_calls
+		  AND u.status = 'active' AND u.display_name <> '' AND u.gender IS NOT NULL
+		GROUP BY u.id`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Receiver
+	for rows.Next() {
+		var x Receiver
+		if err := rows.Scan(&x.ID, &x.Gender, &x.Lat, &x.Lng, &x.Rate, &x.Languages); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}

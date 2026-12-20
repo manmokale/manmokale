@@ -75,6 +75,17 @@ class Peer {
   );
 }
 
+/// Find someone found a person ready to receive calls who charges: the
+/// searcher says whether to call them.
+class MatchOffer {
+  const MatchOffer(this.id, this.peer, this.rate);
+  final String id;
+  final Peer peer;
+
+  /// What calling them costs per minute (paise).
+  final int rate;
+}
+
 class MatchPrefs {
   MatchPrefs({
     required this.want,
@@ -371,9 +382,41 @@ class CallService extends ChangeNotifier {
     _prefs = prefs;
     _reset();
     _friendCall = false;
+    searchStartedAt = DateTime.now();
     phase = CallPhase.searching;
     notifyListeners();
     _rt.send(prefs.toJson());
+  }
+
+  /// When this search began (it keeps counting while someone it found is
+  /// rung or offered, and after they say no).
+  DateTime? searchStartedAt;
+
+  /// Someone ready to receive calls, who charges, found by the search:
+  /// call them or skip. Free ones are rung without asking.
+  MatchOffer? offer;
+
+  // The ring under way was started by the search, not by me: if it doesn't
+  // become a call, the search goes on.
+  bool _searchRing = false;
+
+  /// The ring under way is someone the search found.
+  bool get foundBySearch => _searchRing;
+
+  void acceptOffer() {
+    final o = offer;
+    if (o == null) return;
+    offer = null;
+    _rt.send({'type': 'match.offer_accept', 'offer_id': o.id});
+    notifyListeners();
+  }
+
+  void skipOffer() {
+    final o = offer;
+    if (o == null) return;
+    offer = null;
+    _rt.send({'type': 'match.offer_decline', 'offer_id': o.id});
+    notifyListeners();
   }
 
   // ---- friend calls
@@ -410,7 +453,10 @@ class CallService extends ChangeNotifier {
   void cancelRing() {
     if (phase != CallPhase.ringing) return;
     if (ringId != null) _rt.send({'type': 'ring.cancel', 'ring_id': ringId});
+    // Someone the search found: cancelling ends the search too.
+    if (_searchRing) _rt.send({'type': 'match.cancel'});
     ringId = null;
+    _searchRing = false;
     _set(CallPhase.idle);
   }
 
@@ -444,6 +490,7 @@ class CallService extends ChangeNotifier {
 
   void cancelSearch() {
     _rt.send({'type': 'match.cancel'});
+    offer = null;
     phase = CallPhase.idle;
     notifyListeners();
   }
@@ -560,6 +607,35 @@ class CallService extends ChangeNotifier {
         }
         errorCode = m['code'];
         _set(CallPhase.error);
+      case 'match.offer':
+        if (phase == CallPhase.searching) {
+          offer = MatchOffer(
+            m['offer_id'],
+            Peer.fromJson(Map<String, dynamic>.from(m['peer'])),
+            (m['rate_per_minute'] as num?)?.toInt() ?? 0,
+          );
+          notifyListeners();
+        } else {
+          _rt.send({'type': 'match.offer_decline', 'offer_id': m['offer_id']});
+        }
+      case 'match.offer_ended':
+        if (offer?.id == m['offer_id']) {
+          offer = null;
+          notifyListeners();
+        }
+      case 'ring.outgoing' when m['matched'] == true:
+        // The search found someone ready to receive calls and is ringing them.
+        if (phase == CallPhase.searching) {
+          offer = null;
+          ringId = m['ring_id'];
+          peer = Peer.fromJson(Map<String, dynamic>.from(m['peer']));
+          video = false;
+          _friendCall = true;
+          _searchRing = true;
+          _set(CallPhase.ringing);
+        } else {
+          _rt.send({'type': 'ring.cancel', 'ring_id': m['ring_id']});
+        }
       case 'ring.outgoing':
         if (phase == CallPhase.ringing && ringId == null) {
           ringId = m['ring_id'];
@@ -572,6 +648,7 @@ class CallService extends ChangeNotifier {
         if (phase == CallPhase.ringing) _ringFailed(m['code'] ?? '');
       case 'ring.accepted':
         if (phase == CallPhase.ringing && m['ring_id'] == ringId) {
+          _searchRing = false;
           _set(CallPhase.connecting);
         }
       case 'ring.incoming':
@@ -588,6 +665,15 @@ class CallService extends ChangeNotifier {
         if (incoming?.id == id) {
           incoming = null;
           notifyListeners();
+        } else if (_searchRing && phase == CallPhase.ringing && ringId == id) {
+          // They didn't pick up: the server searches on (match.searching).
+          ringId = null;
+          peer = null;
+          _searchRing = false;
+          _friendCall = false;
+          _set(
+            m['reason'] == 'cancelled' ? CallPhase.idle : CallPhase.searching,
+          );
         } else if (phase == CallPhase.ringing &&
             (ringId == null || ringId == id)) {
           if (m['reason'] != 'cancelled') _ringFailed('ring_${m['reason']}');
@@ -984,6 +1070,8 @@ class CallService extends ChangeNotifier {
 
   void _reset() {
     _closeMedia();
+    offer = null;
+    _searchRing = false;
     callId = null;
     errorCode = null;
     startedAt = null;

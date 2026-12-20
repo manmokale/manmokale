@@ -21,7 +21,69 @@ type Engine struct {
 
 	onMatch   func(Match)
 	onTimeout func(userID string)
+	// Called (outside the lock) for a ticket no other searcher matched, to
+	// try someone ready to receive calls instead. See SetFallback.
+	fallback func(*Ticket)
 }
+
+// SetFallback sets f to run whenever a waiting ticket finds no searcher:
+// on Enqueue and on every tick. Searchers are always tried first. f runs
+// outside the engine's lock and may Take the ticket.
+func (e *Engine) SetFallback(f func(*Ticket)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.fallback = f
+}
+
+// Take removes t from the queue if it is still waiting there (not matched
+// or replaced meanwhile), for the fallback to offer it to someone. Put it
+// back with Requeue if that doesn't work out.
+func (e *Engine) Take(t *Ticket) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.waiting[t.UserID] != t {
+		return false
+	}
+	delete(e.waiting, t.UserID)
+	return true
+}
+
+// Requeue puts a taken ticket back, keeping when it was first enqueued (so
+// MaxWait counts the whole search), unless the user started a new search
+// meanwhile. It is matched at once if it can be.
+func (e *Engine) Requeue(t *Ticket) {
+	e.mu.Lock()
+	if _, newer := e.waiting[t.UserID]; newer {
+		e.mu.Unlock()
+		return
+	}
+	if e.cfg.MaxWait > 0 && e.now().Sub(t.EnqueuedAt) >= e.cfg.MaxWait {
+		e.mu.Unlock()
+		if e.onTimeout != nil {
+			e.onTimeout(t.UserID)
+		}
+		return
+	}
+	e.waiting[t.UserID] = t
+	m, ok := e.matchLocked(t)
+	fb := e.fallback
+	e.mu.Unlock()
+	if ok {
+		e.onMatch(m)
+	} else if fb != nil {
+		fb(t)
+	}
+}
+
+// RecentlyPaired reports whether a and b talked lately.
+func (e *Engine) RecentlyPaired(a, b string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.recentlyPaired(a, b)
+}
+
+// Radius is t's current search radius in km (0 = no limit).
+func (e *Engine) Radius(t *Ticket) float64 { return e.radius(t, e.now()) }
 
 func NewEngine(cfg Config, onMatch func(Match), onTimeout func(string)) *Engine {
 	if cfg.TickInterval <= 0 {
@@ -50,9 +112,12 @@ func (e *Engine) Enqueue(t *Ticket) error {
 	e.mu.Lock()
 	e.waiting[t.UserID] = t
 	m, ok := e.matchLocked(t)
+	fb := e.fallback
 	e.mu.Unlock()
 	if ok {
 		e.onMatch(m)
+	} else if fb != nil {
+		fb(t)
 	}
 	return nil
 }
@@ -117,6 +182,7 @@ func (e *Engine) Run(ctx context.Context) {
 func (e *Engine) Tick() {
 	var matches []Match
 	var expired []string
+	var unmatched []*Ticket
 	now := e.now()
 
 	e.mu.Lock()
@@ -139,6 +205,13 @@ func (e *Engine) Tick() {
 			matches = append(matches, m)
 		}
 	}
+	// Still waiting after every searcher had its pick.
+	for _, t := range tickets {
+		if e.waiting[t.UserID] == t {
+			unmatched = append(unmatched, t)
+		}
+	}
+	fb := e.fallback
 	e.mu.Unlock()
 
 	for _, m := range matches {
@@ -147,6 +220,11 @@ func (e *Engine) Tick() {
 	if e.onTimeout != nil {
 		for _, u := range expired {
 			e.onTimeout(u)
+		}
+	}
+	if fb != nil {
+		for _, t := range unmatched {
+			fb(t)
 		}
 	}
 }
@@ -305,4 +383,49 @@ func Haversine(lat1, lng1, lat2, lng2 float64) float64 {
 	dLng := (lng2 - lng1) * rad
 	h := math.Sin(dLat/2)*math.Sin(dLat/2) + math.Cos(lat1*rad)*math.Cos(lat2*rad)*math.Sin(dLng/2)*math.Sin(dLng/2)
 	return 2 * r * math.Asin(math.Sqrt(h))
+}
+
+// Receiver is someone ready to receive calls (public profile, taking calls,
+// online and free) whom a searcher may be offered when no searcher fits.
+type Receiver struct {
+	UserID    string
+	Gender    Gender
+	Languages []string
+	Lat, Lng  *float64
+	Rate      int64 // per minute; 0 = free
+}
+
+// ReceiverFit says whether r suits searcher t, and how well (higher is
+// better). The searcher's preferences decide: r takes calls from anyone.
+// Free receivers rank above paid ones; then language and distance.
+func (e *Engine) ReceiverFit(t *Ticket, r Receiver) (float64, bool) {
+	if r.UserID == t.UserID || !wants(t.Want, r.Gender) || len(r.Languages) == 0 {
+		return 0, false
+	}
+	if _, x := t.Blocked[r.UserID]; x {
+		return 0, false
+	}
+	if _, x := t.Skip[r.UserID]; x {
+		return 0, false
+	}
+	if e.RecentlyPaired(t.UserID, r.UserID) {
+		return 0, false
+	}
+	common := commonLanguages(t.Languages, r.Languages)
+	if len(common) == 0 {
+		return 0, false
+	}
+	c := &Ticket{UserID: r.UserID, Languages: r.Languages, Lat: r.Lat, Lng: r.Lng}
+	if limit := e.Radius(t); limit > 0 {
+		d, known := distanceKm(t, c)
+		if !known || d > limit {
+			return 0, false
+		}
+	}
+	c.EnqueuedAt = e.now() // no wait-time bonus: receivers aren't queued
+	s := score(t, c, common, e.now())
+	if r.Rate == 0 {
+		s += 1000
+	}
+	return s, true
 }
