@@ -1,8 +1,10 @@
-# Local development. App runs talk to the PRODUCTION backend by default:
+# Local development. `make dev` always uses the local backend stack in Docker
+# (production's CORS only allows its own domain, so a localhost web app can't
+# call it). The other app runs talk to the PRODUCTION backend by default:
 # real accounts, calls, wallets and messages. Add LOCAL=1 to use the local
 # backend stack in Docker instead.
 #
-#   make dev            app in Chrome, hot reload (press r / R in the terminal)
+#   make dev            local backend + app in Chrome, hot reload (press r / R)
 #   make android        app on the USB-connected Android phone, debug, hot reload
 #   make ios            app on the connected iPhone, debug, hot reload
 #   make ios-release    release build installed on the connected iPhone
@@ -18,7 +20,7 @@
 #   make android DEVICE=<id>   pick a phone when several are connected
 #   make ios-release LOCAL=1   iPhone against this Mac's backend (same Wi-Fi)
 #
-# Ports can be changed: make dev LOCAL=1 PORT=8096 WEB_PORT=5051
+# Ports can be changed: make dev PORT=8096 WEB_PORT=5051
 
 PORT      ?= 8095
 WEB_PORT  ?= 5050
@@ -45,9 +47,9 @@ endif
 
 .PHONY: dev android ios ios-release web lan backend wait logs stop test e2e
 
-dev: $(NEEDS)
-	@echo "App -> $(API)"
-	cd app && flutter run -d chrome --web-port=$(WEB_PORT) --dart-define=API_BASE_URL=$(API)
+dev: backend
+	@echo "App -> $(LOCAL_API)"
+	cd app && flutter run -d chrome --web-port=$(WEB_PORT) --dart-define=API_BASE_URL=$(LOCAL_API)
 
 # The first Android phone `flutter devices` sees (USB debugging on), in debug
 # mode with hot reload. With LOCAL=1 the phone reaches the Mac's backend
