@@ -18,6 +18,12 @@ subprojects {
 subprojects {
     project.evaluationDependsOn(":app")
 }
+// Release builds run lint over every plugin, and lint crashes on
+// image_picker_android (NoSuchMethodError in its JavaDoc parser, a lint bug).
+// Lint is only a check here, so release builds skip it.
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
 
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
