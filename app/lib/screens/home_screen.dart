@@ -91,7 +91,7 @@ class _HomeScreenState extends State<HomeScreen> {
         wallet.refresh(),
         friends.refresh(),
         i18n.refresh(),
-        ?_people.currentState?.reload(),
+        ?_people.currentState?.reload(reorder: true),
         ?_recent.currentState?.reload(),
         ?_new.currentState?.reload(),
       ]);

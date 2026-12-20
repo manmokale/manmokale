@@ -65,6 +65,9 @@ class PeopleSectionState extends State<PeopleSection> {
   bool _loaded = false; // the first answer came (shimmer until then)
   String? _next; // cursor of the page after the ones shown; null at the end
   bool _loadingMore = false;
+  bool _reloading = false;
+  // Bumped by every reload: a page that was loading across one is dropped.
+  int _gen = 0;
   Timer? _poll;
 
   @override
@@ -72,7 +75,9 @@ class PeopleSectionState extends State<PeopleSection> {
     super.initState();
     reload();
     // Who is online changes all the time.
-    _poll = Timer.periodic(const Duration(seconds: 20), (_) => reload());
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!_reloading) reload();
+    });
   }
 
   @override
@@ -105,9 +110,14 @@ class PeopleSectionState extends State<PeopleSection> {
     into.addAll(more.where((p) => ids.add(p.id)));
   }
 
-  /// Re-reads the list (also on Home's pull to refresh and every poll),
-  /// as many pages as were showing, so scrolling down isn't undone.
-  Future<void> reload() async {
+  /// Re-reads the list, as many pages as were showing, so scrolling down
+  /// isn't undone. Polls and coming back from a profile keep the cards where
+  /// they are and only update them (presence, story rings), adding anyone new
+  /// at the end: re-sorting by presence would move cards under the reader.
+  /// Pull to refresh ([reorder]) takes the server's order.
+  Future<void> reload({bool reorder = false}) async {
+    final gen = ++_gen;
+    _reloading = true;
     try {
       final want = _people.length;
       final people = <PublicPerson>[];
@@ -117,26 +127,42 @@ class PeopleSectionState extends State<PeopleSection> {
         _merge(people, page);
         cursor = next;
       } while (cursor != null && people.length < want);
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return; // a newer reload took over
       setState(() {
         _loaded = true;
-        _people = people;
+        _people = reorder ? people : _keepOrder(_people, people);
         _next = cursor;
       });
     } catch (_) {
       // Keep what we have; the next poll tries again.
       if (mounted && !_loaded) setState(() => _loaded = true);
+    } finally {
+      if (gen == _gen) _reloading = false;
     }
+  }
+
+  /// [fresh] in the order of [shown]: those still listed keep their place
+  /// with fresh details, newcomers go after them.
+  static List<PublicPerson> _keepOrder(
+    List<PublicPerson> shown,
+    List<PublicPerson> fresh,
+  ) {
+    final byId = {for (final p in fresh) p.id: p};
+    final out = [for (final p in shown) ?byId.remove(p.id)];
+    return out..addAll(byId.values);
   }
 
   /// The next page, when Home scrolls near the end of the cards.
   Future<void> loadMore() async {
     final cursor = _next;
-    if (!_loaded || cursor == null || _loadingMore) return;
+    // Not during a reload: it would replace the list with one counted
+    // before this page landed, and the page would vanish under the reader.
+    if (!_loaded || cursor == null || _loadingMore || _reloading) return;
+    final gen = _gen;
     setState(() => _loadingMore = true);
     try {
       final (page, next) = await _page(cursor);
-      if (!mounted || _next != cursor) return; // a reload came in between
+      if (!mounted || gen != _gen) return; // a reload came in between
       setState(() {
         _merge(_people, page);
         _next = next;
