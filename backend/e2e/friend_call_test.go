@@ -37,6 +37,7 @@ func TestFriendCall(t *testing.T) {
 	lat, lng := 10+rand.Float64()*20, 70+rand.Float64()*10
 	boy := login(t, "male", []string{"mr"}, lat, lng)
 	girl := login(t, "female", []string{"mr"}, lat, lng)
+	setPublic(t, girl, false) // a stranger could ring a public profile
 	stranger := login(t, "male", []string{"mr"}, lat, lng)
 	defer boy.ws.CloseNow()
 	defer girl.ws.CloseNow()

@@ -76,7 +76,8 @@ func TestPaidCall(t *testing.T) {
 	defer caller.ws.CloseNow()
 	const rate = 1000 // ₹10/min
 
-	// Not public yet: strangers can't ring.
+	// Private: strangers can't ring.
+	setPublic(t, host, false)
 	call(t, "PUT", "/v1/friends/calls", host.token, map[string]any{"open": true}, nil)
 	caller.send(t, map[string]any{"type": "friend.call", "user_id": host.id})
 	if e := caller.expect(t, "ring.error"); e["code"] != "not_friends" {

@@ -86,3 +86,31 @@ func TestPeoplePages(t *testing.T) {
 		t.Fatalf("bad cursor: %d", c)
 	}
 }
+
+// A new account starts with a public profile, listed in People, and can
+// switch it off to be private.
+func TestPublicByDefault(t *testing.T) {
+	u := login(t, "female", []string{"mr"}, 18.52, 73.85)
+	viewer := login(t, "male", []string{"mr"}, 18.52, 73.85)
+	defer u.ws.CloseNow()
+	defer viewer.ws.CloseNow()
+	var me struct {
+		Public bool `json:"public_profile"`
+	}
+	if c := call(t, "GET", "/v1/me", u.token, nil, &me); c != 200 || !me.Public {
+		t.Fatalf("new account: %d public=%v", c, me.Public)
+	}
+	if findPerson(t, viewer, u.id) == nil {
+		t.Fatal("new public profile not in People")
+	}
+	if c := call(t, "GET", "/v1/users/"+u.id+"/profile", viewer.token, nil, nil); c != 200 {
+		t.Fatalf("public profile: %d", c)
+	}
+	setPublic(t, u, false)
+	if findPerson(t, viewer, u.id) != nil {
+		t.Fatal("private profile still in People")
+	}
+	if c := call(t, "GET", "/v1/users/"+u.id+"/profile", viewer.token, nil, nil); c != 403 {
+		t.Fatalf("private profile seen by a stranger: %d", c)
+	}
+}

@@ -49,6 +49,7 @@ type profileResp struct {
 func TestStories(t *testing.T) {
 	lat, lng := 10+rand.Float64()*20, 70+rand.Float64()*10
 	owner := login(t, "female", []string{"mr"}, lat, lng)
+	setPublic(t, owner, false)
 	friend := login(t, "male", []string{"mr"}, lat, lng)
 	stranger := login(t, "male", []string{"mr"}, lat, lng)
 	defer owner.ws.CloseNow()

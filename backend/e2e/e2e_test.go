@@ -50,6 +50,14 @@ func call(t *testing.T, method, path, token string, body, out any) int {
 	return res.StatusCode
 }
 
+// setPublic switches u's public profile on or off (new accounts start public).
+func setPublic(t *testing.T, u *user, on bool) {
+	t.Helper()
+	if c := call(t, "PUT", "/v1/me/talk", u.token, map[string]any{"public_profile": on, "rate_per_minute": 0}, nil); c != 200 {
+		t.Fatalf("set public %v: %d", on, c)
+	}
+}
+
 type user struct {
 	id, token string
 	ws        *websocket.Conn

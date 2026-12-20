@@ -11,6 +11,7 @@ import (
 func TestNewPeople(t *testing.T) {
 	viewer := login(t, "male", []string{"mr"}, 18.52, 73.85)
 	hidden := login(t, "female", []string{"mr"}, 18.52, 73.85)
+	setPublic(t, hidden, false)
 	older := login(t, "female", []string{"mr"}, 18.52, 73.85)
 	newer := login(t, "female", []string{"hi"}, 18.52, 73.85)
 	for _, u := range []*user{older, newer} {
