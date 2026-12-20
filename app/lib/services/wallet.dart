@@ -16,7 +16,28 @@ class GiftItem {
       GiftItem(j['id'], j['emoji'], (j['price'] as num).toInt());
 }
 
-/// Wallet balance, top-ups through the payment gateway, and the gift catalog.
+/// One withdrawal from the earnings wallet.
+class Payout {
+  Payout(this.json);
+  final Map<String, dynamic> json;
+  int get id => (json['id'] as num).toInt();
+  int get amount => (json['amount'] as num).toInt();
+
+  /// requested, processing, paid, failed or cancelled.
+  String get status => json['status'] ?? '';
+  String get upi => json['upi_id'] ?? '';
+  String get reference => json['reference'] ?? '';
+  String get note => json['note'] ?? '';
+  DateTime? get requestedAt =>
+      DateTime.tryParse(json['requested_at'] ?? '')?.toLocal();
+
+  /// Still up to the person who asked: nobody has started on it.
+  bool get cancellable => status == 'requested';
+}
+
+/// The two wallets (deposit: money added, pays for everything; earnings:
+/// what others paid, withdraw only), top-ups through the payment gateway,
+/// withdrawals, and the gift catalog.
 class WalletService extends ChangeNotifier {
   WalletService(this._api, Realtime rt) {
     _sub = rt.messages.listen(_onMessage);
@@ -35,7 +56,20 @@ class WalletService extends ChangeNotifier {
 
   /// Share of a gift's price the platform keeps (basis points).
   int platformCutBps = 0;
+
+  /// The deposit wallet: money added, spent on calls, gifts and paid media.
   int balance = 0;
+
+  /// The earnings wallet: what others paid me, minus the cut. Withdraw only.
+  int earnings = 0;
+
+  /// Withdrawals: on, the smallest one, and mine (newest first).
+  bool payoutsEnabled = false;
+  int minPayout = 0;
+  List<Payout> payouts = [];
+
+  /// The UPI id of my last withdrawal, to fill in the next one.
+  String get lastUpi => payouts.firstOrNull?.upi ?? '';
   String currency = 'INR';
   List<int> topupAmounts = [];
   int minTopup = 0, maxTopup = 0;
@@ -77,6 +111,14 @@ class WalletService extends ChangeNotifier {
     giftsEnabled = d['gifts_enabled'] == true;
     platformCutBps = (d['platform_cut_bps'] as num?)?.toInt() ?? 0;
     balance = (d['balance'] as num).toInt();
+    earnings = (d['earnings'] as num?)?.toInt() ?? 0;
+    final po = Map<String, dynamic>.from(d['payouts'] ?? const {});
+    payoutsEnabled = po['enabled'] == true;
+    minPayout = (po['min_amount'] as num?)?.toInt() ?? 0;
+    payouts = [
+      for (final p in po['list'] ?? const [])
+        Payout(Map<String, dynamic>.from(p)),
+    ];
     currency = d['currency'] ?? 'INR';
     topupAmounts = [
       for (final a in d['topup_amounts'] ?? const []) (a as num).toInt(),
@@ -161,6 +203,30 @@ class WalletService extends ChangeNotifier {
     try {
       await _api.post('/v1/wallet/orders/$orderId/cancel');
     } catch (_) {}
+  }
+
+  // ---- withdrawals
+
+  /// Withdraws amount from the earnings wallet to a UPI id: held at once,
+  /// paid out soon. Throws ApiException (bad_upi_id, bad_amount,
+  /// insufficient_earnings, ...).
+  Future<void> withdraw(int amount, String upi) async {
+    final d = await _api.post('/v1/wallet/payouts', {
+      'amount': amount,
+      'upi_id': upi,
+    });
+    earnings = (d['earnings'] as num).toInt();
+    payouts = [Payout(Map<String, dynamic>.from(d['payout'])), ...payouts];
+    notifyListeners();
+    unawaited(refresh().catchError((_) {}));
+  }
+
+  /// Takes back a withdrawal nobody has started on; the money returns.
+  Future<void> cancelPayout(int id) async {
+    final d = await _api.post('/v1/wallet/payouts/$id/cancel');
+    earnings = (d['earnings'] as num).toInt();
+    notifyListeners();
+    await refresh();
   }
 
   void _onMessage(Map<String, dynamic> m) {

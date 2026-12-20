@@ -1,6 +1,7 @@
 // Package wallet holds the money users add (top-ups through a payment
-// gateway) and spend on gifts during calls. Gift earnings land in the
-// receiver's wallet when the call ends, minus a configurable platform cut.
+// gateway) and spend on calls, gifts and paid media: the deposit wallet.
+// What others pay someone lands, minus a configurable platform cut, in their
+// earnings wallet, which can only be withdrawn (payout.go).
 //
 // Amounts are integer minor units (paise) and every movement goes through
 // billing.Post, so the append-only ledger stays the source of truth.
@@ -23,9 +24,22 @@ type Config struct {
 		Provider    string `yaml:"provider"`
 		DummySecret string `yaml:"dummy_secret"` // env PAYMENT_DUMMY_SECRET
 	} `yaml:"payments"`
-	Gifts GiftConfig  `yaml:"gifts"`
-	Talk  TalkConfig  `yaml:"talk"`
-	Media MediaConfig `yaml:"media"`
+	Gifts   GiftConfig   `yaml:"gifts"`
+	Talk    TalkConfig   `yaml:"talk"`
+	Media   MediaConfig  `yaml:"media"`
+	Payouts PayoutConfig `yaml:"payouts"`
+}
+
+// PayoutConfig: withdrawals from the earnings wallet to a UPI id. The money
+// is held when someone asks; the transfer is made by hand and then marked
+// paid (or failed, which returns it) through the admin API.
+type PayoutConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// The smallest withdrawal.
+	MinAmount int64 `yaml:"min_amount"`
+	// Bearer token for /v1/admin/payouts; empty turns the admin API off.
+	// Env PAYOUT_ADMIN_TOKEN.
+	AdminToken string `yaml:"admin_token"`
 }
 
 // MediaConfig: a photo, video or voice note sent in chat can have a price;
@@ -113,6 +127,9 @@ func (c Config) Validate() error {
 		if p <= 0 {
 			return fmt.Errorf("wallet.media.prices must be > 0")
 		}
+	}
+	if p := c.Payouts; p.Enabled && p.MinAmount <= 0 {
+		return fmt.Errorf("wallet.payouts.min_amount must be > 0")
 	}
 	seen := map[string]bool{}
 	for _, it := range g.Catalog {

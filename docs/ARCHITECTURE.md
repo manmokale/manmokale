@@ -134,7 +134,17 @@ ledger entry), earner KYC and UPI details, a payout request/approval flow over t
   pending); both sides get `gift.sent` / `gift.received` and the app animates it. When the call ends
   the pending gifts are credited to the receiver minus `platform_cut_bps` (`gift_earning`), and the
   totals ride on `call.ended`. Gifts left pending by a crash are settled at the next start.
-- No withdrawals yet: earnings stay in the wallet (payouts need KYC and a payout provider).
+- **Two wallets** per user (migration 014). The deposit wallet (`wallets.balance`) holds money added
+  and pays for calls, gifts and paid media. The earnings wallet (`wallets.earnings`) holds what others
+  paid, minus the cut; it can't be spent, only withdrawn. `billing.WalletOf(kind)` picks the wallet
+  from the entry kind (`*_earning`, `payout`, `payout_reversal` → earnings), and every ledger row
+  records it in `ledger_entries.wallet`, so each wallet sums to its own entries.
+- **Withdrawals** (`wallet/payout.go`, config `wallet.payouts`): `POST /v1/wallet/payouts {amount, upi_id}`
+  takes the money out of the earnings wallet at once (`payout`, row in `payouts` status requested).
+  The person can cancel it while still requested. The transfer is made by hand: the admin API
+  (`GET /v1/admin/payouts`, `POST /v1/admin/payouts/{id} {status: processing|paid|failed, reference, note}`,
+  bearer `PAYOUT_ADMIN_TOKEN`; off without one) marks it paid with the transfer's reference, or
+  failed, which returns the money (`payout_reversal`). Still to come: KYC/TDS and a payout provider.
 
 ## Friends and chat (`internal/social`)
 

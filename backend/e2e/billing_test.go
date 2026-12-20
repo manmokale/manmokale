@@ -64,7 +64,7 @@ func TestBillingSettlement(t *testing.T) {
 
 	var boyBal, girlBal int64
 	_ = db.QueryRow(ctx, `SELECT balance FROM wallets WHERE user_id=$1`, boy.id).Scan(&boyBal)
-	_ = db.QueryRow(ctx, `SELECT balance FROM wallets WHERE user_id=$1`, girl.id).Scan(&girlBal)
+	_ = db.QueryRow(ctx, `SELECT earnings FROM wallets WHERE user_id=$1`, girl.id).Scan(&girlBal)
 	// 1 billable minute = 500 charged, 30% = 150 earned.
 	if boyBal != 4500 || girlBal != 150 {
 		t.Fatalf("balances boy=%d girl=%d", boyBal, girlBal)

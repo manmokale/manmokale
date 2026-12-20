@@ -103,6 +103,17 @@ wallet:
       - {id: ring,      emoji: "💍", price: 199900}   # ₹1,999
       - {id: crown,     emoji: "👑", price: 299900}   # ₹2,999
       - {id: car,       emoji: "🚗", price: 499900}   # ₹4,999
+  # Withdrawals: earnings (what others pay you, minus the cut) sit in their
+  # own wallet and can only be withdrawn, to a UPI id. The money is held when
+  # asked for; you transfer it by hand and mark it paid (or failed, which
+  # returns it) with the admin API:
+  #   GET  /v1/admin/payouts?status=requested
+  #   POST /v1/admin/payouts/{id}  {"status":"paid","reference":"<UTR>"}
+  # both with "Authorization: Bearer <admin_token>".
+  payouts:
+    enabled: true
+    min_amount: 10000        # ₹100
+    admin_token: ""          # env PAYOUT_ADMIN_TOKEN; empty = admin API off
   # Paid talk: anyone can set a per-minute rate. Whoever calls them directly
   # (from their public profile, or as a friend) pays it as each minute
   # starts; the call is cut when they can't pay the next minute. Calls with

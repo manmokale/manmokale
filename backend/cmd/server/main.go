@@ -211,6 +211,12 @@ func run(cfgPath string) error {
 		r.Get("/ws", wsH.ServeHTTP)
 		// Paid chat media: the signed link is the permission (players send no token).
 		r.Get("/media/{msg}", mediaH.Serve)
+		// Withdrawals to pay by hand (bearer PAYOUT_ADMIN_TOKEN; off without one).
+		r.Route("/admin/payouts", func(r chi.Router) {
+			r.Use(walletH.AdminOnly)
+			r.Get("/", walletH.AdminPayouts)
+			r.Post("/{id}", walletH.AdminSetPayout)
+		})
 
 		r.Group(func(r chi.Router) {
 			r.Use(tokens.Middleware)
@@ -235,6 +241,8 @@ func run(cfgPath string) error {
 			r.Post("/wallet/orders/{id}/verify", walletH.Verify)
 			r.Post("/wallet/orders/{id}/cancel", walletH.Cancel)
 			r.Post("/payments/dummy/charge", walletH.DummyCharge)
+			r.Post("/wallet/payouts", walletH.RequestPayout)
+			r.Post("/wallet/payouts/{id}/cancel", walletH.CancelPayout)
 			r.Get("/friends", socialH.List)
 			r.Put("/friends/calls", socialH.SetCalls)
 			r.Get("/friends/{id}", socialH.Status)

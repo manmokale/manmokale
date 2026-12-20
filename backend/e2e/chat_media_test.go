@@ -220,7 +220,7 @@ func TestPaidChatMedia(t *testing.T) {
 	}
 
 	topup(t, boy, 5000)
-	boyBefore, girlBefore := balance(t, boy), balance(t, girl)
+	boyBefore, girlBefore := balance(t, boy), earnings(t, girl)
 	c, out := unlock(boy, girl.id)
 	if c != http.StatusOK || out["balance"] != float64(boyBefore-price) {
 		t.Fatalf("unlock: %d %v", c, out)
@@ -237,8 +237,8 @@ func TestPaidChatMedia(t *testing.T) {
 	if ev["message_id"] != float64(id) || ev["net"] != float64(price*7/10) {
 		t.Fatalf("unlock event: %v", ev)
 	}
-	if b := balance(t, girl); b != girlBefore+price*7/10 {
-		t.Fatalf("sender balance %d, want %d", b, girlBefore+price*7/10)
+	if b := earnings(t, girl); b != girlBefore+price*7/10 {
+		t.Fatalf("sender earnings %d, want %d", b, girlBefore+price*7/10)
 	}
 	// Paying again charges nothing.
 	if c, out := unlock(boy, girl.id); c != http.StatusOK || out["balance"] != nil {

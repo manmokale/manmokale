@@ -147,6 +147,7 @@ func (s *Service) Fail(ctx context.Context, userID, orderID string) error {
 
 type Entry struct {
 	Kind      string         `json:"kind"`
+	Wallet    string         `json:"wallet"` // deposit or earnings
 	Amount    int64          `json:"amount"`
 	CreatedAt time.Time      `json:"created_at"`
 	Meta      map[string]any `json:"meta"`
@@ -155,11 +156,11 @@ type Entry struct {
 func (s *Service) History(ctx context.Context, userID string, limit int) ([]Entry, error) {
 	// A paid call is charged by the minute: its minutes show as one line.
 	rows, err := s.Pool.Query(ctx, `
-		SELECT kind, sum(amount), max(created_at),
+		SELECT kind, wallet, sum(amount), max(created_at),
 		       (array_agg(metadata ORDER BY id DESC))[1] || jsonb_build_object('minutes', count(*))
 		FROM ledger_entries
 		WHERE user_id=$1
-		GROUP BY kind, CASE WHEN kind IN ('talk_charge','talk_earning') THEN call_id::text ELSE id::text END
+		GROUP BY kind, wallet, CASE WHEN kind IN ('talk_charge','talk_earning') THEN call_id::text ELSE id::text END
 		ORDER BY max(id) DESC LIMIT $2`, userID, limit)
 	if err != nil {
 		return nil, err
@@ -168,7 +169,7 @@ func (s *Service) History(ctx context.Context, userID string, limit int) ([]Entr
 	out := []Entry{}
 	for rows.Next() {
 		var e Entry
-		if err := rows.Scan(&e.Kind, &e.Amount, &e.CreatedAt, &e.Meta); err != nil {
+		if err := rows.Scan(&e.Kind, &e.Wallet, &e.Amount, &e.CreatedAt, &e.Meta); err != nil {
 			return nil, err
 		}
 		out = append(out, e)

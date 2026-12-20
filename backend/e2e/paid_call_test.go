@@ -152,8 +152,8 @@ func TestPaidCall(t *testing.T) {
 	if b := balance(t, caller); b != 0 {
 		t.Fatalf("caller balance %d", b)
 	}
-	if b := balance(t, host); b != 700 {
-		t.Fatalf("host balance %d", b)
+	if b := earnings(t, host); b != 700 {
+		t.Fatalf("host earnings %d", b)
 	}
 
 	// History shows the call as one line per person.

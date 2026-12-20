@@ -28,7 +28,9 @@ WEB_PORT  ?= 5050
 MINIO_PORT ?= 9010
 PROD_API  := https://manmokale.zshala.com
 LOCAL_API := http://localhost:$(PORT)
-COMPOSE   := BACKEND_PORT=$(PORT) docker compose -f deploy/docker-compose.yml
+# Local-only token for the payouts admin API (/v1/admin/payouts).
+PAYOUT_ADMIN_TOKEN ?= dev-payout-admin
+COMPOSE   := BACKEND_PORT=$(PORT) PAYOUT_ADMIN_TOKEN=$(PAYOUT_ADMIN_TOKEN) docker compose -f deploy/docker-compose.yml
 ADB       ?= $(or $(shell command -v adb 2>/dev/null),$(HOME)/Library/Android/sdk/platform-tools/adb)
 
 # This Mac's Wi-Fi address (macOS: en0; set LAN_IP=... if yours differs).
@@ -124,4 +126,4 @@ test:
 	cd app && flutter analyze
 
 e2e:
-	cd backend && BASE_URL=$(LOCAL_API) go test -tags e2e ./e2e/ -count=1
+	cd backend && BASE_URL=$(LOCAL_API) PAYOUT_ADMIN_TOKEN=$(PAYOUT_ADMIN_TOKEN) go test -tags e2e ./e2e/ -count=1

@@ -9,8 +9,9 @@ import (
 )
 
 type walletResp struct {
-	Balance int64 `json:"balance"`
-	Gifts   []struct {
+	Balance  int64 `json:"balance"`  // deposit wallet
+	Earnings int64 `json:"earnings"` // earnings wallet
+	Gifts    []struct {
 		ID    string `json:"id"`
 		Price int64  `json:"price"`
 	} `json:"gifts"`
@@ -23,6 +24,16 @@ func balance(t *testing.T, u *user) int64 {
 		t.Fatalf("wallet: %d", c)
 	}
 	return w.Balance
+}
+
+// earnings is the earnings wallet: what others paid, minus the cut.
+func earnings(t *testing.T, u *user) int64 {
+	t.Helper()
+	var w walletResp
+	if c := call(t, "GET", "/v1/wallet", u.token, nil, &w); c != 200 {
+		t.Fatalf("wallet: %d", c)
+	}
+	return w.Earnings
 }
 
 // Add money through the dummy gateway, send a gift in a call, and check the
@@ -96,7 +107,7 @@ func TestWalletAndGifts(t *testing.T) {
 	if g := got["gift"].(map[string]any); g["gift_id"] != "teddy" || g["net"].(float64) != 3500 {
 		t.Fatalf("received: %v", got)
 	}
-	if b := balance(t, girl); b != 0 {
+	if b := earnings(t, girl); b != 0 {
 		t.Fatalf("receiver credited before the call ended: %d", b)
 	}
 
@@ -107,8 +118,11 @@ func TestWalletAndGifts(t *testing.T) {
 	if eg["gifts_earned"].(float64) != 5000 || eg["gifts_received"].(float64) != 1 || eb["gifts_spent"].(float64) != 5000 {
 		t.Fatalf("call.ended gift totals: boy %v / girl %v", eb, eg)
 	}
-	if b := balance(t, girl); b != 3500 {
-		t.Fatalf("receiver balance = %d, want 3500 (70%% of 5000)", b)
+	if b := earnings(t, girl); b != 3500 {
+		t.Fatalf("receiver earnings = %d, want 3500 (70%% of 5000)", b)
+	}
+	if b := balance(t, girl); b != 0 {
+		t.Fatalf("receiver deposit = %d, want 0 (earnings stay apart)", b)
 	}
 	if b := balance(t, boy); b != 5000 {
 		t.Fatalf("sender balance = %d, want 5000", b)

@@ -148,6 +148,9 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("WALLET_ENABLED"); v != "" {
 		c.Wallet.Enabled, _ = strconv.ParseBool(v)
 	}
+	if v := os.Getenv("PAYOUT_ADMIN_TOKEN"); v != "" {
+		c.Wallet.Payouts.AdminToken = v
+	}
 	if v := os.Getenv("PAYMENT_DUMMY_SECRET"); v != "" {
 		c.Wallet.Payments.DummySecret = v
 	}

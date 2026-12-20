@@ -202,7 +202,7 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	bal, err := h.Ledger.Balance(ctx, uid)
+	bal, earnings, err := h.Ledger.Balances(ctx, uid)
 	if err != nil {
 		httpx.Internal(w, r, err)
 		return
@@ -224,6 +224,7 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		"wallet": map[string]any{
 			"enabled":  h.Billing.Enabled,
 			"balance":  bal,
+			"earnings": earnings,
 			"currency": h.Billing.Currency,
 		},
 	}

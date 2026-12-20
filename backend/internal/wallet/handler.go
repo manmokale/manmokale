@@ -1,8 +1,11 @@
 package wallet
 
 import (
+	"crypto/subtle"
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -15,16 +18,22 @@ type Handler struct {
 	Ledger *billing.Ledger
 }
 
-// Get returns the balance, top-up options, gift catalog and recent history.
+// Get returns both wallets (deposit: balance; earnings), top-up options,
+// gift catalog, recent history and withdrawals.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	uid := httpx.UserID(ctx)
-	bal, err := h.Ledger.Balance(ctx, uid)
+	bal, earnings, err := h.Ledger.Balances(ctx, uid)
 	if err != nil {
 		httpx.Internal(w, r, err)
 		return
 	}
 	hist, err := h.Svc.History(ctx, uid, 50)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	payouts, err := h.Svc.Payouts(ctx, uid, 20)
 	if err != nil {
 		httpx.Internal(w, r, err)
 		return
@@ -39,7 +48,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		gifts = c.Gifts.Catalog
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
-		"enabled": c.Enabled, "balance": bal, "currency": c.Currency,
+		"enabled": c.Enabled, "balance": bal, "earnings": earnings, "currency": c.Currency,
 		"topup_amounts": c.TopupAmounts, "min_topup": c.MinTopup, "max_topup": c.MaxTopup,
 		"provider": provider, "test_mode": provider == "dummy",
 		"gifts_enabled": c.Enabled && c.Gifts.Enabled, "gifts": gifts,
@@ -49,8 +58,117 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 			"platform_cut_bps": c.Talk.PlatformCutBps},
 		"media": map[string]any{"enabled": c.Enabled && c.Media.Enabled, "prices": c.Media.Prices,
 			"platform_cut_bps": c.Media.PlatformCutBps},
+		"payouts": map[string]any{"enabled": c.Enabled && c.Payouts.Enabled, "min_amount": c.Payouts.MinAmount,
+			"list": payouts},
 		"history": hist,
 	})
+}
+
+// RequestPayout withdraws from the earnings wallet to a UPI id.
+func (h *Handler) RequestPayout(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Amount int64  `json:"amount"`
+		UPI    string `json:"upi_id"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	p, left, err := h.Svc.RequestPayout(r.Context(), httpx.UserID(r.Context()), req.Amount, req.UPI)
+	if h.payoutError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, map[string]any{"payout": p, "earnings": left})
+}
+
+// CancelPayout takes back a withdrawal not yet started on.
+func (h *Handler) CancelPayout(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "payout_not_found", "no such withdrawal")
+		return
+	}
+	left, err := h.Svc.CancelPayout(r.Context(), httpx.UserID(r.Context()), id)
+	if h.payoutError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"earnings": left})
+}
+
+// AdminOnly guards the admin API with the configured bearer token; with no
+// token configured the admin API doesn't exist.
+func (h *Handler) AdminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		want := h.Svc.Cfg.Payouts.AdminToken
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if want == "" || !ok || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
+			httpx.Error(w, http.StatusNotFound, "not_found", "not found")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// AdminPayouts lists withdrawals to pay: ?status=requested|processing|paid|failed|cancelled
+// (default: requested and processing), oldest first.
+func (h *Handler) AdminPayouts(w http.ResponseWriter, r *http.Request) {
+	ps, err := h.Svc.OpenPayouts(r.Context(), r.URL.Query().Get("status"), 500)
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"payouts": ps})
+}
+
+// AdminSetPayout marks a withdrawal processing, paid (reference = the
+// transfer's UTR) or failed (note = why; the money returns to the user).
+func (h *Handler) AdminSetPayout(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "payout_not_found", "no such withdrawal")
+		return
+	}
+	var req struct {
+		Status    string `json:"status"`
+		Reference string `json:"reference"`
+		Note      string `json:"note"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if req.Status == "paid" && strings.TrimSpace(req.Reference) == "" {
+		httpx.Error(w, http.StatusBadRequest, "reference_required", "give the transfer's reference")
+		return
+	}
+	p, err := h.Svc.SetPayoutStatus(r.Context(), id, req.Status, req.Reference, req.Note)
+	if h.payoutError(w, r, err) {
+		return
+	}
+	httpx.JSON(w, http.StatusOK, p)
+}
+
+// payoutError writes err, if any, and says whether it did.
+func (h *Handler) payoutError(w http.ResponseWriter, r *http.Request, err error) bool {
+	switch {
+	case err == nil:
+		return false
+	case errors.Is(err, ErrDisabled):
+		httpx.Error(w, http.StatusServiceUnavailable, "payouts_disabled", "withdrawals are not enabled")
+	case errors.Is(err, ErrBadUPI):
+		httpx.Error(w, http.StatusBadRequest, "bad_upi_id", "not a UPI id")
+	case errors.Is(err, ErrBadAmount):
+		httpx.Error(w, http.StatusBadRequest, "bad_amount", "below the minimum withdrawal")
+	case errors.Is(err, ErrInsufficientFunds):
+		httpx.Error(w, http.StatusPaymentRequired, "insufficient_earnings", "not enough earnings")
+	case errors.Is(err, ErrPayoutNotFound):
+		httpx.Error(w, http.StatusNotFound, "payout_not_found", "no such withdrawal")
+	case errors.Is(err, ErrPayoutFinalized):
+		httpx.Error(w, http.StatusConflict, "payout_finalized", "this withdrawal can no longer change")
+	case errors.Is(err, ErrBadStatus):
+		httpx.Error(w, http.StatusBadRequest, "bad_status", "status must be processing, paid or failed")
+	default:
+		httpx.Internal(w, r, err)
+	}
+	return true
 }
 
 // CreateOrder starts an "add money" payment.

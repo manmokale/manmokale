@@ -28,6 +28,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-change-me-in-prod}
       OTP_DEV_MODE: ${OTP_DEV_MODE:-true}
       BILLING_ENABLED: ${BILLING_ENABLED:-false}
+      # Payouts admin API (/v1/admin/payouts); empty = off.
+      PAYOUT_ADMIN_TOKEN: ${PAYOUT_ADMIN_TOKEN:-}
       TURN_URL: ${TURN_URL:-}
       TURN_USERNAME: ${TURN_USERNAME:-}
       TURN_PASSWORD: ${TURN_PASSWORD:-}
