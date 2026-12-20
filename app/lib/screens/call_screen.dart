@@ -433,6 +433,10 @@ class _InCallState extends State<_InCall> {
   Reaction? _banner;
   final _subs = <StreamSubscription>[];
 
+  // Where I dragged my camera preview (its top-left corner); null = the
+  // default spot, top right.
+  Offset? _previewAt;
+
   @override
   void initState() {
     super.initState();
@@ -962,12 +966,6 @@ class _InCallState extends State<_InCall> {
                           active: calls.videoAsking,
                           onTap: calls.videoAsking ? () {} : _askVideo,
                         ),
-                      if (calls.video && !kIsWeb)
-                        _CallButton(
-                          icon: Icons.cameraswitch_rounded,
-                          label: i18n.t('flip_camera'),
-                          onTap: calls.switchCamera,
-                        ),
                       if (!kIsWeb)
                         _CallButton(
                           icon: calls.speaker
@@ -985,70 +983,114 @@ class _InCallState extends State<_InCall> {
       ],
     );
     final local = calls.localVideo;
+    final previewW = short ? 84.0 : 100.0, previewH = short ? 112.0 : 136.0;
     return GestureDetector(
       // Buttons win their own taps; only the bare picture toggles.
       behavior: HitTestBehavior.opaque,
       onTap: videoLive ? () => setState(() => _chrome = !_chrome) : null,
-      child: Stack(
-        children: [
-          body,
-          // Video call: my camera, small, top right (mirrored like a mirror).
-          if (calls.video && local != null)
-            Positioned(
-              top: 56,
-              right: 0,
-              child: GestureDetector(
-                onTap: calls.switchCamera,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: Container(
-                    width: short ? 84 : 100,
-                    height: short ? 112 : 136,
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      border: Border.all(color: Colors.white24),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Kept fully on screen, also after a rotation or resize.
+          Offset clamp(Offset o) => Offset(
+            o.dx.clamp(0, math.max(0, box.maxWidth - previewW)),
+            o.dy.clamp(0, math.max(0, box.maxHeight - previewH)),
+          );
+          final at = clamp(_previewAt ?? Offset(box.maxWidth - previewW, 56));
+          return Stack(
+            children: [
+              body,
+              // Video call: my camera, small (mirrored like a mirror), top right
+              // until dragged anywhere, with the switch-camera button in its corner.
+              if (calls.video && local != null)
+                Positioned(
+                  left: at.dx,
+                  top: at.dy,
+                  child: GestureDetector(
+                    onTap: kIsWeb ? null : calls.switchCamera,
+                    onPanUpdate: (d) =>
+                        setState(() => _previewAt = clamp(at + d.delta)),
+                    child: ClipRRect(
                       borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: previewW,
+                        height: previewH,
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          border: Border.all(color: Colors.white24),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            calls.cameraOn
+                                ? RTCVideoView(
+                                    local,
+                                    mirror: calls.frontCamera,
+                                    objectFit: RTCVideoViewObjectFit
+                                        .RTCVideoViewObjectFitCover,
+                                  )
+                                : const Icon(
+                                    Icons.videocam_off_rounded,
+                                    color: Colors.white54,
+                                  ),
+                            // Browsers pick the camera themselves.
+                            if (!kIsWeb && calls.cameraOn)
+                              Positioned(
+                                right: 6,
+                                bottom: 6,
+                                child: Tooltip(
+                                  message: i18n.t('flip_camera'),
+                                  child: Material(
+                                    color: Colors.black.withValues(alpha: 0.45),
+                                    shape: const CircleBorder(),
+                                    child: InkWell(
+                                      customBorder: const CircleBorder(),
+                                      onTap: calls.switchCamera,
+                                      child: const Padding(
+                                        padding: EdgeInsets.all(6),
+                                        child: Icon(
+                                          Icons.cameraswitch_rounded,
+                                          color: Colors.white,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                    child: calls.cameraOn
-                        ? RTCVideoView(
-                            local,
-                            mirror: calls.frontCamera,
-                            objectFit: RTCVideoViewObjectFit
-                                .RTCVideoViewObjectFitCover,
-                          )
-                        : const Icon(
-                            Icons.videocam_off_rounded,
-                            color: Colors.white54,
-                          ),
+                  ),
+                ),
+              Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
+              Positioned(
+                top: 52,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 350),
+                    transitionBuilder: (child, a) => FadeTransition(
+                      opacity: a,
+                      child: SlideTransition(
+                        position: Tween(
+                          begin: const Offset(0, -0.4),
+                          end: Offset.zero,
+                        ).animate(a),
+                        child: child,
+                      ),
+                    ),
+                    child: _banner == null
+                        ? const SizedBox.shrink()
+                        : _giftBanner(_banner!),
                   ),
                 ),
               ),
-            ),
-          Positioned.fill(child: ReactionLayer(reactions: calls.reactions)),
-          Positioned(
-            top: 52,
-            left: 0,
-            right: 0,
-            child: Center(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 350),
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, -0.4),
-                      end: Offset.zero,
-                    ).animate(a),
-                    child: child,
-                  ),
-                ),
-                child: _banner == null
-                    ? const SizedBox.shrink()
-                    : _giftBanner(_banner!),
-              ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
