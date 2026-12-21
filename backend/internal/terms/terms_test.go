@@ -8,7 +8,7 @@ import (
 // The shipped terms load, and every placeholder is filled in.
 func TestLoadShippedTerms(t *testing.T) {
 	tc, err := Load("../../config/terms.yaml", map[string]string{
-		"app": "Manmokale", "min_age": "18",
+		"app": "Preetoo", "min_age": "18",
 		"talk_cut": "30", "talk_keep": "70", "gift_cut": "30", "gift_keep": "70",
 	})
 	if err != nil {

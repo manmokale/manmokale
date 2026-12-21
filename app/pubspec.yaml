@@ -1,5 +1,5 @@
-name: manmokale
-description: "A new Flutter project."
+name: preetoo
+description: "Preetoo: talk to someone by voice or video."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -79,6 +79,7 @@ flutter:
 
   assets:
     - assets/sounds/
+    - assets/brand/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

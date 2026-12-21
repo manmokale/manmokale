@@ -222,19 +222,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 padding: const EdgeInsets.all(24),
                 children: [
                   const SizedBox(height: 40),
-                  const Center(child: Breathing(child: BrandMark(size: 96))),
-                  const SizedBox(height: 22),
-                  ShaderMask(
-                    shaderCallback: (r) => AppColors.brand.createShader(r),
-                    child: Text(
-                      i18n.t('app_name'),
-                      textAlign: TextAlign.center,
-                      style: text.displaySmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
+                  const Center(child: BrandLockup()),
                   const SizedBox(height: 6),
                   Text(
                     i18n.t('home_title'),

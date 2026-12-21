@@ -98,11 +98,9 @@ class TopBar extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  i18n.t('app_name'),
-                                  style: text.bodySmall?.copyWith(
-                                    color: AppColors.muted,
-                                  ),
+                                const Padding(
+                                  padding: EdgeInsets.only(bottom: 2),
+                                  child: Wordmark(height: 14),
                                 ),
                                 Text(
                                   me.displayName,

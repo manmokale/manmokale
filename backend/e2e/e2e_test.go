@@ -145,7 +145,7 @@ func TestI18n(t *testing.T) {
 		Strings map[string]string `json:"strings"`
 	}
 	call(t, "GET", "/v1/i18n/strings/mr", "", nil, &s)
-	if s.Lang != "mr" || s.Strings["app_name"] != "मनमोकळे" {
+	if s.Lang != "mr" || s.Strings["app_name"] != "Preetoo" {
 		t.Fatalf("bad mr strings: %v", s.Lang)
 	}
 	call(t, "GET", "/v1/i18n/strings/xx", "", nil, &s)

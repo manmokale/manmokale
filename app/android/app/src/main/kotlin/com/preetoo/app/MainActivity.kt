@@ -1,4 +1,4 @@
-package com.manmokale.manmokale
+package com.preetoo.app
 
 import io.flutter.embedding.android.FlutterActivity
 

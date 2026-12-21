@@ -618,24 +618,40 @@ class BrandMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => Image.asset(
+    'assets/brand/logo.png',
     width: size,
     height: size,
-    decoration: BoxDecoration(
-      gradient: AppColors.brand,
-      borderRadius: BorderRadius.circular(size * 0.32),
-      boxShadow: [
-        BoxShadow(
-          color: AppColors.rose.withValues(alpha: 0.4),
-          blurRadius: 30,
-          offset: const Offset(0, 12),
-        ),
-      ],
-    ),
-    child: Icon(
-      Icons.graphic_eq_rounded,
-      color: Colors.white,
-      size: size * 0.55,
-    ),
+    filterQuality: FilterQuality.medium,
+  );
+}
+
+/// The app's name as its logo ("preetoo"), shown where the name appears.
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key, this.height = 40});
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/brand/wordmark.png',
+    height: height,
+    filterQuality: FilterQuality.medium,
+    semanticLabel: 'preetoo',
+  );
+}
+
+/// The mark above the name: the splash and the login screen.
+class BrandLockup extends StatelessWidget {
+  const BrandLockup({super.key, this.size = 96});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Breathing(child: BrandMark(size: size)),
+      SizedBox(height: size * 0.22),
+      Wordmark(height: size * 0.42),
+    ],
   );
 }

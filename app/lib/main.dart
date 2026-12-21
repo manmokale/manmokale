@@ -52,13 +52,13 @@ Future<void> main() async {
           lazy: false,
         ),
       ],
-      child: const ManmokaleApp(),
+      child: const PreetooApp(),
     ),
   );
 }
 
-class ManmokaleApp extends StatelessWidget {
-  const ManmokaleApp({super.key});
+class PreetooApp extends StatelessWidget {
+  const PreetooApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +95,7 @@ class RootGate extends StatelessWidget {
     if (session.loading) {
       return const Scaffold(
         body: AuroraBackground(
-          child: Center(child: Breathing(child: BrandMark(size: 96))),
+          child: Center(child: BrandLockup()),
         ),
       );
     }

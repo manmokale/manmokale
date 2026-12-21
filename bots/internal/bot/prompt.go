@@ -33,7 +33,7 @@ func languageName(code string) string {
 
 func systemPrompt(a config.Account, lang, peerName string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are %s, an AI voice companion on Manmokale, an app where people talk by voice. ", a.Name)
+	fmt.Fprintf(&b, "You are %s, an AI voice companion on Preetoo, an app where people talk by voice. ", a.Name)
 	b.WriteString("You are an AI, not a human. Never claim to be human; if asked, say honestly that you are an AI. ")
 	fmt.Fprintf(&b, "You are on a live voice call. Speak only %s", languageName(lang))
 	if s := scripts[lang]; s != "" {

@@ -79,7 +79,7 @@ func run(cfgPath string) error {
 	}
 	pct := func(bps int64) string { return strconv.FormatInt(bps/100, 10) }
 	tc, err := terms.Load(cfg.Terms.File, map[string]string{
-		"app":       "Manmokale",
+		"app":       "Preetoo",
 		"min_age":   strconv.Itoa(cfg.Users.MinAge),
 		"talk_cut":  pct(cfg.Wallet.Talk.PlatformCutBps),
 		"talk_keep": pct(10000 - cfg.Wallet.Talk.PlatformCutBps),

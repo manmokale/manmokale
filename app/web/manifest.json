@@ -1,11 +1,11 @@
 {
-    "name": "manmokale",
-    "short_name": "manmokale",
+    "name": "Preetoo",
+    "short_name": "Preetoo",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFF7FA",
     "theme_color": "#7C4DFF",
-    "description": "A new Flutter project.",
+    "description": "Preetoo: talk to someone by voice or video.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

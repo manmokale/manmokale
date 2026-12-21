@@ -26,14 +26,14 @@ class I18n extends ChangeNotifier {
   final Api _api;
 
   static const _fallback = {
-    'app_name': 'Manmokale',
+    'app_name': 'Preetoo',
     'choose_language': 'Choose app language',
     'continue': 'Continue',
     'error_generic': 'Something went wrong. Please try again.',
     'free_call': 'Free',
     'per_min': '{amount}/min',
     'earnings_stats': 'Earnings & stats',
-    'logout_confirm': 'Log out of Manmokale on this device?',
+    'logout_confirm': 'Log out of Preetoo on this device?',
     'otp_already_sent': 'An OTP was already sent. Please enter it, or wait 30 seconds to get a new one.',
     'try_again': 'Try again',
   };
