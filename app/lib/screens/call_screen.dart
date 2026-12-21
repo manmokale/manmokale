@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart'
     show RTCVideoView, RTCVideoViewObjectFit;
 import 'package:material_ui/material_ui.dart';
@@ -29,34 +28,6 @@ String formatDuration(int seconds) {
 }
 
 const _white70 = Color(0xB3FFFFFF);
-
-/// The call screen's colors: dark on the light background, like the rest of
-/// the app, and white while the other person's video fills the screen.
-class _Tone extends InheritedWidget {
-  const _Tone({required this.onVideo, required super.child});
-  final bool onVideo;
-
-  static _Tone of(BuildContext c) =>
-      c.dependOnInheritedWidgetOfExactType<_Tone>()!;
-
-  /// Text and icons.
-  Color get fg => onVideo ? Colors.white : AppColors.ink;
-
-  /// Secondary text.
-  Color get soft => onVideo ? _white70 : AppColors.muted;
-
-  /// Fill of round buttons and pills.
-  Color get glass => onVideo
-      ? Colors.white.withValues(alpha: 0.14)
-      : AppColors.violet.withValues(alpha: 0.08);
-
-  /// Dividers and tracks.
-  Color get line =>
-      onVideo ? Colors.white24 : AppColors.violet.withValues(alpha: 0.18);
-
-  @override
-  bool updateShouldNotify(_Tone old) => old.onVideo != onVideo;
-}
 
 /// Searching -> connecting -> in call -> summary, all driven by CallService.
 class CallScreen extends StatefulWidget {
@@ -125,70 +96,62 @@ class _CallScreenState extends State<CallScreen> {
 
     // Back during a call minimizes it (the call keeps going and a bar on
     // top of the app returns to it); while searching, use Cancel.
-    final onVideo = _videoLive(calls);
     return PopScope(
       canPop: calls.phase != CallPhase.searching,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop && !busy) calls.backToIdle();
       },
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: onVideo ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
-        child: _Tone(
-          onVideo: onVideo,
-          child: Scaffold(
-            backgroundColor: onVideo ? Colors.black : const Color(0xFFFFF7FA),
-            body: AuroraBackground(
-              vivid: true,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // Video call: their video fills the screen, under everything.
-                  if (_videoLive(calls)) ...[
-                    RTCVideoView(
-                      calls.remoteVideo!,
-                      objectFit:
-                          RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      child: Scaffold(
+        backgroundColor: AppColors.night,
+        body: AuroraBackground(
+          dark: true,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Video call: their video fills the screen, under everything.
+              if (_videoLive(calls)) ...[
+                RTCVideoView(
+                  calls.remoteVideo!,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                ),
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0x99000000),
+                        Color(0x00000000),
+                        Color(0x00000000),
+                        Color(0xB3000000),
+                      ],
+                      stops: [0, 0.22, 0.6, 1],
                     ),
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Color(0x99000000),
-                            Color(0x00000000),
-                            Color(0x00000000),
-                            Color(0xB3000000),
-                          ],
-                          stops: [0, 0.22, 0.6, 1],
-                        ),
-                      ),
-                    ),
-                  ],
-                  SafeArea(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
-                        child: Padding(
-                          padding: const EdgeInsets.all(24),
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 400),
-                            transitionBuilder: (child, a) => FadeTransition(
-                              opacity: a,
-                              child: ScaleTransition(
-                                scale: Tween(begin: 0.96, end: 1.0).animate(a),
-                                child: child,
-                              ),
-                            ),
-                            child: body,
+                  ),
+                ),
+              ],
+              SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 400),
+                        transitionBuilder: (child, a) => FadeTransition(
+                          opacity: a,
+                          child: ScaleTransition(
+                            scale: Tween(begin: 0.96, end: 1.0).animate(a),
+                            child: child,
                           ),
                         ),
+                        child: body,
                       ),
                     ),
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),
@@ -205,7 +168,7 @@ bool _videoLive(CallService c) =>
 
 TextStyle? _title(BuildContext c) =>
     Theme.of(c).textTheme.headlineSmall
-        ?.copyWith(color: _Tone.of(c).fg, fontWeight: FontWeight.w700);
+        ?.copyWith(color: Colors.white, fontWeight: FontWeight.w700);
 
 class _Searching extends StatefulWidget {
   const _Searching({super.key, required this.i18n, required this.calls});
@@ -267,7 +230,7 @@ class _SearchingState extends State<_Searching> {
           formatDuration(waited),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
-            color: _Tone.of(context).soft,
+            color: _white70,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -301,7 +264,6 @@ class _OfferCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = offer.peer;
     final text = Theme.of(context).textTheme;
-    final tone = _Tone.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -313,7 +275,7 @@ class _OfferCard extends StatelessWidget {
         Text(
           i18n.t('match_offer_title'),
           textAlign: TextAlign.center,
-          style: text.titleMedium?.copyWith(color: tone.soft),
+          style: text.titleMedium?.copyWith(color: _white70),
         ),
         const SizedBox(height: 6),
         Text(p.name, textAlign: TextAlign.center, style: _title(context)),
@@ -322,18 +284,18 @@ class _OfferCard extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: tone.glass,
+              color: Colors.white.withValues(alpha: 0.14),
               borderRadius: BorderRadius.circular(999),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.call_rounded, color: tone.fg, size: 18),
+                const Icon(Icons.call_rounded, color: Colors.white, size: 18),
                 const SizedBox(width: 8),
                 Text(
                   rateLabel(context, offer.rate),
                   style: text.titleMedium?.copyWith(
-                    color: tone.fg,
+                    color: Colors.white,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -345,7 +307,7 @@ class _OfferCard extends StatelessWidget {
         Text(
           i18n.t('match_offer_paid', {'name': p.name}),
           textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: tone.soft),
+          style: text.bodyMedium?.copyWith(color: _white70),
         ),
         const Spacer(),
         Row(
@@ -373,7 +335,10 @@ class _OfferCard extends StatelessWidget {
             calls.cancelSearch();
             Navigator.pop(context);
           },
-          child: Text(i18n.t('cancel'), style: TextStyle(color: tone.soft)),
+          child: Text(
+            i18n.t('cancel'),
+            style: const TextStyle(color: _white70),
+          ),
         ),
       ],
     );
@@ -398,11 +363,11 @@ class _Ringing extends StatelessWidget {
             tooltip: i18n.t('minimize_call'),
             onPressed: () => Navigator.maybePop(context),
             style: IconButton.styleFrom(
-              backgroundColor: _Tone.of(context).glass,
+              backgroundColor: Colors.white.withValues(alpha: 0.1),
             ),
-            icon: Icon(
+            icon: const Icon(
               Icons.keyboard_arrow_down_rounded,
-              color: _Tone.of(context).fg,
+              color: Colors.white,
             ),
           ),
         ),
@@ -432,7 +397,7 @@ class _Ringing extends StatelessWidget {
           ].join(' · '),
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(color: _Tone.of(context).soft),
+              ?.copyWith(color: _white70),
         ),
         const Spacer(),
         Center(
@@ -742,7 +707,6 @@ class _InCallState extends State<_InCall> {
     final elapsed = live ? DateTime.now().difference(started).inSeconds : 0;
     final short = MediaQuery.sizeOf(context).height < 720;
     final videoLive = _videoLive(calls);
-    final tone = _Tone.of(context);
     // Only a video call can hide them: a voice call has nothing to see.
     final chrome = _chrome || !videoLive;
     Widget fade(Widget child) => IgnorePointer(
@@ -763,8 +727,13 @@ class _InCallState extends State<_InCall> {
               IconButton(
                 tooltip: i18n.t('minimize_call'),
                 onPressed: () => Navigator.of(context).maybePop(),
-                style: IconButton.styleFrom(backgroundColor: tone.glass),
-                icon: Icon(Icons.keyboard_arrow_down_rounded, color: tone.fg),
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.white.withValues(alpha: 0.1),
+                ),
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white,
+                ),
               ),
               // A paid call: the timer shares a chip with the earnings (or,
               // for the payer, the time left when money runs low).
@@ -797,7 +766,7 @@ class _InCallState extends State<_InCall> {
                                     ? formatDuration(elapsed)
                                     : i18n.t('connecting'),
                                 style: text.labelLarge?.copyWith(
-                                  color: tone.fg,
+                                  color: Colors.white,
                                   fontWeight: FontWeight.w600,
                                   fontFeatures: const [
                                     FontFeature.tabularFigures(),
@@ -866,7 +835,7 @@ class _InCallState extends State<_InCall> {
                         Text(
                           name,
                           style: text.headlineMedium?.copyWith(
-                            color: tone.fg,
+                            color: Colors.white,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -929,7 +898,7 @@ class _InCallState extends State<_InCall> {
             child: LinearProgressIndicator(
               minHeight: 6,
               value: (elapsed / calls.maxSeconds).clamp(0, 1),
-              backgroundColor: tone.line,
+              backgroundColor: Colors.white12,
               color: AppColors.coral,
             ),
           ),
@@ -952,7 +921,7 @@ class _InCallState extends State<_InCall> {
           curve: Curves.easeOut,
           child: chrome
               ? GlassCard(
-                  dark: videoLive,
+                  dark: true,
                   padding: EdgeInsets.symmetric(
                     vertical: short ? 10 : 18,
                     horizontal: 12,
@@ -1143,7 +1112,6 @@ class _CallButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const size = 60.0;
-    final tone = _Tone.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1160,7 +1128,11 @@ class _CallButton extends StatelessWidget {
                       colors: [Color(0xFFFF5252), Color(0xFFD50000)],
                     )
                   : null,
-              color: danger ? null : (active ? tone.fg : tone.glass),
+              color: danger
+                  ? null
+                  : (active
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.14)),
               boxShadow: danger
                   ? [
                       BoxShadow(
@@ -1173,11 +1145,7 @@ class _CallButton extends StatelessWidget {
             ),
             child: Icon(
               icon,
-              color: danger
-                  ? Colors.white
-                  : (active
-                        ? (tone.onVideo ? AppColors.night : Colors.white)
-                        : tone.fg),
+              color: active ? AppColors.night : Colors.white,
               size: 26,
             ),
           ),
@@ -1185,8 +1153,8 @@ class _CallButton extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           label,
-          style: TextStyle(
-            color: tone.soft,
+          style: const TextStyle(
+            color: _white70,
             fontSize: 12,
             fontWeight: FontWeight.w500,
           ),
@@ -1210,17 +1178,17 @@ class _GlassPillButton extends StatelessWidget {
   Widget build(BuildContext context) => GestureDetector(
     onTap: onTap,
     child: GlassCard(
-      dark: _Tone.of(context).onVideo,
+      dark: true,
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: _Tone.of(context).fg),
+          Icon(icon, color: Colors.white),
           const SizedBox(width: 8),
           Text(
             label,
-            style: TextStyle(
-              color: _Tone.of(context).fg,
+            style: const TextStyle(
+              color: Colors.white,
               fontWeight: FontWeight.w600,
               fontSize: 16,
             ),
@@ -1389,8 +1357,8 @@ class _Ended extends StatelessWidget {
                               'amount': wallet.format(calls.lastTalkSpent),
                               'n': '${calls.lastTalkMinutes}',
                             }),
-                      style: TextStyle(
-                        color: _Tone.of(context).fg,
+                      style: const TextStyle(
+                        color: Colors.white,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1425,8 +1393,8 @@ class _Ended extends StatelessWidget {
                               'count': calls.lastGiftsSent,
                               'amount': wallet.format(calls.lastGiftsSpent),
                             }),
-                      style: TextStyle(
-                        color: _Tone.of(context).fg,
+                      style: const TextStyle(
+                        color: Colors.white,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1476,7 +1444,7 @@ class _Ended extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: Text(
             i18n.t('back_home'),
-            style: TextStyle(color: _Tone.of(context).soft),
+            style: const TextStyle(color: _white70),
           ),
         ),
       ],
@@ -1514,7 +1482,7 @@ class _Message extends StatelessWidget {
             width: 120,
             height: 120,
             decoration: BoxDecoration(
-              color: _Tone.of(context).glass,
+              color: Colors.white.withValues(alpha: 0.08),
               shape: BoxShape.circle,
             ),
             child: Icon(icon, size: 56, color: AppColors.rose),
@@ -1535,7 +1503,7 @@ class _Message extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
           child: Text(
             i18n.t('back_home'),
-            style: TextStyle(color: _Tone.of(context).soft),
+            style: const TextStyle(color: _white70),
           ),
         ),
       ],
@@ -1569,7 +1537,7 @@ class _AudioHealth extends StatelessWidget {
         Text(
           label,
           style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: _Tone.of(context).soft),
+              ?.copyWith(color: Colors.white60),
         ),
       ],
     );
@@ -1624,7 +1592,7 @@ class _FriendChip extends StatelessWidget {
         key: ValueKey(status),
         icon: icon,
         label: label,
-        color: status == 'friends' ? AppColors.mint : _Tone.of(context).fg,
+        color: status == 'friends' ? AppColors.mint : Colors.white,
         highlight: highlight,
         onTap: enabled ? onTap : null,
       ),
@@ -1639,59 +1607,55 @@ class _Pill extends StatelessWidget {
     super.key,
     required this.icon,
     required this.label,
-    this.color,
+    this.color = _white70,
     this.highlight = false,
     this.onTap,
   });
   final IconData icon;
   final String label;
-  final Color? color; // default: the screen's secondary text color
+  final Color color;
   final bool highlight;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tone = _Tone.of(context);
-    final color = this.color ?? tone.soft;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(22),
-        onTap: onTap,
-        child: Ink(
-          height: 38,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            gradient: highlight ? AppColors.brand : null,
-            color: highlight ? null : tone.glass,
-            borderRadius: BorderRadius.circular(22),
-            border: Border.all(
-              color: highlight
-                  ? Colors.transparent
-                  : color.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 17, color: highlight ? Colors.white : color),
-              const SizedBox(width: 6),
-              Flexible(
-                child: _Marquee(
-                  text: label,
-                  style: TextStyle(
-                    color: highlight ? Colors.white : color,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-            ],
+  Widget build(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(22),
+      onTap: onTap,
+      child: Ink(
+        height: 38,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          gradient: highlight ? AppColors.brand : null,
+          color: highlight ? null : Colors.white.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: highlight
+                ? Colors.transparent
+                : color.withValues(alpha: 0.35),
           ),
         ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: highlight ? Colors.white : color),
+            const SizedBox(width: 6),
+            Flexible(
+              child: _Marquee(
+                text: label,
+                style: TextStyle(
+                  color: highlight ? Colors.white : color,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 /// Words (the languages both people speak) drifting faintly in the spaces
@@ -1761,7 +1725,7 @@ class _LanguageBackdropState extends State<_LanguageBackdrop>
   Widget _word(int i, String word, double side) {
     final (left, y, size, tilt) = _slots[i];
     final color = i.isEven
-        ? AppColors.violet.withValues(alpha: 0.18)
+        ? Colors.white.withValues(alpha: 0.16)
         : AppColors.rose.withValues(alpha: 0.30);
     return Positioned(
       left: left ? 6 : null,
@@ -1965,9 +1929,8 @@ class _PaidMeterState extends State<_PaidMeter> {
         ? 0
         : DateTime.now().difference(started).inSeconds;
     const tabular = [FontFeature.tabularFigures()];
-    final tone = _Tone.of(context);
-    final style = TextStyle(
-      color: tone.fg,
+    const style = TextStyle(
+      color: Colors.white,
       fontWeight: FontWeight.w600,
       fontFeatures: tabular,
     );
@@ -1975,7 +1938,7 @@ class _PaidMeterState extends State<_PaidMeter> {
       width: 1,
       height: 16,
       margin: const EdgeInsets.symmetric(horizontal: 12),
-      color: tone.line,
+      color: Colors.white24,
     );
 
     // Both people see the call time here. The receiver also sees what they've
