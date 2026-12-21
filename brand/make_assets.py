@@ -16,10 +16,9 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "app"
 BG = (255, 247, 250, 255)  # #FFF7FA, the app's light background
-# App icon background: a diagonal peach -> lilac gradient behind the heart.
-# Android draws the same gradient as a vector (drawable/ic_launcher_background.xml).
-ICON_FROM = (0xFF, 0xE8, 0xD6)  # top left, #FFE8D6
-ICON_TO = (0xEE, 0xD6, 0xFF)  # bottom right, #EED6FF
+# App icon background: plain white behind the heart. Android uses the same
+# color (drawable/ic_launcher_background.xml).
+ICON_BG = (255, 255, 255, 255)
 
 
 def trimmed(name):
@@ -47,19 +46,9 @@ def centered(im, size, frac, bg=(0, 0, 0, 0)):
     return canvas
 
 
-def gradient(size):
-    """A size x size square of the icon gradient, top left to bottom right."""
-    ramp = Image.new("RGB", (256, 1))
-    for i in range(256):
-        ramp.putpixel((i, 0), tuple(round(a + (b - a) * i / 255) for a, b in zip(ICON_FROM, ICON_TO)))
-    # Diagonal: rotate a horizontal ramp by 45 degrees and crop the middle.
-    big = ramp.resize((size * 2, size * 2)).rotate(-45, resample=Image.BICUBIC, expand=False)
-    return big.crop((size // 2, size // 2, size // 2 + size, size // 2 + size)).convert("RGBA")
-
-
 def icon(size, frac, rounded=False):
-    """The heart on the gradient: an app icon."""
-    out = gradient(size)
+    """The heart on the icon background: an app icon."""
+    out = Image.new("RGBA", (size, size), ICON_BG)
     logo = fit(HEART, size * frac, size * frac)
     out.alpha_composite(logo, ((size - logo.width) // 2, (size - logo.height) // 2))
     if rounded:  # for places that show the image as is (old Android launchers)
@@ -107,7 +96,7 @@ res = "android/app/src/main/res"
 for d, k in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
     save(icon(round(48 * k), 0.72, rounded=True), f"{res}/mipmap-{d}/ic_launcher.png")
     # Adaptive icon: 108dp, of which the launcher mask may show only the
-    # centre 66dp, so the mark stays inside that. The gradient behind it is
+    # centre 66dp, so the mark stays inside that. The white behind it is
     # drawable/ic_launcher_background.xml.
     save(centered(HEART, round(108 * k), 0.56), f"{res}/mipmap-{d}/ic_launcher_foreground.png")
     # Before Android 12: heart + name centred on the launch background.
