@@ -65,6 +65,18 @@ jobs:
           tags: ghcr.io/manmokale/manmokale-web:${{ steps.vars.outputs.tag }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
+      # The cluster pulls without credentials, and the backend is replaced
+      # with strategy Recreate: an image it cannot pull means downtime. Stop
+      # here, before the manifests change, unless both packages are public.
+      - name: Check the images are public
+        run: |
+          for pkg in manmokale-backend manmokale-web; do
+            if ! curl -sf "https://ghcr.io/token?scope=repository:manmokale/${pkg}:pull" | grep -q '"token"'; then
+              echo "::error::ghcr.io/manmokale/${pkg} is private: make it public in the org's package settings, then re-run this workflow."
+              exit 1
+            fi
+          done
+
       - name: Update k8s manifests
         run: |
           sed -i "s|image: .*manmokale-backend:.*|image: ghcr.io/manmokale/manmokale-backend:${{ steps.vars.outputs.tag }}|" k8s/backend.yaml
