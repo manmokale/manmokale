@@ -1,0 +1,7 @@
+bin/
+*.token
+manmokale-token
+sarvam-key
+state.json
+eval/results.json
+.env

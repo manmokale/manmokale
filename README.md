@@ -77,6 +77,13 @@ cd app && flutter build apk --release --dart-define=API_BASE_URL=https://api.you
 `bots/` is a separate Go module that runs AI voice companions (local STT → LLM → TTS) as
 online accounts. They announce they are AI. See [bots/README.md](bots/README.md).
 
+## Chat bridge
+
+`bridge/` is a separate Go service that runs a Manmokale account and connects it to
+the companion chatbot backend: it sends friend requests to new profiles, greets
+online friends, forwards chats to the chatbot, and sends replies, gifts and kiss
+voice notes back. See [bridge/README.md](bridge/README.md).
+
 ## Configuration
 
 - `backend/config/config.yaml`: matching radius steps, timeouts, call thresholds, billing rules
