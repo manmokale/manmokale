@@ -19,6 +19,10 @@ import 'photo_viewer.dart';
 /// What a message shows in one line (the friends list): its text, or
 /// "📷 Photo" and the like for media.
 String messagePreview(I18n i18n, ChatMsg m) {
+  final req = m.giftRequest;
+  if (req != null) {
+    return i18n.t('gift_request_preview', {'emoji': req['emoji'] ?? ''});
+  }
   final label = switch (m.mediaKind) {
     'image' => i18n.t('media_photo'),
     'video' => i18n.t('media_video'),

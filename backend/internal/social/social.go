@@ -34,6 +34,8 @@ type Notifier interface {
 
 // Gifter charges a chat gift; inTx runs in its transaction.
 type Gifter interface {
+	// ChatGift: the catalog gift with this id (ErrUnknownGift, ErrDisabled).
+	ChatGift(id string) (wallet.Gift, error)
 	SendChatGift(ctx context.Context, fromID, toID, giftID string, inTx func(pgx.Tx, *wallet.SentGift) error) (*wallet.SentGift, error)
 }
 
@@ -189,6 +191,8 @@ type Message struct {
 	ReadAt    *time.Time `json:"read_at,omitempty"`
 	Gift      *MsgGift   `json:"gift,omitempty"`
 	Media     *MsgMedia  `json:"media,omitempty"`
+	// GiftRequest: the sender asks the other for this gift.
+	GiftRequest *MsgGiftRequest `json:"gift_request,omitempty"`
 }
 
 // MsgGift: the message is a gift (its body is the emoji).
@@ -265,10 +269,10 @@ func (s *Service) List(ctx context.Context, me string) (*List, error) {
 			var m Message
 			var unlocked bool
 			err := s.Pool.QueryRow(ctx, `
-				SELECT id, sender, body, created_at, read_at, gift, media,
+				SELECT id, sender, body, created_at, read_at, gift, media, gift_request,
 				       EXISTS (SELECT 1 FROM media_unlocks u WHERE u.message_id = messages.id) FROM messages
 				WHERE user_a=$1 AND user_b=$2 ORDER BY id DESC LIMIT 1`, a, b).
-				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &unlocked)
+				Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &m.GiftRequest, &unlocked)
 			if err == nil {
 				s.viewMedia(&m, me, unlocked)
 				m.To = r.other
@@ -380,7 +384,7 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 		before = 1<<62 - 1
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT id, sender, body, created_at, read_at, gift, media,
+		SELECT id, sender, body, created_at, read_at, gift, media, gift_request,
 				       EXISTS (SELECT 1 FROM media_unlocks u WHERE u.message_id = messages.id) FROM messages
 		WHERE user_a=$1 AND user_b=$2 AND id < $3 ORDER BY id DESC LIMIT $4`, a, b, before, limit)
 	if err != nil {
@@ -391,7 +395,7 @@ func (s *Service) Messages(ctx context.Context, me, other string, before int64, 
 	for rows.Next() {
 		var m Message
 		var unlocked bool
-		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &unlocked); err != nil {
+		if err := rows.Scan(&m.ID, &m.From, &m.Body, &m.CreatedAt, &m.ReadAt, &m.Gift, &m.Media, &m.GiftRequest, &unlocked); err != nil {
 			return nil, err
 		}
 		s.viewMedia(&m, me, unlocked)

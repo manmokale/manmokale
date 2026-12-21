@@ -29,6 +29,12 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		httpx.Error(w, http.StatusBadRequest, "unknown_gift", "no such gift")
 	case errors.Is(err, wallet.ErrDisabled):
 		httpx.Error(w, http.StatusServiceUnavailable, "gifts_disabled", "gifts are off")
+	case errors.Is(err, ErrRequestNotFound):
+		httpx.Error(w, http.StatusNotFound, "request_not_found", "no such gift request")
+	case errors.Is(err, ErrRequestClosed):
+		httpx.Error(w, http.StatusConflict, "request_closed", "this request was already answered")
+	case errors.Is(err, ErrTooManyRequests):
+		httpx.Error(w, http.StatusTooManyRequests, "too_many_requests", "too many open gift requests")
 	case errors.Is(err, ErrSelf), errors.Is(err, ErrBadCursor):
 		httpx.Error(w, http.StatusBadRequest, "bad_request", "bad request")
 	default:
@@ -145,6 +151,56 @@ func (h *Handler) Gift(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusCreated, map[string]any{"message": m, "balance": bal})
+}
+
+// RequestGift: POST /v1/chats/{id}/gift-requests {gift_id}
+func (h *Handler) RequestGift(w http.ResponseWriter, r *http.Request) {
+	me, other := ids(r)
+	var req struct {
+		GiftID string `json:"gift_id"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	m, err := h.Svc.RequestGift(r.Context(), me, other, req.GiftID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, m)
+}
+
+// AnswerGiftRequest: POST /v1/chats/{id}/gift-requests/{msg}/{action}
+// action: send (I pay for the gift they asked for), decline, cancel (my own).
+func (h *Handler) AnswerGiftRequest(w http.ResponseWriter, r *http.Request) {
+	me, other := ids(r)
+	msgID, err := strconv.ParseInt(chi.URLParam(r, "msg"), 10, 64)
+	if err != nil {
+		h.fail(w, r, ErrRequestNotFound)
+		return
+	}
+	switch chi.URLParam(r, "action") {
+	case "send":
+		m, bal, err := h.Svc.SendRequestedGift(r.Context(), me, other, msgID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"message": m, "balance": bal})
+	case "decline", "cancel":
+		answer := h.Svc.DeclineGiftRequest
+		if chi.URLParam(r, "action") == "cancel" {
+			answer = h.Svc.CancelGiftRequest
+		}
+		m, err := answer(r.Context(), me, other, msgID)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{"message": m})
+	default:
+		h.fail(w, r, ErrRequestNotFound)
+	}
 }
 
 // Read: POST /v1/chats/{id}/read

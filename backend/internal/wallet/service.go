@@ -228,6 +228,18 @@ func (s *Service) SendGift(ctx context.Context, callID, fromID, toID, giftID str
 	return sg, nil
 }
 
+// ChatGift is the catalog gift with this id, while gifts are on.
+func (s *Service) ChatGift(id string) (Gift, error) {
+	if !s.Cfg.Enabled || !s.Cfg.Gifts.Enabled {
+		return Gift{}, ErrDisabled
+	}
+	g, ok := s.Cfg.Gifts.Find(id)
+	if !ok {
+		return Gift{}, ErrUnknownGift
+	}
+	return g, nil
+}
+
 // SendChatGift sends a gift outside a call (in a friend chat): the sender
 // pays and the receiver is credited, minus the cut, at once. inTx runs in
 // the same transaction (it stores the chat message), so either all of it

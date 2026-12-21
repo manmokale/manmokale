@@ -255,6 +255,8 @@ func run(cfgPath string) error {
 			r.Post("/chats/{id}/messages", socialH.Send)
 			r.Post("/chats/{id}/read", socialH.Read)
 			r.Post("/chats/{id}/gifts", socialH.Gift)
+			r.Post("/chats/{id}/gift-requests", socialH.RequestGift)
+			r.Post("/chats/{id}/gift-requests/{msg}/{action}", socialH.AnswerGiftRequest)
 			r.Post("/chats/{id}/media", mediaH.Send)
 			r.Post("/chats/{id}/media/{msg}/unlock", mediaH.Unlock)
 			r.Post("/users/{id}/block", safetyH.Block)

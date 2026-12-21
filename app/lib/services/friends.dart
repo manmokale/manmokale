@@ -60,6 +60,7 @@ class ChatMsg {
     this.failed = false,
     this.gift,
     this.media,
+    this.giftRequest,
     this.localBytes,
     this.filename,
   });
@@ -68,6 +69,12 @@ class ChatMsg {
 
   /// Set when the message is a gift: gift_id, emoji, price, net.
   final Map<String, dynamic>? gift;
+
+  /// Set when the sender asks the other for a gift: gift_id, emoji, price,
+  /// status (pending | sent | declined | cancelled), and once sent paid, net.
+  Map<String, dynamic>? giftRequest;
+
+  String? get requestStatus => giftRequest?['status'] as String?;
 
   /// Set when the message is a photo, video or voice note: kind
   /// (image|video|voice), url, content_type, size, duration_ms, width, height.
@@ -113,6 +120,9 @@ class ChatMsg {
         : DateTime.parse(j['read_at']).toLocal(),
     gift: j['gift'] == null ? null : Map<String, dynamic>.from(j['gift']),
     media: j['media'] == null ? null : Map<String, dynamic>.from(j['media']),
+    giftRequest: j['gift_request'] == null
+        ? null
+        : Map<String, dynamic>.from(j['gift_request']),
   );
 }
 
@@ -359,6 +369,52 @@ class FriendsService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Asks a friend in chat for a gift: they pay, I get it.
+  Future<void> requestGift(String friendId, String giftId) async {
+    final d = await _api.post('/v1/chats/$friendId/gift-requests', {
+      'gift_id': giftId,
+    });
+    _addMine(friendId, ChatMsg.fromJson(Map<String, dynamic>.from(d)));
+  }
+
+  /// Answers a gift request: send (I pay for what they asked), decline, or
+  /// cancel (my own). Returns my balance after sending, else null.
+  Future<int?> answerGiftRequest(
+    String friendId,
+    ChatMsg m,
+    String action,
+  ) async {
+    final d = await _api.post(
+      '/v1/chats/$friendId/gift-requests/${m.id}/$action',
+    );
+    _updated(ChatMsg.fromJson(Map<String, dynamic>.from(d['message'])));
+    return (d['balance'] as num?)?.toInt();
+  }
+
+  void _addMine(String friendId, ChatMsg msg) {
+    final t = threads[friendId] ??= [];
+    if (!t.any((x) => x.id == msg.id)) t.add(msg);
+    final f = friend(friendId);
+    if (f != null) {
+      f.last = msg;
+      _sortFriends();
+    }
+    notifyListeners();
+  }
+
+  /// A gift request changed (sent, declined, cancelled): update it in place.
+  void _updated(ChatMsg msg) {
+    final who = threads.containsKey(msg.from) ? msg.from : msg.to;
+    for (final x in threads[who] ?? const <ChatMsg>[]) {
+      if (x.id == msg.id) x.giftRequest = msg.giftRequest;
+    }
+    final f = friend(who);
+    if (f != null && f.last?.id == msg.id) {
+      f.last!.giftRequest = msg.giftRequest;
+    }
+    notifyListeners();
+  }
+
   Future<void> retry(String friendId, ChatMsg m) async {
     m.failed = false;
     m.pending = true;
@@ -504,6 +560,11 @@ class FriendsService extends ChangeNotifier {
         Sounds.chime();
         notifyListeners();
         _events.add(m);
+      case 'chat.updated':
+        final msg = ChatMsg.fromJson(Map<String, dynamic>.from(m['message']));
+        _updated(msg);
+        // They sent the gift I asked for: it's mine now.
+        if (msg.requestStatus == 'sent') Sounds.chime();
       case 'chat.read':
         final upto = (m['upto'] as num).toInt();
         for (final x in threads[m['user_id']] ?? const <ChatMsg>[]) {

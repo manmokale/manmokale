@@ -44,28 +44,52 @@ class GiftButton extends StatelessWidget {
   );
 }
 
-/// Picks a gift. Returns the gift id, or null if dismissed.
-Future<String?> showGiftSheet(BuildContext context) {
+/// A gift picked in the chat sheet: to send, or to ask the friend for.
+typedef GiftPick = ({String id, bool ask});
+
+/// Picks a gift to send (in a call). Returns the gift id, or null.
+Future<String?> showGiftSheet(BuildContext context) async =>
+    (await _showSheet(context, null))?.id;
+
+/// Picks a gift in a chat: to send to [friendName], or to ask them for
+/// (they pay, I get it). Null if dismissed.
+Future<GiftPick?> showChatGiftSheet(
+  BuildContext context, {
+  required String friendName,
+}) => _showSheet(context, friendName);
+
+Future<GiftPick?> _showSheet(BuildContext context, String? askName) {
   context.read<WalletService>().refresh().catchError((_) {});
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<GiftPick>(
     context: context,
     backgroundColor: const Color(0xFF1E1A33),
     isScrollControlled: true,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
     ),
-    builder: (_) => const _GiftSheet(),
+    builder: (_) => _GiftSheet(askName: askName),
   );
 }
 
-class _GiftSheet extends StatelessWidget {
-  const _GiftSheet();
+class _GiftSheet extends StatefulWidget {
+  const _GiftSheet({this.askName});
+
+  /// In a chat: the friend's name, and Send / Ask tabs. Null in a call.
+  final String? askName;
+
+  @override
+  State<_GiftSheet> createState() => _GiftSheetState();
+}
+
+class _GiftSheetState extends State<_GiftSheet> {
+  bool _ask = false;
 
   @override
   Widget build(BuildContext context) {
     final i18n = context.watch<I18n>();
     final wallet = context.watch<WalletService>();
     final text = Theme.of(context).textTheme;
+    final askName = widget.askName;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
@@ -74,57 +98,72 @@ class _GiftSheet extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              i18n.t('send_gift'),
+              i18n.t(_ask ? 'ask_gift' : 'send_gift'),
               style: text.titleLarge?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
               ),
             ),
+            if (askName != null) ...[
+              const SizedBox(height: 12),
+              _Tabs(
+                labels: [i18n.t('gift_tab_send'), i18n.t('gift_tab_ask')],
+                selected: _ask ? 1 : 0,
+                onSelect: (i) => setState(() => _ask = i == 1),
+              ),
+            ],
             const SizedBox(height: 10),
-            // Balance on the left, "Add money" on the right.
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.account_balance_wallet_rounded,
-                        color: Color(0xFFFFC94D),
-                        size: 18,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        wallet.format(wallet.balance),
-                        style: text.labelLarge?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
+            // Asking: they pay, so my balance doesn't matter.
+            if (_ask)
+              Text(
+                i18n.t('ask_gift_hint', {'name': askName ?? ''}),
+                style: text.bodyMedium?.copyWith(color: Colors.white70),
+              )
+            else
+              // Balance on the left, "Add money" on the right.
+              Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.account_balance_wallet_rounded,
+                          color: Color(0xFFFFC94D),
+                          size: 18,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          wallet.format(wallet.balance),
+                          style: text.labelLarge?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: const Color(0xFFFFC94D),
+                  const Spacer(),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFC94D),
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => const WalletScreen()),
+                    ),
+                    icon: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(i18n.t('add_money')),
                   ),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const WalletScreen()),
-                  ),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(i18n.t('add_money')),
-                ),
-              ],
-            ),
+                ],
+              ),
             const SizedBox(height: 14),
             if (!wallet.giftsEnabled && wallet.loaded)
               Padding(
@@ -153,8 +192,11 @@ class _GiftSheet extends StatelessWidget {
                       gift: g,
                       name: i18n.t('gift_${g.id}'),
                       price: wallet.format(g.price),
-                      affordable: wallet.balance >= g.price,
-                      onTap: () => Navigator.pop(context, g.id),
+                      affordable: _ask || wallet.balance >= g.price,
+                      onTap: () => Navigator.pop<GiftPick>(context, (
+                        id: g.id,
+                        ask: _ask,
+                      )),
                     ),
                 ],
               ),
@@ -163,6 +205,55 @@ class _GiftSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Two pill tabs (Send | Ask) on the dark sheet.
+class _Tabs extends StatelessWidget {
+  const _Tabs({
+    required this.labels,
+    required this.selected,
+    required this.onSelect,
+  });
+  final List<String> labels;
+  final int selected;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(4),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Row(
+      children: [
+        for (var i = 0; i < labels.length; i++)
+          Expanded(
+            child: GestureDetector(
+              onTap: () => onSelect(i),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: i == selected ? giftGold : Colors.transparent,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  labels[i],
+                  style: TextStyle(
+                    color: i == selected
+                        ? const Color(0xFF1E1A33)
+                        : Colors.white70,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 class _GiftTile extends StatelessWidget {

@@ -9,6 +9,7 @@ import 'package:record/record.dart';
 
 import 'person_screen.dart';
 
+import '../services/api.dart';
 import '../services/call_service.dart';
 import '../services/friends.dart';
 import '../services/i18n.dart';
@@ -437,22 +438,22 @@ class _ChatScreenState extends State<ChatScreen> {
     final i18n = context.read<I18n>();
     final wallet = context.read<WalletService>();
     final messenger = ScaffoldMessenger.of(context);
-    final nav = Navigator.of(context);
-    final id = await showGiftSheet(context);
-    if (id == null || !mounted) return;
+    final name = _fs.friend(widget.friendId)?.person.name ?? '';
+    final pick = await showChatGiftSheet(context, friendName: name);
+    if (pick == null || !mounted) return;
+    final id = pick.id;
+    if (pick.ask) {
+      try {
+        await _fs.requestGift(widget.friendId, id);
+        _toBottom();
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      }
+      return;
+    }
     final g = wallet.gift(id);
     if (g != null && wallet.balance < g.price) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(i18n.t('gift_insufficient_balance')),
-          action: SnackBarAction(
-            label: i18n.t('add_money'),
-            onPressed: () => nav.push(
-              MaterialPageRoute(builder: (_) => const WalletScreen()),
-            ),
-          ),
-        ),
-      );
+      _noMoney();
       return;
     }
     try {
@@ -467,6 +468,52 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  void _noMoney() {
+    final i18n = context.read<I18n>();
+    final nav = Navigator.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(i18n.t('gift_insufficient_balance')),
+        action: SnackBarAction(
+          label: i18n.t('add_money'),
+          onPressed: () =>
+              nav.push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+        ),
+      ),
+    );
+  }
+
+  /// Gift requests that are being answered (buttons show a spinner).
+  final _answering = <int>{};
+
+  /// Answers a gift request: send (I pay), decline, or cancel (mine).
+  Future<void> _answer(ChatMsg m, String action) async {
+    final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (action == 'send') {
+      final price = (m.giftRequest!['price'] as num).toInt();
+      final g = wallet.gift(m.giftRequest!['gift_id'] as String);
+      if (wallet.balance < (g?.price ?? price)) {
+        _noMoney();
+        return;
+      }
+    }
+    setState(() => _answering.add(m.id));
+    try {
+      await _fs.answerGiftRequest(widget.friendId, m, action);
+      if (action == 'send') wallet.refresh().catchError((_) {});
+    } catch (e) {
+      if (e is ApiException && e.code == 'insufficient_balance') {
+        _noMoney();
+      } else {
+        messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _answering.remove(m.id));
     }
   }
 
@@ -708,6 +755,14 @@ class _ChatScreenState extends State<ChatScreen> {
                           if (newDay) _DayChip(m.createdAt),
                           if (m.gift != null)
                             _GiftBubble(m: m, mine: mine, name: f.person.name)
+                          else if (m.giftRequest != null)
+                            _GiftRequestBubble(
+                              m: m,
+                              mine: mine,
+                              name: f.person.name,
+                              busy: _answering.contains(m.id),
+                              onAnswer: (action) => _answer(m, action),
+                            )
                           else
                             _Bubble(
                               m: m,
@@ -932,6 +987,161 @@ class _GiftBubble extends StatelessWidget {
               style: const TextStyle(color: AppColors.muted, fontSize: 11),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A gift request in the chat: what was asked for, its state, and for the
+/// asked person Send and Decline (the asker can Cancel while it waits).
+class _GiftRequestBubble extends StatelessWidget {
+  const _GiftRequestBubble({
+    required this.m,
+    required this.mine,
+    required this.name,
+    required this.busy,
+    required this.onAnswer,
+  });
+  final ChatMsg m;
+  final bool mine, busy;
+  final String name;
+  final ValueChanged<String> onAnswer;
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final wallet = context.watch<WalletService>();
+    final r = m.giftRequest!;
+    final status = r['status'] as String? ?? 'pending';
+    final price = (r['price'] as num?)?.toInt() ?? 0;
+    final giftName = '${i18n.t('gift_${r['gift_id']}')} ${r['emoji']}';
+    final title = mine
+        ? i18n.t('gift_request_mine', {'gift': giftName})
+        : i18n.t('gift_request_theirs', {'name': name, 'gift': giftName});
+    final pending = status == 'pending';
+    final sub = switch (status) {
+      'sent' when mine => i18n.t('gift_request_sent_mine', {
+        'name': name,
+        'amount': wallet.format((r['net'] as num?)?.toInt() ?? 0),
+      }),
+      'sent' => i18n.t('gift_request_sent_theirs'),
+      'declined' when mine => i18n.t('gift_request_declined_mine', {
+        'name': name,
+      }),
+      'declined' => i18n.t('gift_request_declined_theirs'),
+      'cancelled' => i18n.t('gift_request_cancelled'),
+      _ when mine => i18n.t('gift_request_waiting', {'name': name}),
+      _ => wallet.format(price),
+    };
+    final time =
+        '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
+    final closed = status == 'declined' || status == 'cancelled';
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Opacity(
+        opacity: closed ? 0.6 : 1,
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 270),
+          margin: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFFFC94D), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: const Color(0xFFFFB04D).withValues(alpha: 0.18),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.volunteer_activism_rounded,
+                    size: 18,
+                    color: Color(0xFFB25A1E),
+                  ),
+                  const SizedBox(width: 6),
+                  Text('${r['emoji']}', style: const TextStyle(fontSize: 40)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                sub,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: status == 'sent'
+                      ? const Color(0xFF1E9E6A)
+                      : const Color(0xFFB25A1E),
+                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                ),
+              ),
+              if (pending) ...[
+                const SizedBox(height: 10),
+                if (busy)
+                  const SizedBox(
+                    height: 36,
+                    child: Center(
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  )
+                else if (mine)
+                  OutlinedButton(
+                    onPressed: () => onAnswer('cancel'),
+                    child: Text(i18n.t('gift_request_cancel')),
+                  )
+                else
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => onAnswer('decline'),
+                        child: Text(i18n.t('gift_request_decline')),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.rose,
+                        ),
+                        onPressed: () => onAnswer('send'),
+                        child: Text(
+                          i18n.t('gift_request_send', {
+                            'price': wallet.format(price),
+                          }),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+              const SizedBox(height: 4),
+              Text(
+                time,
+                style: const TextStyle(color: AppColors.muted, fontSize: 11),
+              ),
+            ],
+          ),
         ),
       ),
     );
