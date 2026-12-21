@@ -8,9 +8,17 @@ import '../theme.dart';
 
 /// Soft pastel backdrop with slowly drifting color blobs.
 class AuroraBackground extends StatefulWidget {
-  const AuroraBackground({super.key, required this.child, this.dark = false});
+  const AuroraBackground({
+    super.key,
+    required this.child,
+    this.dark = false,
+    this.vivid = false,
+  });
   final Widget child;
   final bool dark;
+
+  /// Light, but with deeper colors (the call screen).
+  final bool vivid;
 
   @override
   State<AuroraBackground> createState() => _AuroraBackgroundState();
@@ -31,7 +39,7 @@ class _AuroraBackgroundState extends State<AuroraBackground>
 
   @override
   Widget build(BuildContext context) {
-    final dark = widget.dark;
+    final dark = widget.dark, vivid = widget.vivid && !widget.dark;
     // Clipped: an unclipped BackdropFilter blurs everything painted before
     // it, such as the minimized-call bar above the page.
     return ClipRect(
@@ -42,12 +50,18 @@ class _AuroraBackgroundState extends State<AuroraBackground>
               decoration: BoxDecoration(
                 gradient: dark
                     ? AppColors.nightSky
-                    : const LinearGradient(
-                        colors: [
-                          Color(0xFFFFF1F5),
-                          Color(0xFFF6F0FF),
-                          Color(0xFFFFF8F1),
-                        ],
+                    : LinearGradient(
+                        colors: vivid
+                            ? const [
+                                Color(0xFFFFD6E4),
+                                Color(0xFFE6D9FF),
+                                Color(0xFFFFE0CF),
+                              ]
+                            : const [
+                                Color(0xFFFFF1F5),
+                                Color(0xFFF6F0FF),
+                                Color(0xFFFFF8F1),
+                              ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -68,7 +82,9 @@ class _AuroraBackgroundState extends State<AuroraBackground>
                       height: r * 2,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: color.withValues(alpha: dark ? 0.35 : 0.28),
+                        color: color.withValues(
+                          alpha: dark ? 0.35 : (vivid ? 0.5 : 0.28),
+                        ),
                       ),
                     ),
                   );
