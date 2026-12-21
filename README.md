@@ -49,7 +49,7 @@ To test a call you need two devices (or an emulator and a phone) logged in with 
 
 Runs on the zshala Kubernetes cluster, same GitOps flow as the zshala services:
 
-1. Push to `master` → GitHub Actions builds `ghcr.io/pavanyewale/manmokale-backend` and
+1. Push to `master` → GitHub Actions builds `ghcr.io/manmokale/manmokale-backend` and
    `manmokale-web` (Flutter web, pointed at `https://preetoo.com`), then bumps the
    image tags in `k8s/` and commits.
 2. ArgoCD (Application `manmokale`, namespace `manmokale`) syncs `k8s/`: Postgres, backend,

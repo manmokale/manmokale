@@ -39,7 +39,7 @@ jobs:
         with:
           context: backend
           push: true
-          tags: ghcr.io/pavanyewale/manmokale-backend:${{ steps.vars.outputs.tag }}
+          tags: ghcr.io/manmokale/manmokale-backend:${{ steps.vars.outputs.tag }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
       - name: Set up Flutter
@@ -62,13 +62,13 @@ jobs:
         with:
           context: app
           push: true
-          tags: ghcr.io/pavanyewale/manmokale-web:${{ steps.vars.outputs.tag }}
+          tags: ghcr.io/manmokale/manmokale-web:${{ steps.vars.outputs.tag }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
       - name: Update k8s manifests
         run: |
-          sed -i "s|image: .*manmokale-backend:.*|image: ghcr.io/pavanyewale/manmokale-backend:${{ steps.vars.outputs.tag }}|" k8s/backend.yaml
-          sed -i "s|image: .*manmokale-web:.*|image: ghcr.io/pavanyewale/manmokale-web:${{ steps.vars.outputs.tag }}|" k8s/web.yaml
+          sed -i "s|image: .*manmokale-backend:.*|image: ghcr.io/manmokale/manmokale-backend:${{ steps.vars.outputs.tag }}|" k8s/backend.yaml
+          sed -i "s|image: .*manmokale-web:.*|image: ghcr.io/manmokale/manmokale-web:${{ steps.vars.outputs.tag }}|" k8s/web.yaml
 
       - name: Commit and push updated manifests
         run: |
