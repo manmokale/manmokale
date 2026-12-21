@@ -1037,6 +1037,11 @@ class _GiftRequestBubble extends StatelessWidget {
     final time =
         '${m.createdAt.hour.toString().padLeft(2, '0')}:${m.createdAt.minute.toString().padLeft(2, '0')}';
     final closed = status == 'declined' || status == 'cancelled';
+    // The theme's outlined buttons are full width; in a row that can't lay out.
+    final small = OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+    );
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Opacity(
@@ -1109,27 +1114,37 @@ class _GiftRequestBubble extends StatelessWidget {
                   )
                 else if (mine)
                   OutlinedButton(
+                    style: small,
                     onPressed: () => onAnswer('cancel'),
                     child: Text(i18n.t('gift_request_cancel')),
                   )
                 else
                   Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      OutlinedButton(
-                        onPressed: () => onAnswer('decline'),
-                        child: Text(i18n.t('gift_request_decline')),
+                      Expanded(
+                        child: OutlinedButton(
+                          style: small,
+                          onPressed: () => onAnswer('decline'),
+                          child: Text(i18n.t('gift_request_decline')),
+                        ),
                       ),
                       const SizedBox(width: 8),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.rose,
-                        ),
-                        onPressed: () => onAnswer('send'),
-                        child: Text(
-                          i18n.t('gift_request_send', {
-                            'price': wallet.format(price),
-                          }),
+                      Expanded(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.rose,
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          onPressed: () => onAnswer('send'),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              i18n.t('gift_request_send', {
+                                'price': wallet.format(price),
+                              }),
+                            ),
+                          ),
                         ),
                       ),
                     ],
