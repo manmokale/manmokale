@@ -1,5 +1,5 @@
 # Manmokale AI companions: copy to config.yaml and adjust.
-server: http://localhost:8095        # or https://manmokale.zshala.com (env BOTS_SERVER overrides)
+server: http://localhost:8095        # or https://preetoo.com (env BOTS_SERVER overrides)
 accounts_file: accounts.yaml
 token_cache: .tokens.json
 

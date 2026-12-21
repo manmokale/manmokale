@@ -1,16 +1,63 @@
-# manmokale.zshala.com: the web app at /, the API + WebSocket at /v1.
-# The hostname is also in infra's coredns_hairpin_hosts so cert-manager's
-# HTTP-01 self-check works from inside the cluster.
+# preetoo.com: the web app at /, the API + WebSocket at /v1.
+# www.preetoo.com redirects to the bare domain. Both hostnames are also in
+# infra's coredns_hairpin_hosts so cert-manager's HTTP-01 self-check works
+# from inside the cluster.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: manmokale
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/from-to-www-redirect: "true"
     # Keep the matching/signaling WebSocket open (server pings every 25s).
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     # Profile photo uploads (the app resizes to ~100 KB; the API caps at 5 MB).
+    nginx.ingress.kubernetes.io/proxy-body-size: "6m"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - preetoo.com
+        - www.preetoo.com
+      secretName: preetoo-com-tls
+  rules:
+    - host: preetoo.com
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http
+---
+# The old hostname, manmokale.zshala.com. App builds made before the move call
+# its API, so /v1 and /healthz keep working here; the web app redirects to
+# preetoo.com (next Ingress). Remove both once those builds are gone.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: manmokale-legacy
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
     nginx.ingress.kubernetes.io/proxy-body-size: "6m"
 spec:
   ingressClassName: nginx
@@ -36,6 +83,25 @@ spec:
                 name: backend
                 port:
                   name: http
+---
+# manmokale.zshala.com/ (the old web app) -> https://preetoo.com. No
+# cert-manager annotation: it reuses the certificate the Ingress above manages.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: manmokale-legacy-redirect
+  annotations:
+    nginx.ingress.kubernetes.io/permanent-redirect: https://preetoo.com
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - manmokale.zshala.com
+      secretName: manmokale-zshala-com-tls
+  rules:
+    - host: manmokale.zshala.com
+      http:
+        paths:
           - path: /
             pathType: Prefix
             backend:

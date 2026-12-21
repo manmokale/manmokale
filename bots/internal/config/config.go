@@ -11,7 +11,7 @@ import (
 )
 
 type Config struct {
-	// Server is the Manmokale backend, e.g. https://manmokale.zshala.com.
+	// Server is the Manmokale backend, e.g. https://preetoo.com.
 	Server       string `yaml:"server"`
 	AccountsFile string `yaml:"accounts_file"`
 	// TokenCache stores login tokens so restarts don't need a new OTP.

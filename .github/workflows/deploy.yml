@@ -15,7 +15,7 @@ permissions:
   packages: write
 
 env:
-  PUBLIC_URL: https://manmokale.zshala.com
+  PUBLIC_URL: https://preetoo.com
 
 jobs:
   build-deploy:

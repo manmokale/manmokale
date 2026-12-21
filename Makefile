@@ -26,7 +26,7 @@ PORT      ?= 8095
 WEB_PORT  ?= 5050
 # Local photo/media store (MinIO); with LOCAL=1 the phone reaches it via adb reverse.
 MINIO_PORT ?= 9010
-PROD_API  := https://manmokale.zshala.com
+PROD_API  := https://preetoo.com
 LOCAL_API := http://localhost:$(PORT)
 # Local-only token for the payouts admin API (/v1/admin/payouts).
 PAYOUT_ADMIN_TOKEN ?= dev-payout-admin

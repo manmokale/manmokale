@@ -45,12 +45,12 @@ storage, so they would share one login.
 In dev mode the OTP is printed in the backend logs and filled in automatically by the app.
 To test a call you need two devices (or an emulator and a phone) logged in with different numbers.
 
-## Production: manmokale.zshala.com
+## Production: preetoo.com
 
 Runs on the zshala Kubernetes cluster, same GitOps flow as the zshala services:
 
 1. Push to `master` → GitHub Actions builds `ghcr.io/pavanyewale/manmokale-backend` and
-   `manmokale-web` (Flutter web, pointed at `https://manmokale.zshala.com`), then bumps the
+   `manmokale-web` (Flutter web, pointed at `https://preetoo.com`), then bumps the
    image tags in `k8s/` and commits.
 2. ArgoCD (Application `manmokale`, namespace `manmokale`) syncs `k8s/`: Postgres, backend,
    web, and the Ingress with a Let's Encrypt cert.
