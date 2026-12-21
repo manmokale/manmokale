@@ -367,8 +367,7 @@ class _PersonCard extends StatelessWidget {
                               Text(
                                 ', ${p.age}',
                                 style: text.titleMedium?.copyWith(
-                                  color: AppColors.muted,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w700,
                                 ),
                               ),
                           ],
