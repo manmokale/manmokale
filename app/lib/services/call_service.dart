@@ -155,9 +155,12 @@ class CallService extends ChangeNotifier {
   int lowBalanceWarnedAt = 0;
 
   /// Seconds of talk left on my money (payer of a paid call), or null.
-  int? get secondsLeft {
+  /// [wallet] is my current balance from WalletService, which also sees
+  /// deposits made during the call; [balance] here only changes with each
+  /// minute's charge.
+  int? secondsLeft([int? wallet]) {
     if (!iPay || rate == 0 || paidUntil == null) return null;
-    final extra = balance ~/ rate * 60;
+    final extra = (wallet ?? balance) ~/ rate * 60;
     return paidUntil!.difference(DateTime.now()).inSeconds + extra;
   }
 

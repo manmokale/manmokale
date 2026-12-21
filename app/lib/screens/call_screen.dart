@@ -1923,7 +1923,8 @@ class _PaidMeterState extends State<_PaidMeter> {
   Widget build(BuildContext context) {
     final calls = widget.calls, i18n = widget.i18n;
     final wallet = context.watch<WalletService>();
-    final left = calls.secondsLeft;
+    // The wallet's balance: a deposit during the call counts at once.
+    final left = calls.secondsLeft(wallet.balance);
     final started = calls.startedAt;
     final elapsed = started == null
         ? 0
@@ -1979,6 +1980,11 @@ class _PaidMeterState extends State<_PaidMeter> {
               style: style,
             ),
           ]);
+      } else if (calls.lowBalanceWarnedAt != 0) {
+        // Topped up past the warning time: drop the warning, and warn
+        // afresh if the money runs low again.
+        calls.lowBalanceWarnedAt = 0;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _closeWarning());
       }
     } else {
       parts.addAll([
