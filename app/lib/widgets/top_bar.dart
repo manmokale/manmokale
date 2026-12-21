@@ -89,7 +89,6 @@ class TopBar extends StatelessWidget {
                           GradientAvatar(
                             name: me.displayName,
                             size: 48,
-                            ring: tab == AppTab.profile,
                             imageUrl: me.avatarUrl,
                           ),
                           const SizedBox(width: 12),
