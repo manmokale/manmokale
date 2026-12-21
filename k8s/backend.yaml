@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: ghcr.io/manmokale/manmokale-backend:pilot-03ac199
+          image: ghcr.io/manmokale/manmokale-backend:pilot-92d70d2
           imagePullPolicy: Always
           envFrom:
             # APP_ENV, DATABASE_URL, JWT_SECRET, OTP_DEV_MODE, CORS_ORIGINS, ...
