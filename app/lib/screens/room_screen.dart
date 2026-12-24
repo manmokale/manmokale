@@ -113,6 +113,39 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
+  /// Everyone listening, in a sheet (from the strip's "+N").
+  Future<void> _allListeners(List<RoomPerson> people, String me) async {
+    final i18n = context.read<I18n>();
+    final pick = await showModalBottomSheet<RoomPerson>(
+      context: context,
+      backgroundColor: AppColors.night,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            children: [
+              _SectionTitle('${i18n.t('room_listeners')} · ${people.length}'),
+              _Grid(
+                size: 56,
+                people: people,
+                speaking: const {},
+                me: me,
+                onTap: (p) => Navigator.pop(ctx, p),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (pick != null && mounted) await _personMenu(pick, me);
+  }
+
   Future<RoomPerson?> _pickSpeaker(List<RoomPerson> people) {
     final i18n = context.read<I18n>();
     return showModalBottomSheet<RoomPerson>(
@@ -415,16 +448,17 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
     ];
 
-    final listenersTitle = _SectionTitle(
-      '${i18n.t('room_listeners')} · ${listeners.length}',
-    );
-    final listenersGrid = _Grid(
-      size: 56,
-      people: listeners,
-      speaking: const {},
-      me: me,
-      onTap: (p) => _personMenu(p, me),
-    );
+    // Listeners: one row under the stage, as many as fit; the rest behind
+    // a "+N" that opens them all.
+    final strip = listeners.isEmpty
+        ? null
+        : _ListenerStrip(
+            people: listeners,
+            title: '${i18n.t('room_listeners')} · ${listeners.length}',
+            me: me,
+            onTap: (p) => _personMenu(p, me),
+            onMore: () => _allListeners(listeners, me),
+          );
 
     // Mic, camera, hand.
     final buttons = <Widget>[
@@ -553,7 +587,7 @@ class _RoomScreenState extends State<RoomScreen> {
                             ),
                             child: Padding(
                               padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                              child: Row(
+                              child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Expanded(
@@ -564,19 +598,20 @@ class _RoomScreenState extends State<RoomScreen> {
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(width: 16),
-                                  SizedBox(
-                                    width: 320,
-                                    child: _Panel(
-                                      child: ListView(
-                                        padding: const EdgeInsets.all(16),
-                                        children: [
-                                          listenersTitle,
-                                          listenersGrid,
-                                        ],
+                                  if (strip != null) ...[
+                                    const SizedBox(height: 12),
+                                    _Panel(
+                                      child: Padding(
+                                        padding: const EdgeInsets.fromLTRB(
+                                          16,
+                                          12,
+                                          16,
+                                          12,
+                                        ),
+                                        child: strip,
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ],
                               ),
                             ),
@@ -633,16 +668,14 @@ class _RoomScreenState extends State<RoomScreen> {
                       Expanded(
                         child: ListView(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          children: [
-                            ...stage,
-                            if (listeners.isNotEmpty) ...[
-                              const SizedBox(height: 20),
-                              listenersTitle,
-                              listenersGrid,
-                            ],
-                          ],
+                          children: stage,
                         ),
                       ),
+                      if (strip != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                          child: strip,
+                        ),
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                         child: cheer,
@@ -684,6 +717,139 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
     );
   }
+}
+
+/// Listeners in one row: as many as fit the width, then "+N".
+class _ListenerStrip extends StatelessWidget {
+  const _ListenerStrip({
+    required this.people,
+    required this.title,
+    required this.me,
+    required this.onTap,
+    required this.onMore,
+  });
+  final List<RoomPerson> people;
+  final String title;
+  final String me;
+  final ValueChanged<RoomPerson> onTap;
+  final VoidCallback onMore;
+
+  static const _avatar = 44.0;
+  static const _item = 60.0;
+  static const _gap = 6.0;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _SectionTitle(title),
+      LayoutBuilder(
+        builder: (context, c) {
+          final fit = ((c.maxWidth + _gap) / (_item + _gap)).floor().clamp(
+            1,
+            1000,
+          );
+          // Everyone fits, or keep the last slot for "+N".
+          final shown = people.length <= fit ? people.length : fit - 1;
+          final more = people.length - shown;
+          return Row(
+            children: [
+              for (final p in people.take(shown)) ...[
+                _ListenerChip(
+                  person: p,
+                  mine: p.id == me,
+                  onTap: () => onTap(p),
+                ),
+                const SizedBox(width: _gap),
+              ],
+              if (more > 0)
+                SizedBox(
+                  width: _item,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: onMore,
+                    child: Column(
+                      children: [
+                        Container(
+                          width: _avatar,
+                          height: _avatar,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.12),
+                          ),
+                          child: Text(
+                            '+$more',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(' ', style: TextStyle(fontSize: 11)),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _ListenerChip extends StatelessWidget {
+  const _ListenerChip({
+    required this.person,
+    required this.mine,
+    required this.onTap,
+  });
+  final RoomPerson person;
+  final bool mine;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: _ListenerStrip._item,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: Column(
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            children: [
+              GradientAvatar(
+                name: person.name,
+                size: _ListenerStrip._avatar,
+                imageUrl: person.avatarUrl,
+              ),
+              if (person.handRaised)
+                const Positioned(
+                  right: -4,
+                  top: -4,
+                  child: Text('✋', style: TextStyle(fontSize: 16)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            mine ? '${person.name} •' : person.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Title extends StatelessWidget {
