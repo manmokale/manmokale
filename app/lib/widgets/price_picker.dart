@@ -14,7 +14,12 @@ class PricePicker extends StatelessWidget {
     required this.value,
     required this.onChanged,
     this.hint,
+    this.showFree = true,
+    this.lock = true,
   });
+
+  /// Offer Free (0) first; mark prices with a lock.
+  final bool showFree, lock;
   final String title, freeLabel;
   final String? hint;
   final List<int> prices;
@@ -38,9 +43,11 @@ class PricePicker extends StatelessWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final p in [0, ...prices])
+            for (final p in [if (showFree) 0, ...prices])
               ChoiceChip(
-                label: Text(p == 0 ? freeLabel : '🔒 ${format(p)}'),
+                label: Text(
+                  p == 0 ? freeLabel : (lock ? '🔒 ${format(p)}' : format(p)),
+                ),
                 materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 selected: value == p,
                 onSelected: (_) => onChanged(p),

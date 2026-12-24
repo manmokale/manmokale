@@ -24,6 +24,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/rooms"
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
 	"github.com/pavanyewale/manmokale/backend/internal/social"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
@@ -190,6 +191,15 @@ func run(cfgPath string) error {
 		go socialSvc.RunStoryExpiry(ctx, store)
 	}
 	walletH := &wallet.Handler{Svc: wallets, Ledger: ledger}
+	roomSvc := &rooms.Service{Pool: pool, Wallet: wallets, Notify: hub, AvatarBase: store.PublicBase(), Cfg: cfg.Rooms}
+	if cfg.LiveKit.URL != "" {
+		roomSvc.LK = &rooms.LiveKit{URL: cfg.LiveKit.URL, APIURL: cfg.LiveKit.APIURL,
+			APIKey: cfg.LiveKit.APIKey, APISecret: cfg.LiveKit.APISecret}
+		go roomSvc.Run(ctx)
+	} else {
+		slog.Info("livekit not configured: rooms are off")
+	}
+	roomH := &rooms.Handler{Svc: roomSvc}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP, middleware.Recoverer, httpx.CORS(cfg.Server.CORSOrigins))
@@ -237,6 +247,15 @@ func run(cfgPath string) error {
 			r.Delete("/me/stories/{id}", storyH.Delete)
 			r.Post("/stories/{id}/seen", storyH.Seen)
 			r.Post("/stories/{id}/unlock", storyH.Unlock)
+			r.Get("/rooms", roomH.List)
+			r.Post("/rooms", roomH.Create)
+			r.With(roomH.IDs).Get("/rooms/{id}", roomH.Get)
+			r.With(roomH.IDs).Post("/rooms/{id}/join", roomH.Join)
+			r.With(roomH.IDs).Post("/rooms/{id}/leave", roomH.Leave)
+			r.With(roomH.IDs).Post("/rooms/{id}/end", roomH.End)
+			r.With(roomH.IDs).Post("/rooms/{id}/hand", roomH.Hand)
+			r.With(roomH.IDs).Post("/rooms/{id}/members/{user}/role", roomH.Role)
+			r.With(roomH.IDs).Post("/rooms/{id}/members/{user}/kick", roomH.Kick)
 			r.Get("/me/stats", userH.GetStats)
 			r.Post("/me/avatar", userH.UploadAvatar)
 			r.Delete("/me/avatar", userH.DeleteAvatar)

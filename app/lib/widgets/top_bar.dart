@@ -48,7 +48,7 @@ class Frame extends StatelessWidget {
   );
 }
 
-enum AppTab { home, friends, wallet, profile }
+enum AppTab { home, rooms, friends, wallet, profile }
 
 /// The bar on top of every main page: me on the left; on wide screens the
 /// page buttons on the right, then the balance and the menu.
@@ -124,6 +124,13 @@ class TopBar extends StatelessWidget {
                 label: i18n.t('nav_home'),
                 selected: tab == AppTab.home,
                 onTap: () => onTab(AppTab.home),
+              ),
+              const SizedBox(width: 8),
+              _NavButton(
+                icon: Icons.podcasts_rounded,
+                label: i18n.t('nav_rooms'),
+                selected: tab == AppTab.rooms,
+                onTap: () => onTab(AppTab.rooms),
               ),
               const SizedBox(width: 8),
               _NavButton(

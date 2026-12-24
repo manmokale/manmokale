@@ -11,6 +11,7 @@ import 'services/call_service.dart';
 import 'services/friends.dart';
 import 'services/i18n.dart';
 import 'services/presence.dart';
+import 'services/rooms.dart';
 import 'services/realtime.dart';
 import 'services/session.dart';
 import 'services/sounds.dart';
@@ -51,6 +52,11 @@ Future<void> main() async {
         ),
         ChangeNotifierProvider(
           create: (_) => FriendsService(api, realtime),
+          lazy: false,
+        ),
+        // Not lazy: room events must be heard as soon as the socket connects.
+        ChangeNotifierProvider(
+          create: (_) => RoomsService(api, realtime),
           lazy: false,
         ),
       ],

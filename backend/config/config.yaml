@@ -133,6 +133,26 @@ wallet:
     platform_cut_bps: 3000   # platform keeps 30%, the sender gets 70%
     prices: [1000, 2000, 5000, 10000, 20000, 50000]   # 20 40 100 200 400 1,000 coins
 
+# Rooms: anyone hosts a live audio room; others join to listen and the host
+# lets them speak. Entry is free, a one-time fee (a paid-media price) or a
+# per-minute fee (a talk rate); the host earns it minus the talk cut.
+rooms:
+  enabled: true
+  max_speakers: 8        # the host included
+  max_members: 100       # in a room at once
+  host_grace: 60s        # the host may drop this long before the room ends
+  tick: 5s               # presence and per-minute fees are checked this often
+
+# LiveKit carries the rooms' audio. An empty url turns rooms off.
+# Usually set by env: LIVEKIT_URL (what the app connects to, wss://...),
+# LIVEKIT_API_URL (what the backend calls; empty = from url),
+# LIVEKIT_API_KEY, LIVEKIT_API_SECRET (32+ characters).
+livekit:
+  url: ""
+  api_url: ""
+  api_key: ""
+  api_secret: ""
+
 # Profile photos: any S3-compatible bucket (MinIO). Empty endpoint = disabled.
 # Usually set by env: S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET,
 # S3_PUBLIC_URL, S3_USE_SSL, S3_CREATE_BUCKET (dev only).

@@ -40,7 +40,25 @@ services:
       S3_BUCKET: ${S3_BUCKET:-manmokale-avatars}
       S3_PUBLIC_URL: ${S3_PUBLIC_URL:-http://localhost:${MINIO_PORT:-9010}}
       S3_CREATE_BUCKET: ${S3_CREATE_BUCKET:-true}
+      # Rooms: the app connects to LIVEKIT_URL, the backend calls LiveKit inside compose.
+      LIVEKIT_URL: ${LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-dev-livekit-secret-change-me-0123456789}
     ports: ["${BACKEND_PORT:-8080}:8080"]   # host port; change if taken
+
+  # LiveKit: carries the audio of rooms. 7880 = signalling (WebSocket + API),
+  # 7881/tcp and 7882/udp = media. LIVEKIT_NODE_IP is the address phones and
+  # browsers reach it at (127.0.0.1 for a browser on this machine; this
+  # machine's LAN IP for a phone).
+  livekit:
+    image: livekit/livekit-server:v1.9
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-dev-livekit-secret-change-me-0123456789}"
+    volumes: ["./livekit.yaml:/etc/livekit.yaml:ro"]
+    ports: ["7880:7880", "7881:7881", "7882:7882/udp"]
 
   # S3-compatible storage for profile pictures (the backend creates the
   # bucket on start because S3_CREATE_BUCKET is on).

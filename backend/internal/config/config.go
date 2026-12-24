@@ -12,6 +12,7 @@ import (
 
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/rooms"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
@@ -70,9 +71,21 @@ type Config struct {
 	// Wallet: top-ups through a payment gateway and paid gifts in calls.
 	Wallet wallet.Config `yaml:"wallet"`
 
+	// Rooms: live audio rooms; the audio goes through LiveKit.
+	Rooms   rooms.Config `yaml:"rooms"`
+	LiveKit LiveKit      `yaml:"livekit"`
+
 	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
 	// Empty endpoint = uploads disabled.
 	Storage Storage `yaml:"storage"`
+}
+
+// LiveKit is the media server for rooms. An empty URL turns rooms off.
+type LiveKit struct {
+	URL       string `yaml:"url"`     // what the app connects to (ws:// or wss://)
+	APIURL    string `yaml:"api_url"` // what the backend calls; empty = from URL
+	APIKey    string `yaml:"api_key"`
+	APISecret string `yaml:"api_secret"`
 }
 
 type Storage struct {
@@ -168,6 +181,17 @@ func (c *Config) applyEnv() {
 	if v := os.Getenv("S3_USE_SSL"); v != "" {
 		c.Storage.UseSSL, _ = strconv.ParseBool(v)
 	}
+	for env, dst := range map[string]*string{
+		"LIVEKIT_URL": &c.LiveKit.URL, "LIVEKIT_API_URL": &c.LiveKit.APIURL,
+		"LIVEKIT_API_KEY": &c.LiveKit.APIKey, "LIVEKIT_API_SECRET": &c.LiveKit.APISecret,
+	} {
+		if v := os.Getenv(env); v != "" {
+			*dst = v
+		}
+	}
+	if v := os.Getenv("ROOMS_ENABLED"); v != "" {
+		c.Rooms.Enabled, _ = strconv.ParseBool(v)
+	}
 	if v := os.Getenv("TURN_URL"); v != "" {
 		c.Calls.ICEServers = append(c.Calls.ICEServers, ICEServer{
 			URLs:       []string{v},
@@ -195,6 +219,19 @@ func (c *Config) validate() error {
 		c.Storage.MaxMediaBytes = 50 << 20
 	}
 	c.Storage.PublicURL = strings.TrimRight(c.Storage.PublicURL, "/")
+	if c.LiveKit.URL != "" && (c.LiveKit.APIKey == "" || len(c.LiveKit.APISecret) < 32) {
+		return fmt.Errorf("livekit: api_key and an api_secret of 32+ characters are required with a url")
+	}
+	if r := &c.Rooms; true {
+		r.MaxSpeakers = max(r.MaxSpeakers, 2)
+		r.MaxMembers = max(r.MaxMembers, r.MaxSpeakers)
+		if r.HostGrace <= 0 {
+			r.HostGrace = time.Minute
+		}
+		if r.Tick <= 0 {
+			r.Tick = 5 * time.Second
+		}
+	}
 	if c.Calls.LongCallSeconds <= 0 {
 		c.Calls.LongCallSeconds = 600
 	}

@@ -1,0 +1,166 @@
+package rooms
+
+import (
+	"errors"
+	"net/http"
+	"regexp"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/pavanyewale/manmokale/backend/internal/httpx"
+	"github.com/pavanyewale/manmokale/backend/internal/wallet"
+)
+
+// Handler serves /v1/rooms.
+type Handler struct{ Svc *Service }
+
+func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
+	for _, e := range []struct {
+		err    error
+		status int
+		msg    string
+	}{
+		{ErrDisabled, http.StatusServiceUnavailable, "rooms are not available right now"},
+		{ErrNotFound, http.StatusNotFound, "no such room"},
+		{ErrEnded, http.StatusGone, "this room has ended"},
+		{ErrFull, http.StatusConflict, "this room is full"},
+		{ErrBanned, http.StatusForbidden, "you were removed from this room"},
+		{ErrFeeChanged, http.StatusConflict, "the room's fee has changed"},
+		{ErrAlreadyHosting, http.StatusConflict, "you are already hosting a room"},
+		{ErrTooManySpeakers, http.StatusConflict, "this room has as many speakers as it can"},
+		{ErrNotHost, http.StatusForbidden, "only the host can do this"},
+		{ErrNotMember, http.StatusNotFound, "they aren't in this room"},
+		{ErrBadTitle, http.StatusBadRequest, "give the room a name"},
+		{ErrBadPrice, http.StatusBadRequest, "that price can't be used"},
+	} {
+		if errors.Is(err, e.err) {
+			httpx.Error(w, e.status, e.err.Error(), e.msg)
+			return
+		}
+	}
+	switch {
+	case errors.Is(err, wallet.ErrInsufficientFunds):
+		httpx.Error(w, http.StatusPaymentRequired, "insufficient_balance", "not enough balance")
+	case errors.Is(err, wallet.ErrDisabled):
+		httpx.Error(w, http.StatusServiceUnavailable, "wallet_disabled", "payments are off")
+	default:
+		httpx.Internal(w, r, err)
+	}
+}
+
+// List: GET /v1/rooms
+func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
+	out, err := h.Svc.List(r.Context())
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"rooms": out})
+}
+
+// Create: POST /v1/rooms {title, fee_kind: free|once|minute, fee}
+func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Title   string `json:"title"`
+		FeeKind string `json:"fee_kind"`
+		Fee     int64  `json:"fee"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	out, err := h.Svc.Create(r.Context(), httpx.UserID(r.Context()), req.Title, req.FeeKind, req.Fee)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, out)
+}
+
+// Get: GET /v1/rooms/{id}
+func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
+	out, err := h.Svc.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+// Join: POST /v1/rooms/{id}/join {fee}: fee is the fee the app showed (0 for
+// a free room); a different fee now charges nothing (fee_changed).
+func (h *Handler) Join(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Fee int64 `json:"fee"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	out, err := h.Svc.Join(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Fee)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) done(w http.ResponseWriter, r *http.Request, err error) {
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Leave: POST /v1/rooms/{id}/leave (the host leaving ends the room)
+func (h *Handler) Leave(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.Leave(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id")))
+}
+
+// End: POST /v1/rooms/{id}/end (host)
+func (h *Handler) End(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.End(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id")))
+}
+
+// Hand: POST /v1/rooms/{id}/hand {up}
+func (h *Handler) Hand(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Up bool `json:"up"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	h.done(w, r, h.Svc.RaiseHand(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Up))
+}
+
+// Role: POST /v1/rooms/{id}/members/{user}/role {role: speaker|listener}
+func (h *Handler) Role(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Role string `json:"role"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	h.done(w, r, h.Svc.SetRole(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"),
+		chi.URLParam(r, "user"), req.Role))
+}
+
+// Kick: POST /v1/rooms/{id}/members/{user}/kick (host)
+func (h *Handler) Kick(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.Kick(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user")))
+}
+
+var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+
+// IDs answers 404 for a room or user id that isn't a UUID, before anything
+// reaches the database.
+func (h *Handler) IDs(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, k := range []string{"id", "user"} {
+			if v := chi.URLParam(r, k); v != "" && !uuidRe.MatchString(v) {
+				h.fail(w, r, map[string]error{"id": ErrNotFound, "user": ErrNotMember}[k])
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}

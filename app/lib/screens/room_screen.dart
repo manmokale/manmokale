@@ -1,0 +1,484 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../services/i18n.dart';
+import '../services/rooms.dart';
+import '../services/session.dart';
+import '../services/wallet.dart';
+import '../theme.dart';
+import '../widgets/confirm.dart';
+import '../widgets/fancy.dart';
+import 'rooms_screen.dart' show feeLabel;
+
+/// Inside the room I'm in: speakers on top (a glow while they talk), then
+/// listeners; mute / raise hand / leave at the bottom. The host taps someone
+/// to let them speak, move them back, or remove them.
+class RoomScreen extends StatefulWidget {
+  const RoomScreen({super.key});
+
+  @override
+  State<RoomScreen> createState() => _RoomScreenState();
+}
+
+class _RoomScreenState extends State<RoomScreen> {
+  late final RoomsService _rooms = context.read<RoomsService>();
+  String _lastRole = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _lastRole = _rooms.role;
+    _rooms.addListener(_changed);
+  }
+
+  @override
+  void dispose() {
+    _rooms.removeListener(_changed);
+    super.dispose();
+  }
+
+  /// Out of the room (ended, removed, connection): close with the reason.
+  /// Made a speaker: say so.
+  void _changed() {
+    if (!mounted) return;
+    final i18n = context.read<I18n>();
+    if (!_rooms.inRoom) {
+      final why = _rooms.exitReason;
+      _rooms.exitReason = null;
+      if (why != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(i18n.t('room_exit_$why'))));
+      }
+      if (why == 'no_money') context.read<WalletService>().refresh();
+      Navigator.of(context).maybePop();
+      return;
+    }
+    if (_rooms.role != _lastRole) {
+      if (_rooms.role == 'speaker') {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(i18n.t('room_you_speak'))));
+      }
+      _lastRole = _rooms.role;
+    }
+  }
+
+  Future<void> _run(Future<void> Function() f) async {
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await f();
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
+
+  Future<void> _leave() async {
+    final i18n = context.read<I18n>();
+    if (_rooms.role == 'host' &&
+        !await confirm(
+          context,
+          i18n.t('room_leave_host_confirm'),
+          action: i18n.t('room_leave'),
+          keepKey: 'cancel',
+        )) {
+      return;
+    }
+    await _rooms.leave();
+  }
+
+  Future<void> _end() async {
+    final i18n = context.read<I18n>();
+    if (!await confirm(
+      context,
+      i18n.t('room_end_confirm'),
+      action: i18n.t('room_end'),
+      keepKey: 'cancel',
+    )) {
+      return;
+    }
+    await _run(_rooms.end);
+  }
+
+  /// The host's choices for someone in the room (or mine, as a speaker).
+  Future<void> _personMenu(RoomPerson p, String me) async {
+    final i18n = context.read<I18n>();
+    final host = _rooms.role == 'host';
+    final self = p.id == me;
+    final options = <(String, IconData, String)>[
+      if (host && !self && p.role == 'listener')
+        ('speaker', Icons.mic_rounded, 'room_make_speaker'),
+      if (host && !self && p.role == 'speaker')
+        ('listener', Icons.mic_off_rounded, 'room_make_listener'),
+      if (self && p.role == 'speaker')
+        ('step_down', Icons.mic_off_rounded, 'room_step_down'),
+      if (host && !self) ('kick', Icons.person_remove_rounded, 'room_kick'),
+    ];
+    if (options.isEmpty) return;
+    final pick = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: GradientAvatar(
+                name: p.name,
+                size: 40,
+                imageUrl: p.avatarUrl,
+              ),
+              title: Text(
+                p.name,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            const Divider(height: 1),
+            for (final (v, icon, label) in options)
+              ListTile(
+                leading: Icon(
+                  icon,
+                  color: v == 'kick' ? AppColors.rose : AppColors.violet,
+                ),
+                title: Text(i18n.t(label)),
+                onTap: () => Navigator.pop(ctx, v),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (pick == null || !mounted) return;
+    switch (pick) {
+      case 'speaker' || 'listener':
+        await _run(() => _rooms.setRole(p.id, pick));
+      case 'step_down':
+        await _run(() => _rooms.setRole(me, 'listener'));
+      case 'kick':
+        if (await confirm(
+          context,
+          i18n.t('room_kick_confirm', {'name': p.name}),
+          action: i18n.t('room_kick'),
+          keepKey: 'cancel',
+        )) {
+          await _run(() => _rooms.kick(p.id));
+        }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    final rooms = context.watch<RoomsService>();
+    final wallet = context.watch<WalletService>();
+    final me = context.read<Session>().me!.id;
+    final room = rooms.current;
+    if (room == null) return const Scaffold(backgroundColor: AppColors.night);
+    final members = room.members;
+    final speakers = members.where((m) => m.canSpeak).toList();
+    final listeners = members.where((m) => !m.canSpeak).toList();
+    final mine = members.where((m) => m.id == me).firstOrNull;
+    final text = Theme.of(context).textTheme;
+    return Scaffold(
+      backgroundColor: AppColors.night,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        title: Text(
+          room.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        actions: [
+          if (rooms.role == 'host')
+            TextButton(
+              onPressed: _end,
+              child: Text(
+                i18n.t('room_end'),
+                style: const TextStyle(color: AppColors.rose),
+              ),
+            ),
+        ],
+      ),
+      body: Column(
+        children: [
+          // Fee and head count.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(
+              children: [
+                if (room.fee > 0) ...[
+                  const CoinIcon(size: 16),
+                  const SizedBox(width: 4),
+                ],
+                Text(
+                  feeLabel(i18n, wallet, room.feeKind, room.fee),
+                  style: const TextStyle(
+                    color: Color(0xFFFFC94D),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                const Icon(
+                  Icons.headphones_rounded,
+                  size: 16,
+                  color: Colors.white60,
+                ),
+                const SizedBox(width: 4),
+                Text(
+                  i18n.t('room_in', {'n': '${members.length}'}),
+                  style: const TextStyle(color: Colors.white60),
+                ),
+              ],
+            ),
+          ),
+          if (rooms.connecting) const LinearProgressIndicator(minHeight: 2),
+          if (rooms.needsTapForAudio)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: FilledButton.icon(
+                onPressed: rooms.startAudio,
+                icon: const Icon(Icons.volume_up_rounded),
+                label: Text(i18n.t('room_tap_audio')),
+              ),
+            ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              children: [
+                _SectionTitle(i18n.t('room_speakers')),
+                _Grid(
+                  size: 72,
+                  people: speakers,
+                  speaking: rooms.speaking,
+                  me: me,
+                  onTap: (p) => _personMenu(p, me),
+                ),
+                if (listeners.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  _SectionTitle(
+                    '${i18n.t('room_listeners')} · ${listeners.length}',
+                  ),
+                  _Grid(
+                    size: 56,
+                    people: listeners,
+                    speaking: const {},
+                    me: me,
+                    onTap: (p) => _personMenu(p, me),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          // Mic / hand / leave.
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                        minimumSize: const Size(0, 52),
+                      ),
+                      onPressed: _leave,
+                      icon: const Icon(Icons.logout_rounded),
+                      label: Text(i18n.t('room_leave')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  if (rooms.canSpeak)
+                    _RoundButton(
+                      icon: rooms.micOn
+                          ? Icons.mic_rounded
+                          : Icons.mic_off_rounded,
+                      label: i18n.t(rooms.micOn ? 'room_mute' : 'room_unmute'),
+                      active: rooms.micOn,
+                      onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
+                    )
+                  else
+                    _RoundButton(
+                      icon: Icons.back_hand_rounded,
+                      label: i18n.t(
+                        mine?.handRaised == true
+                            ? 'room_lower_hand'
+                            : 'room_raise_hand',
+                      ),
+                      active: mine?.handRaised == true,
+                      onTap: () => _run(
+                        () => rooms.raiseHand(!(mine?.handRaised ?? false)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (rooms.connecting)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                i18n.t('room_connecting'),
+                style: text.bodySmall?.copyWith(color: Colors.white54),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 4, bottom: 12),
+    child: Text(
+      text,
+      style: const TextStyle(
+        color: Colors.white70,
+        fontWeight: FontWeight.w700,
+        fontSize: 13,
+        letterSpacing: 0.4,
+      ),
+    ),
+  );
+}
+
+/// People as avatars with names: a glow round whoever is talking, a crown
+/// on the host, a hand on raised hands.
+class _Grid extends StatelessWidget {
+  const _Grid({
+    required this.size,
+    required this.people,
+    required this.speaking,
+    required this.me,
+    required this.onTap,
+  });
+  final double size;
+  final List<RoomPerson> people;
+  final Set<String> speaking;
+  final String me;
+  final ValueChanged<RoomPerson> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final i18n = context.watch<I18n>();
+    return Wrap(
+      spacing: 12,
+      runSpacing: 16,
+      children: [
+        for (final p in people)
+          SizedBox(
+            width: size + 20,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => onTap(p),
+              child: Column(
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: speaking.contains(p.id)
+                                ? AppColors.mint
+                                : Colors.transparent,
+                            width: 3,
+                          ),
+                          boxShadow: speaking.contains(p.id)
+                              ? [
+                                  BoxShadow(
+                                    color: AppColors.mint.withValues(
+                                      alpha: 0.5,
+                                    ),
+                                    blurRadius: 14,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: GradientAvatar(
+                          name: p.name,
+                          size: size,
+                          imageUrl: p.avatarUrl,
+                        ),
+                      ),
+                      if (p.handRaised)
+                        const Positioned(
+                          right: -2,
+                          top: -2,
+                          child: Text('✋', style: TextStyle(fontSize: 20)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    p.id == me ? '${p.name} •' : p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 13,
+                    ),
+                  ),
+                  if (p.isHost)
+                    Text(
+                      i18n.t('room_host'),
+                      style: const TextStyle(
+                        color: Color(0xFFFFC94D),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _RoundButton extends StatelessWidget {
+  const _RoundButton({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: label,
+    child: Material(
+      color: active ? AppColors.mint : Colors.white.withValues(alpha: 0.12),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 56,
+          height: 56,
+          child: Icon(icon, color: active ? AppColors.night : Colors.white),
+        ),
+      ),
+    ),
+  );
+}
