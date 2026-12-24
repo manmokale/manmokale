@@ -21,12 +21,12 @@ func TestPayouts(t *testing.T) {
 	defer girl.ws.CloseNow()
 	befriend(t, boy, girl)
 
-	// A ₹499 chat gift: she earns ₹349.30 (70%) into her earnings wallet.
+	// A 1,000-coin (₹500) chat gift: she earns 700 coins (₹350, 70%) into her earnings wallet.
 	topup(t, boy, 50000)
 	if c := call(t, "POST", "/v1/chats/"+girl.id+"/gifts", boy.token, map[string]any{"gift_id": "watch"}, nil); c != http.StatusCreated {
 		t.Fatalf("gift: %d", c)
 	}
-	const earned = 34930
+	const earned = 35000
 	if e, d := earnings(t, girl), balance(t, girl); e != earned || d != 0 {
 		t.Fatalf("girl earnings %d deposit %d, want %d and 0", e, d, earned)
 	}
@@ -56,6 +56,9 @@ func TestPayouts(t *testing.T) {
 	}
 	if c, _ := withdraw(5000, "girl@okbank"); c != http.StatusBadRequest {
 		t.Fatalf("below the minimum: %d", c)
+	}
+	if c, _ := withdraw(20025, "girl@okbank"); c != http.StatusBadRequest {
+		t.Fatalf("part of a coin: %d", c)
 	}
 	if c, _ := withdraw(40000, "girl@okbank"); c != http.StatusPaymentRequired {
 		t.Fatalf("more than earned: %d", c)

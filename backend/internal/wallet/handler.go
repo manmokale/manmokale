@@ -49,6 +49,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"enabled": c.Enabled, "balance": bal, "earnings": earnings, "currency": c.Currency,
+		"paise_per_coin": PaisePerCoin,
 		"topup_amounts": c.TopupAmounts, "min_topup": c.MinTopup, "max_topup": c.MaxTopup,
 		"provider": provider, "test_mode": provider == "dummy",
 		"gifts_enabled": c.Enabled && c.Gifts.Enabled, "gifts": gifts,

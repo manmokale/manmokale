@@ -185,7 +185,7 @@ class _WalletScreenState extends State<WalletScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                i18n.t('choose_amount'),
+                '${i18n.t('choose_amount')} · ${i18n.t('coin_rate')}',
                 style: text.bodyMedium?.copyWith(color: AppColors.muted),
               ),
               const SizedBox(height: 14),
@@ -202,7 +202,8 @@ class _WalletScreenState extends State<WalletScreen> {
                         SizedBox(
                           width: w,
                           child: _AmountTile(
-                            label: wallet.format(a),
+                            label: wallet.coinNumber(a),
+                            sub: wallet.formatRupees(a),
                             selected: a == picked,
                             onTap: () => setState(() => _amount = a),
                           ),
@@ -215,7 +216,10 @@ class _WalletScreenState extends State<WalletScreen> {
               GradientButton(
                 label: picked == null
                     ? i18n.t('add_money')
-                    : '${i18n.t('add_money')} · ${wallet.format(picked)}',
+                    : i18n.t('buy_coins_pay', {
+                        'coins': wallet.format(picked),
+                        'rupees': wallet.formatRupees(picked),
+                      }),
                 icon: Icons.add_card_rounded,
                 loading: _paying,
                 onPressed: picked == null ? null : () => _add(picked),
@@ -438,12 +442,19 @@ class _BalanceCard extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerLeft,
-                        child: Text(
-                          value,
-                          style: text.displaySmall?.copyWith(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CoinIcon(size: 34),
+                            const SizedBox(width: 8),
+                            Text(
+                              value,
+                              style: text.displaySmall?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -522,7 +533,10 @@ class _PayoutRowState extends State<_PayoutRow> {
                 Row(
                   children: [
                     Text(
-                      widget.w.format(p.amount),
+                      widget.i18n.t('payout_amount', {
+                        'coins': widget.w.format(p.amount),
+                        'rupees': widget.w.formatRupees(p.amount),
+                      }),
                       style: text.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -603,10 +617,10 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
     super.dispose();
   }
 
-  /// The amount typed, in paise (whole rupees only), or null.
-  int? get _paise {
+  /// The coins typed, in paise, or null.
+  int? _paise(WalletService w) {
     final r = int.tryParse(_amount.text.trim());
-    return r == null ? null : r * 100;
+    return r == null ? null : r * w.paisePerCoin;
   }
 
   Future<void> _submit() async {
@@ -614,7 +628,7 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
     final wallet = context.read<WalletService>();
     final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
-    final amount = _paise;
+    final amount = _paise(wallet);
     final upi = _upi.text.trim();
     String? error;
     if (amount == null || amount < wallet.minPayout) {
@@ -681,13 +695,20 @@ class _WithdrawSheetState extends State<_WithdrawSheet> {
               autofocus: true,
               keyboardType: TextInputType.number,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
                 labelText: i18n.t('withdraw_amount'),
                 border: const OutlineInputBorder(),
+                // What reaches their UPI, in rupees.
+                helperText: _paise(wallet) == null
+                    ? i18n.t('coin_rate')
+                    : i18n.t('withdraw_receive', {
+                        'rupees': wallet.formatRupees(_paise(wallet)!),
+                      }),
                 suffixIcon: TextButton(
-                  // Everything, in whole rupees.
+                  // Everything, in whole coins.
                   onPressed: () => setState(
-                    () => _amount.text = '${wallet.earnings ~/ 100}',
+                    () => _amount.text = '${wallet.coins(wallet.earnings)}',
                   ),
                   child: const Text('MAX'),
                 ),
@@ -753,10 +774,11 @@ class _Panel extends StatelessWidget {
 class _AmountTile extends StatelessWidget {
   const _AmountTile({
     required this.label,
+    required this.sub,
     required this.selected,
     required this.onTap,
   });
-  final String label;
+  final String label, sub;
   final bool selected;
   final VoidCallback onTap;
 
@@ -779,15 +801,34 @@ class _AmountTile extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: selected ? AppColors.violet : AppColors.ink,
-            ),
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            children: [
+              // The coins, big; what they cost, small.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CoinIcon(size: 18),
+                    const SizedBox(width: 4),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? AppColors.violet : AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                sub,
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ],
           ),
         ),
       ),

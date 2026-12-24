@@ -71,6 +71,13 @@ class WalletService extends ChangeNotifier {
   /// The UPI id of my last withdrawal, to fill in the next one.
   String get lastUpi => payouts.firstOrNull?.upi ?? '';
   String currency = 'INR';
+
+  /// Amounts are paise on the server; people see coins (2 to a rupee).
+  int paisePerCoin = 50;
+
+  /// "20 coins" in the app's language: set at start-up from I18n.
+  String Function(String number, int count) coinLabel = (n, c) =>
+      c == 1 ? '1 coin' : '$n coins';
   List<int> topupAmounts = [];
   int minTopup = 0, maxTopup = 0;
   List<GiftItem> gifts = [];
@@ -120,6 +127,7 @@ class WalletService extends ChangeNotifier {
         Payout(Map<String, dynamic>.from(p)),
     ];
     currency = d['currency'] ?? 'INR';
+    paisePerCoin = (d['paise_per_coin'] as num?)?.toInt() ?? 50;
     topupAmounts = [
       for (final a in d['topup_amounts'] ?? const []) (a as num).toInt(),
     ];
@@ -154,8 +162,27 @@ class WalletService extends ChangeNotifier {
     return null;
   }
 
-  /// "₹499" or "₹12.50".
+  /// Whole coins in [paise] (part of a coin is dropped).
+  int coins(int paise) => paise ~/ paisePerCoin;
+
+  /// "1,000": the number of coins, grouped.
+  String coinNumber(int paise) => _group(coins(paise).abs());
+
+  static String _group(int n) => n.toString().replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+$)'),
+    (m) => '${m[1]},',
+  );
+
+  /// "200 coins": how every price and balance is shown.
   String format(int paise) {
+    final n = coins(paise);
+    final label = coinLabel(_group(n.abs()), n.abs());
+    return n < 0 ? '-$label' : label;
+  }
+
+  /// "₹499" or "₹12.50": only where real money moves (buying coins,
+  /// withdrawing).
+  String formatRupees(int paise) {
     final sym = currency == 'INR' ? '₹' : '$currency ';
     final neg = paise < 0 ? '-' : '';
     final v = paise.abs();

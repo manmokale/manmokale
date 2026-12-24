@@ -655,3 +655,17 @@ class BrandLockup extends StatelessWidget {
     ],
   );
 }
+
+/// The app's coin: a gold coin with a heart (brand/coin.svg).
+class CoinIcon extends StatelessWidget {
+  const CoinIcon({super.key, this.size = 16});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/brand/coin.png',
+    width: size,
+    height: size,
+    filterQuality: FilterQuality.medium,
+  );
+}

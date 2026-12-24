@@ -44,7 +44,9 @@ Future<void> main() async {
           lazy: false,
         ),
         ChangeNotifierProvider(
-          create: (_) => WalletService(api, realtime),
+          create: (_) => WalletService(api, realtime)
+            ..coinLabel = (n, c) =>
+                c == 1 ? i18n.t('coin_one') : i18n.t('coin_amount', {'n': n}),
           lazy: false,
         ),
         ChangeNotifierProvider(
@@ -94,9 +96,7 @@ class RootGate extends StatelessWidget {
 
     if (session.loading) {
       return const Scaffold(
-        body: AuroraBackground(
-          child: Center(child: BrandLockup()),
-        ),
+        body: AuroraBackground(child: Center(child: BrandLockup())),
       );
     }
     if (i18n.lang == null) return const LanguageScreen();

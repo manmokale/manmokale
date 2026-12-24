@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../screens/wallet_screen.dart';
 import '../services/i18n.dart';
 import '../services/wallet.dart';
+import 'fancy.dart';
 
 /// Round gift button shown beside the emoji bar during a call.
 class GiftButton extends StatelessWidget {
@@ -135,11 +136,7 @@ class _GiftSheetState extends State<_GiftSheet> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(
-                          Icons.account_balance_wallet_rounded,
-                          color: Color(0xFFFFC94D),
-                          size: 18,
-                        ),
+                        const CoinIcon(size: 18),
                         const SizedBox(width: 6),
                         Text(
                           wallet.format(wallet.balance),
@@ -304,13 +301,24 @@ class _GiftTile extends StatelessWidget {
                 style: const TextStyle(color: Colors.white, fontSize: 12),
               ),
               const SizedBox(height: 2),
-              Text(
-                price,
-                style: const TextStyle(
-                  color: Color(0xFFFFC94D),
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const CoinIcon(size: 13),
+                  const SizedBox(width: 3),
+                  Flexible(
+                    child: Text(
+                      price,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFFFC94D),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

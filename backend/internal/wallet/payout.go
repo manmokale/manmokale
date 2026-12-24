@@ -52,7 +52,7 @@ func (s *Service) RequestPayout(ctx context.Context, userID string, amount int64
 	if !upiRe.MatchString(upi) {
 		return nil, 0, ErrBadUPI
 	}
-	if amount < s.Cfg.Payouts.MinAmount {
+	if amount < s.Cfg.Payouts.MinAmount || amount%PaisePerCoin != 0 {
 		return nil, 0, ErrBadAmount
 	}
 	var p *Payout

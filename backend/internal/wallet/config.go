@@ -115,25 +115,24 @@ func (c Config) Validate() error {
 	if t := c.Talk; t.PlatformCutBps < 0 || t.PlatformCutBps > 10000 {
 		return fmt.Errorf("wallet.talk.platform_cut_bps must be 0..10000")
 	}
-	for _, r := range append(append([]int64{}, c.Talk.Rates...), c.Talk.VideoRates...) {
-		if r <= 0 {
-			return fmt.Errorf("wallet.talk.rates and video_rates must be > 0")
-		}
+	if !wholeCoins(c.Talk.Rates...) || !wholeCoins(c.Talk.VideoRates...) {
+		return fmt.Errorf("wallet.talk.rates and video_rates must be whole coins (> 0, multiples of %d paise)", PaisePerCoin)
 	}
 	if m := c.Media; m.PlatformCutBps < 0 || m.PlatformCutBps > 10000 {
 		return fmt.Errorf("wallet.media.platform_cut_bps must be 0..10000")
 	}
-	for _, p := range c.Media.Prices {
-		if p <= 0 {
-			return fmt.Errorf("wallet.media.prices must be > 0")
-		}
+	if !wholeCoins(c.Media.Prices...) {
+		return fmt.Errorf("wallet.media.prices must be whole coins (> 0, multiples of %d paise)", PaisePerCoin)
+	}
+	if !wholeCoins(c.TopupAmounts...) || !wholeCoins(c.MinTopup) {
+		return fmt.Errorf("wallet.topup_amounts and min_topup must be whole coins")
 	}
 	if p := c.Payouts; p.Enabled && p.MinAmount <= 0 {
 		return fmt.Errorf("wallet.payouts.min_amount must be > 0")
 	}
 	seen := map[string]bool{}
 	for _, it := range g.Catalog {
-		if it.ID == "" || it.Emoji == "" || it.Price <= 0 || seen[it.ID] {
+		if it.ID == "" || it.Emoji == "" || !wholeCoins(it.Price) || seen[it.ID] {
 			return fmt.Errorf("wallet.gifts.catalog: bad or duplicate item %q", it.ID)
 		}
 		seen[it.ID] = true
@@ -149,8 +148,23 @@ func (g GiftConfig) Find(id string) (Gift, bool) {
 	return g.Catalog[i], true
 }
 
-// Split returns what the receiver gets and what the platform keeps.
+// PaisePerCoin: the app shows coins, 2 to a rupee. Amounts stay in paise;
+// every price and every earning is a whole number of coins.
+const PaisePerCoin = 50
+
+// Split returns what the receiver gets and what the platform keeps. The
+// receiver's share is rounded down to whole coins; the platform keeps the rest.
 func Split(price, cutBps int64) (net, cut int64) {
-	cut = price * cutBps / 10000
-	return price - cut, cut
+	net = (price - price*cutBps/10000) / PaisePerCoin * PaisePerCoin
+	return net, price - net
+}
+
+// wholeCoins reports whether every amount is a positive whole number of coins.
+func wholeCoins(amounts ...int64) bool {
+	for _, a := range amounts {
+		if a <= 0 || a%PaisePerCoin != 0 {
+			return false
+		}
+	}
+	return true
 }

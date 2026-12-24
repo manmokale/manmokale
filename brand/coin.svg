@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE07A"/><stop offset=".5" stop-color="#F5B62D"/><stop offset="1" stop-color="#D98A10"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFD966"/><stop offset="1" stop-color="#EDA21F"/>
+    </linearGradient>
+    <linearGradient id="heart" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF1B8"/><stop offset=".45" stop-color="#FFD04D"/><stop offset="1" stop-color="#F0A21C"/>
+    </linearGradient>
+    <linearGradient id="heartEdge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#C97A0E"/><stop offset="1" stop-color="#9E5C05"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="32" r="30" fill="url(#rim)"/>
+  <circle cx="32" cy="32" r="24" fill="url(#face)"/>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#B8700A" stroke-opacity=".45" stroke-width="1.5"/>
+  <circle cx="32" cy="32" r="27.2" fill="none" stroke="#FFF3C4" stroke-opacity=".5" stroke-width="1"/>
+  <path transform="translate(.8 1.8)" d="M32 45.5c-1 0-1.9-.4-2.6-1C21.6 37.8 17 33.6 17 27.6 17 23.4 20.3 20 24.4 20c3 0 5.5 1.7 7.6 4.3C34.1 21.7 36.6 20 39.6 20c4.1 0 7.4 3.4 7.4 7.6 0 6-4.6 10.2-12.4 16.9-.7.6-1.6 1-2.6 1z" fill="url(#heartEdge)"/>
+  <path d="M32 45.5c-1 0-1.9-.4-2.6-1C21.6 37.8 17 33.6 17 27.6 17 23.4 20.3 20 24.4 20c3 0 5.5 1.7 7.6 4.3C34.1 21.7 36.6 20 39.6 20c4.1 0 7.4 3.4 7.4 7.6 0 6-4.6 10.2-12.4 16.9-.7.6-1.6 1-2.6 1z" fill="url(#heart)" stroke="#A8620A" stroke-width="1.6"/>
+  <path d="M21.5 26a4.5 4.5 0 0 1 4-3.2" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="2.2" stroke-linecap="round" fill="none"/>
+  <path d="M13 23a20 20 0 0 1 12-11" stroke="#FFFFFF" stroke-opacity=".6" stroke-width="3" stroke-linecap="round" fill="none"/>
+</svg>

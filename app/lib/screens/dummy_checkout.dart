@@ -310,7 +310,7 @@ class _DummyCheckoutState extends State<DummyCheckout> {
         ),
         onPressed: () => _pay(succeed: true),
         child: Text(
-          i18n.t('pay_amount', {'amount': wallet.format(_amount)}),
+          i18n.t('pay_amount', {'amount': wallet.formatRupees(_amount)}),
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
