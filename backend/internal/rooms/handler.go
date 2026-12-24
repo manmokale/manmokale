@@ -132,7 +132,7 @@ func (h *Handler) Hand(w http.ResponseWriter, r *http.Request) {
 	h.done(w, r, h.Svc.RaiseHand(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Up))
 }
 
-// Role: POST /v1/rooms/{id}/members/{user}/role {role: speaker|listener}
+// Role: POST /v1/rooms/{id}/members/{user}/role {role: cohost|speaker|listener}
 func (h *Handler) Role(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Role string `json:"role"`

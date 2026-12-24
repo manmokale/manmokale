@@ -58,14 +58,15 @@ func (lk *LiveKit) sign(c claims, ttl time.Duration) (string, error) {
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, c).SignedString([]byte(lk.APISecret))
 }
 
-// JoinToken lets user (identity = user id) into room, speaking only if speak.
+// JoinToken lets user (identity = user id) into room, with mic and camera
+// only if speak.
 // Valid for a few hours: LiveKit only checks it when connecting.
 func (lk *LiveKit) JoinToken(room, userID, name string, speak bool) (string, error) {
 	return lk.sign(claims{
 		RegisteredClaims: jwt.RegisteredClaims{Subject: userID},
 		Name:             name,
 		Video: grant{Room: room, RoomJoin: true, CanPublish: yes(speak), CanSubscribe: yes(true),
-			CanPublishData: yes(true), Sources: []string{"microphone"}},
+			CanPublishData: yes(true), Sources: []string{"microphone", "camera"}},
 	}, 6*time.Hour)
 }
 
@@ -141,7 +142,7 @@ func (lk *LiveKit) SetSpeaker(ctx context.Context, room, userID string, speak bo
 	err := lk.call(ctx, "UpdateParticipant", room, map[string]any{
 		"room": room, "identity": userID,
 		"permission": map[string]any{"canSubscribe": true, "canPublish": speak, "canPublishData": true,
-			"canPublishSources": []string{"MICROPHONE"}},
+			"canPublishSources": []string{"MICROPHONE", "CAMERA"}},
 	}, nil)
 	if errors.Is(err, ErrLiveKitNotFound) {
 		return nil

@@ -1,6 +1,7 @@
-// Package rooms runs live audio rooms: anyone hosts one, others join to
-// listen, and the host lets listeners speak. Entry is free, a one-time fee or
-// a per-minute fee; the host earns it minus the cut. The audio goes through
+// Package rooms runs live audio and video rooms: anyone hosts one, others
+// join to listen, and the host (and any co-hosts the host names) lets
+// listeners speak, on mic and camera. Entry is free, a one-time fee or a
+// per-minute fee; the host earns it minus the cut. Audio and video go through
 // LiveKit; this package decides who may be in which room and as what, and
 // keeps LiveKit in step.
 package rooms
@@ -22,7 +23,8 @@ import (
 
 // Roles in a room.
 const (
-	RoleHost     = "host"
+	RoleHost     = "host"   // started the room; earns its fees
+	RoleCohost   = "cohost" // runs it with the host
 	RoleSpeaker  = "speaker"
 	RoleListener = "listener"
 )
@@ -52,9 +54,9 @@ var (
 // Config: limits and timings.
 type Config struct {
 	Enabled     bool          `yaml:"enabled"`
-	MaxSpeakers int           `yaml:"max_speakers"` // the host included
+	MaxSpeakers int           `yaml:"max_speakers"` // hosts and co-hosts included
 	MaxMembers  int           `yaml:"max_members"`  // in the room at once, the host included
-	HostGrace   time.Duration `yaml:"host_grace"`   // the host may drop for this long before the room ends
+	HostGrace   time.Duration `yaml:"host_grace"`   // hosts may all drop for this long before the room ends
 	Tick        time.Duration `yaml:"tick"`         // how often presence and per-minute fees are checked
 }
 
@@ -187,7 +189,7 @@ func (s *Service) joined(ctx context.Context, id, me, role string, bal *int64, p
 	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(display_name, '') FROM users WHERE id=$1`, me).Scan(&name); err != nil {
 		return nil, err
 	}
-	tok, err := s.LK.JoinToken(id, me, name, role != RoleListener)
+	tok, err := s.LK.JoinToken(id, me, name, speaks(role))
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +235,7 @@ func (s *Service) List(ctx context.Context) ([]Room, error) {
 			return nil, err
 		}
 		for _, m := range ms {
-			if m.Role != RoleListener && len(out[i].Speakers) < 4 {
+			if speaks(m.Role) && len(out[i].Speakers) < 4 {
 				out[i].Speakers = append(out[i].Speakers, m.Person)
 			}
 		}
@@ -267,14 +269,14 @@ func (s *Service) Get(ctx context.Context, id string) (*Room, error) {
 	return &r, nil
 }
 
-// members is who is in room id now: the host, then speakers, then raised
+// members is who is in room id now: the host, co-hosts, speakers, raised
 // hands, then listeners, each by when they joined.
 func (s *Service) members(ctx context.Context, id string) ([]Member, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT u.id, coalesce(u.display_name, ''), u.avatar_key, m.role, m.hand_raised
 		FROM room_members m JOIN users u ON u.id = m.user_id
 		WHERE m.room_id = $1 AND m.present
-		ORDER BY CASE m.role WHEN 'host' THEN 0 WHEN 'speaker' THEN 1 ELSE 2 END,
+		ORDER BY CASE m.role WHEN 'host' THEN 0 WHEN 'cohost' THEN 1 WHEN 'speaker' THEN 2 ELSE 3 END,
 		         m.hand_raised DESC, m.joined_at`, id)
 	if err != nil {
 		return nil, err
@@ -354,6 +356,9 @@ func (s *Service) Join(ctx context.Context, me, id string, fee int64) (*Joined, 
 	}
 	var bal *int64
 	now := time.Now()
+	if role == RoleCohost {
+		kind = FeeFree // co-hosts run the room: they don't pay to be in it
+	}
 	switch kind {
 	case FeeOnce:
 		if !paidOnce {
@@ -409,7 +414,7 @@ func (s *Service) leaveOthers(ctx context.Context, me, keep string) {
 	}
 }
 
-// Leave takes me out of a room. The host leaving ends it.
+// Leave takes me out of a room. The last host or co-host leaving ends it.
 func (s *Service) Leave(ctx context.Context, me, id string) error {
 	if err := s.on(); err != nil {
 		return err
@@ -424,20 +429,28 @@ func (s *Service) Leave(ctx context.Context, me, id string) error {
 	if err != nil {
 		return err
 	}
-	if role == RoleHost {
-		return s.end(ctx, id, "host_left")
+	if role == RoleHost || role == RoleCohost {
+		var others bool
+		if err := s.Pool.QueryRow(ctx, `
+			SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id=$1 AND present AND role IN ('host','cohost'))`, id).
+			Scan(&others); err != nil {
+			return err
+		}
+		if !others {
+			return s.end(ctx, id, "host_left")
+		}
 	}
 	_ = s.LK.Remove(ctx, id, me)
 	s.broadcast(ctx, id, "")
 	return nil
 }
 
-// End: the host closes the room.
+// End: a host or co-host closes the room.
 func (s *Service) End(ctx context.Context, me, id string) error {
 	if err := s.on(); err != nil {
 		return err
 	}
-	if err := s.requireHost(ctx, me, id); err != nil {
+	if _, err := s.requireManager(ctx, me, id); err != nil {
 		return err
 	}
 	return s.end(ctx, id, "host_ended")
@@ -471,23 +484,30 @@ func (s *Service) end(ctx context.Context, id, reason string) error {
 	return nil
 }
 
-func (s *Service) requireHost(ctx context.Context, me, id string) error {
-	var host, status string
-	err := s.Pool.QueryRow(ctx, `SELECT host_id, status FROM rooms WHERE id=$1`, id).Scan(&host, &status)
+// requireManager: I'm the host or a co-host of live room id, in it now.
+// Returns my role.
+func (s *Service) requireManager(ctx context.Context, me, id string) (string, error) {
+	var status string
+	err := s.Pool.QueryRow(ctx, `SELECT status FROM rooms WHERE id=$1`, id).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
+		return "", ErrNotFound
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if status != "live" {
-		return ErrEnded
+		return "", ErrEnded
 	}
-	if host != me {
-		return ErrNotHost
+	var role string
+	err = s.Pool.QueryRow(ctx, `SELECT role FROM room_members WHERE room_id=$1 AND user_id=$2 AND present`, id, me).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && role != RoleHost && role != RoleCohost) {
+		return "", ErrNotHost
 	}
-	return nil
+	return role, err
 }
+
+// speaks: the role may use mic and camera.
+func speaks(role string) bool { return role != RoleListener }
 
 // RaiseHand: a listener asks to speak (or takes it back).
 func (s *Service) RaiseHand(ctx context.Context, me, id string, up bool) error {
@@ -508,18 +528,24 @@ func (s *Service) RaiseHand(ctx context.Context, me, id string, up bool) error {
 	return nil
 }
 
-// SetRole: the host makes someone a speaker or a listener again; a speaker
-// can step down themselves.
+// SetRole changes someone's role. Hosts and co-hosts make listeners
+// speakers and move speakers back; only the host makes or unmakes co-hosts.
+// Anyone can step down to listener themselves.
 func (s *Service) SetRole(ctx context.Context, me, id, who, role string) error {
 	if err := s.on(); err != nil {
 		return err
 	}
-	if role != RoleSpeaker && role != RoleListener {
+	if role != RoleCohost && role != RoleSpeaker && role != RoleListener {
 		return ErrNotMember
 	}
+	mine := ""
 	if !(me == who && role == RoleListener) {
-		if err := s.requireHost(ctx, me, id); err != nil {
+		var err error
+		if mine, err = s.requireManager(ctx, me, id); err != nil {
 			return err
+		}
+		if role == RoleCohost && mine != RoleHost {
+			return ErrNotHost
 		}
 	}
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
@@ -532,7 +558,11 @@ func (s *Service) SetRole(ctx context.Context, me, id, who, role string) error {
 		if err != nil {
 			return err
 		}
-		if role == RoleSpeaker && cur != RoleSpeaker {
+		// A co-host is moved only by the host (or steps down themselves).
+		if cur == RoleCohost && me != who && mine != RoleHost {
+			return ErrNotHost
+		}
+		if speaks(role) && !speaks(cur) {
 			// Lock the room so two promotions can't both squeeze in.
 			if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id=$1 FOR UPDATE`, id); err != nil {
 				return err
@@ -552,7 +582,7 @@ func (s *Service) SetRole(ctx context.Context, me, id, who, role string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.LK.SetSpeaker(ctx, id, who, role == RoleSpeaker); err != nil {
+	if err := s.LK.SetSpeaker(ctx, id, who, speaks(role)); err != nil {
 		slog.Warn("rooms: set speaker in livekit", "room", id, "err", err)
 	}
 	s.Notify.Send(who, map[string]any{"type": "room.role", "room_id": id, "role": role})
@@ -560,13 +590,26 @@ func (s *Service) SetRole(ctx context.Context, me, id, who, role string) error {
 	return nil
 }
 
-// Kick: the host removes someone; they can't come back to this room.
+// Kick: a host or co-host removes someone; they can't come back to this
+// room. Only the host removes a co-host; nobody removes the host.
 func (s *Service) Kick(ctx context.Context, me, id, who string) error {
 	if err := s.on(); err != nil {
 		return err
 	}
-	if err := s.requireHost(ctx, me, id); err != nil {
+	mine, err := s.requireManager(ctx, me, id)
+	if err != nil {
 		return err
+	}
+	var target string
+	err = s.Pool.QueryRow(ctx, `SELECT role FROM room_members WHERE room_id=$1 AND user_id=$2`, id, who).Scan(&target)
+	if errors.Is(err, pgx.ErrNoRows) || target == RoleHost || me == who {
+		return ErrNotMember
+	}
+	if err != nil {
+		return err
+	}
+	if target == RoleCohost && mine != RoleHost {
+		return ErrNotHost
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE room_members SET banned=true, present=false, hand_raised=false, role='listener'
@@ -677,23 +720,33 @@ func (s *Service) sweepRoom(ctx context.Context, id, host, kind string, fee int6
 			_ = s.LK.Remove(ctx, id, u)
 		}
 	}
-	// Not in LiveKit, and past the time to connect: gone.
+	// Not in LiveKit, and past the time to connect: gone. A co-host gets
+	// the hosts' grace, as the room may depend on them.
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE room_members SET present=false, hand_raised=false
-		WHERE room_id=$1 AND present AND NOT (user_id = ANY($2::uuid[]))
-		  AND joined_at < now() - make_interval(secs => $3) AND role <> 'host'`, id, ids, connectGrace.Seconds())
+		WHERE room_id=$1 AND present AND NOT (user_id = ANY($2::uuid[])) AND role <> 'host'
+		  AND ((role <> 'cohost' AND joined_at < now() - make_interval(secs => $3))
+		    OR (role = 'cohost' AND greatest(joined_at, coalesce(seen_at, joined_at)) < now() - make_interval(secs => $4)))`,
+		id, ids, connectGrace.Seconds(), (s.Cfg.HostGrace + connectGrace).Seconds())
 	if err != nil {
 		return err
 	}
 	changed = changed || tag.RowsAffected() > 0
-	// The host: gone longer than the grace ends the room.
-	var last time.Time
+	// No host or co-host left: gone longer than the grace ends the room.
+	var cohosts bool
 	if err := s.Pool.QueryRow(ctx, `
-		SELECT greatest(joined_at, coalesce(seen_at, joined_at)) FROM room_members WHERE room_id=$1 AND user_id=$2`, id, host).
-		Scan(&last); err != nil {
+		SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id=$1 AND present AND role='cohost')`, id).
+		Scan(&cohosts); err != nil {
 		return err
 	}
-	if !in[host] && time.Since(last) > s.Cfg.HostGrace+connectGrace {
+	var last time.Time
+	var hostPresent bool
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT greatest(joined_at, coalesce(seen_at, joined_at)), present FROM room_members WHERE room_id=$1 AND user_id=$2`, id, host).
+		Scan(&last, &hostPresent); err != nil {
+		return err
+	}
+	if !cohosts && !in[host] && (!hostPresent || time.Since(last) > s.Cfg.HostGrace+connectGrace) {
 		return s.end(ctx, id, "host_left")
 	}
 	if kind == FeeMinute {
@@ -714,7 +767,7 @@ func (s *Service) sweepRoom(ctx context.Context, id, host, kind string, fee int6
 func (s *Service) chargeMinutes(ctx context.Context, id, host string, fee int64) (int, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT user_id, minutes, paid_until FROM room_members
-		WHERE room_id=$1 AND present AND role<>'host' AND (paid_until IS NULL OR paid_until <= now())`, id)
+		WHERE room_id=$1 AND present AND role NOT IN ('host','cohost') AND (paid_until IS NULL OR paid_until <= now())`, id)
 	if err != nil {
 		return 0, err
 	}

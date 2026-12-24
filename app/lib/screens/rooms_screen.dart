@@ -11,6 +11,7 @@ import '../theme.dart';
 import '../widgets/confirm.dart';
 import '../widgets/fancy.dart';
 import '../widgets/price_picker.dart';
+import '../widgets/top_bar.dart';
 import 'room_screen.dart';
 import 'wallet_screen.dart';
 
@@ -51,64 +52,108 @@ class _RoomsScreenState extends State<RoomsScreen> {
     final rooms = context.watch<RoomsService>();
     final text = Theme.of(context).textTheme;
     final list = rooms.rooms;
+    final title = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          i18n.t('rooms_title'),
+          style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          i18n.t('rooms_hint'),
+          style: text.bodyMedium?.copyWith(color: AppColors.muted),
+        ),
+      ],
+    );
+    final start = GradientButton(
+      label: i18n.t('start_room'),
+      icon: Icons.podcasts_rounded,
+      height: 50,
+      onPressed: () => startRoom(context),
+    );
+    // Heading and button side by side; stacked only when the button would
+    // leave the heading too little room.
+    final header = rooms.disabled
+        ? title
+        : LayoutBuilder(
+            builder: (context, c) {
+              final label = TextPainter(
+                text: TextSpan(
+                  text: i18n.t('start_room'),
+                  style: text.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+                maxLines: 1,
+              )..layout();
+              // Padding, icon and gap around the label.
+              final button = label.width + 20 + 24 + 10 + 20 + 2;
+              if (c.maxWidth - button - 16 < 150) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [title, const SizedBox(height: 16), start],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: title),
+                  const SizedBox(width: 16),
+                  SizedBox(width: button, child: start),
+                ],
+              );
+            },
+          );
     return RefreshIndicator(
       onRefresh: _refresh,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-        children: [
-          Text(
-            i18n.t('rooms_title'),
-            style: text.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            i18n.t('rooms_hint'),
-            style: text.bodyMedium?.copyWith(color: AppColors.muted),
-          ),
-          const SizedBox(height: 16),
-          if (rooms.inRoom)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _ReturnBanner(room: rooms.current!),
-            ),
-          if (!rooms.disabled)
-            GradientButton(
-              label: i18n.t('start_room'),
-              icon: Icons.podcasts_rounded,
-              onPressed: () => startRoom(context),
-            ),
-          const SizedBox(height: 20),
-          if (list == null)
-            const Padding(
-              padding: EdgeInsets.all(40),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (rooms.disabled || list.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 48),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.podcasts_rounded,
-                    size: 48,
-                    color: AppColors.muted,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    i18n.t(rooms.disabled ? 'rooms_disabled' : 'rooms_empty'),
-                    textAlign: TextAlign.center,
-                    style: text.bodyLarge?.copyWith(color: AppColors.muted),
-                  ),
-                ],
-              ),
-            )
-          else
-            for (final r in list)
+      // Same width as the top bar, so the edges line up.
+      child: Frame(
+        padding: EdgeInsets.zero,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          children: [
+            header,
+            const SizedBox(height: 20),
+            if (rooms.inRoom)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
-                child: _RoomCard(room: r, onTap: () => openRoom(context, r)),
+                child: _ReturnBanner(room: rooms.current!),
               ),
-        ],
+            if (list == null)
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (rooms.disabled || list.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 48),
+                child: Column(
+                  children: [
+                    const Icon(
+                      Icons.podcasts_rounded,
+                      size: 48,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      i18n.t(rooms.disabled ? 'rooms_disabled' : 'rooms_empty'),
+                      textAlign: TextAlign.center,
+                      style: text.bodyLarge?.copyWith(color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              )
+            else
+              for (final r in list)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _RoomCard(room: r, onTap: () => openRoom(context, r)),
+                ),
+          ],
+        ),
       ),
     );
   }

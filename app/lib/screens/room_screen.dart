@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:livekit_client/livekit_client.dart' as lk;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -10,9 +13,11 @@ import '../widgets/confirm.dart';
 import '../widgets/fancy.dart';
 import 'rooms_screen.dart' show feeLabel;
 
-/// Inside the room I'm in: speakers on top (a glow while they talk), then
-/// listeners; mute / raise hand / leave at the bottom. The host taps someone
-/// to let them speak, move them back, or remove them.
+/// Inside the room I'm in: speakers on top (their camera when it's on, else
+/// their photo, with a glow while they talk), then listeners; mic, camera,
+/// raise hand and leave at the bottom. The host and co-hosts tap someone to
+/// let them speak, move them back, or remove them; the host also names
+/// co-hosts. Anyone can share the room's link.
 class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key});
 
@@ -54,9 +59,14 @@ class _RoomScreenState extends State<RoomScreen> {
       return;
     }
     if (_rooms.role != _lastRole) {
-      if (_rooms.role == 'speaker') {
+      final note = switch (_rooms.role) {
+        'speaker' => 'room_you_speak',
+        'cohost' => 'room_you_cohost',
+        _ => null,
+      };
+      if (note != null) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(i18n.t('room_you_speak'))));
+            .showSnackBar(SnackBar(content: Text(i18n.t(note))));
       }
       _lastRole = _rooms.role;
     }
@@ -72,18 +82,39 @@ class _RoomScreenState extends State<RoomScreen> {
     }
   }
 
-  Future<void> _leave() async {
+  Future<void> _leave(String me) async {
     final i18n = context.read<I18n>();
-    if (_rooms.role == 'host' &&
-        !await confirm(
-          context,
-          i18n.t('room_leave_host_confirm'),
-          action: i18n.t('room_leave'),
-          keepKey: 'cancel',
-        )) {
-      return;
+    if (_rooms.isManager) {
+      // The room ends with its last host or co-host.
+      final others =
+          _rooms.current?.members.any((m) => m.isManager && m.id != me) ??
+          false;
+      if (!await confirm(
+        context,
+        i18n.t(others ? 'room_leave_keep_confirm' : 'room_leave_host_confirm'),
+        action: i18n.t('room_leave'),
+        keepKey: 'cancel',
+      )) {
+        return;
+      }
     }
     await _rooms.leave();
+  }
+
+  Future<void> _share() async {
+    final i18n = context.read<I18n>();
+    final room = _rooms.current;
+    if (room == null) return;
+    final messenger = ScaffoldMessenger.of(context);
+    await Clipboard.setData(
+      ClipboardData(
+        text: i18n.t('room_share_text', {
+          'title': room.title,
+          'url': RoomsService.link(room.id),
+        }),
+      ),
+    );
+    messenger.showSnackBar(SnackBar(content: Text(i18n.t('room_link_copied'))));
   }
 
   Future<void> _end() async {
@@ -99,19 +130,28 @@ class _RoomScreenState extends State<RoomScreen> {
     await _run(_rooms.end);
   }
 
-  /// The host's choices for someone in the room (or mine, as a speaker).
+  /// What I can do to someone in the room: the host and co-hosts move
+  /// speakers and listeners and remove people; only the host names co-hosts
+  /// or moves them. Myself: step down.
   Future<void> _personMenu(RoomPerson p, String me) async {
     final i18n = context.read<I18n>();
-    final host = _rooms.role == 'host';
+    final owner = _rooms.role == 'host';
     final self = p.id == me;
+    // Whether I may move or remove them at all.
+    final over =
+        !self && !p.isHost && (owner || (_rooms.isManager && !p.isCohost));
     final options = <(String, IconData, String)>[
-      if (host && !self && p.role == 'listener')
+      if (over && p.role == 'listener')
         ('speaker', Icons.mic_rounded, 'room_make_speaker'),
-      if (host && !self && p.role == 'speaker')
+      if (owner && !self && !p.isHost && !p.isCohost)
+        ('cohost', Icons.shield_rounded, 'room_make_cohost'),
+      if (owner && !self && p.isCohost)
+        ('speaker', Icons.remove_moderator_rounded, 'room_remove_cohost'),
+      if (over && p.canSpeak)
         ('listener', Icons.mic_off_rounded, 'room_make_listener'),
-      if (self && p.role == 'speaker')
+      if (self && (p.role == 'speaker' || p.isCohost))
         ('step_down', Icons.mic_off_rounded, 'room_step_down'),
-      if (host && !self) ('kick', Icons.person_remove_rounded, 'room_kick'),
+      if (over) ('kick', Icons.person_remove_rounded, 'room_kick'),
     ];
     if (options.isEmpty) return;
     final pick = await showModalBottomSheet<String>(
@@ -149,7 +189,7 @@ class _RoomScreenState extends State<RoomScreen> {
     );
     if (pick == null || !mounted) return;
     switch (pick) {
-      case 'speaker' || 'listener':
+      case 'speaker' || 'listener' || 'cohost':
         await _run(() => _rooms.setRole(p.id, pick));
       case 'step_down':
         await _run(() => _rooms.setRole(me, 'listener'));
@@ -175,6 +215,14 @@ class _RoomScreenState extends State<RoomScreen> {
     if (room == null) return const Scaffold(backgroundColor: AppColors.night);
     final members = room.members;
     final speakers = members.where((m) => m.canSpeak).toList();
+    // Speakers with their camera on get a video tile; the rest a photo.
+    final videos = [
+      for (final p in speakers)
+        if (rooms.videoOf(p.id) case final t?) (p, t),
+    ];
+    final faces = speakers
+        .where((p) => !videos.any((v) => v.$1.id == p.id))
+        .toList();
     final listeners = members.where((m) => !m.canSpeak).toList();
     final mine = members.where((m) => m.id == me).firstOrNull;
     final text = Theme.of(context).textTheme;
@@ -194,7 +242,12 @@ class _RoomScreenState extends State<RoomScreen> {
           ),
         ),
         actions: [
-          if (rooms.role == 'host')
+          IconButton(
+            tooltip: i18n.t('room_share'),
+            onPressed: _share,
+            icon: const Icon(Icons.ios_share_rounded),
+          ),
+          if (rooms.isManager)
             TextButton(
               onPressed: _end,
               child: Text(
@@ -251,9 +304,18 @@ class _RoomScreenState extends State<RoomScreen> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               children: [
                 _SectionTitle(i18n.t('room_speakers')),
+                if (videos.isNotEmpty) ...[
+                  _VideoGrid(
+                    tiles: videos,
+                    speaking: rooms.speaking,
+                    me: me,
+                    onTap: (p) => _personMenu(p, me),
+                  ),
+                  if (faces.isNotEmpty) const SizedBox(height: 16),
+                ],
                 _Grid(
                   size: 72,
-                  people: speakers,
+                  people: faces,
                   speaking: rooms.speaking,
                   me: me,
                   onTap: (p) => _personMenu(p, me),
@@ -288,13 +350,33 @@ class _RoomScreenState extends State<RoomScreen> {
                         side: const BorderSide(color: Colors.white38),
                         minimumSize: const Size(0, 52),
                       ),
-                      onPressed: _leave,
+                      onPressed: () => _leave(me),
                       icon: const Icon(Icons.logout_rounded),
                       label: Text(i18n.t('room_leave')),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  if (rooms.canSpeak)
+                  if (rooms.canSpeak) ...[
+                    if (rooms.camOn && !kIsWeb) ...[
+                      _RoundButton(
+                        icon: Icons.cameraswitch_rounded,
+                        label: i18n.t('room_switch_camera'),
+                        active: false,
+                        onTap: () => _run(rooms.switchCamera),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    _RoundButton(
+                      icon: rooms.camOn
+                          ? Icons.videocam_rounded
+                          : Icons.videocam_off_rounded,
+                      label: i18n.t(
+                        rooms.camOn ? 'room_camera_off' : 'room_camera_on',
+                      ),
+                      active: rooms.camOn,
+                      onTap: () => _run(() => rooms.setCamera(!rooms.camOn)),
+                    ),
+                    const SizedBox(width: 10),
                     _RoundButton(
                       icon: rooms.micOn
                           ? Icons.mic_rounded
@@ -302,8 +384,8 @@ class _RoomScreenState extends State<RoomScreen> {
                       label: i18n.t(rooms.micOn ? 'room_mute' : 'room_unmute'),
                       active: rooms.micOn,
                       onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
-                    )
-                  else
+                    ),
+                  ] else
                     _RoundButton(
                       icon: Icons.back_hand_rounded,
                       label: i18n.t(
@@ -371,7 +453,6 @@ class _Grid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final i18n = context.watch<I18n>();
     return Wrap(
       spacing: 12,
       runSpacing: 16,
@@ -434,15 +515,7 @@ class _Grid extends StatelessWidget {
                       fontSize: 13,
                     ),
                   ),
-                  if (p.isHost)
-                    Text(
-                      i18n.t('room_host'),
-                      style: const TextStyle(
-                        color: Color(0xFFFFC94D),
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
+                  if (p.isManager) _RoleLabel(p),
                 ],
               ),
             ),
@@ -450,6 +523,145 @@ class _Grid extends StatelessWidget {
       ],
     );
   }
+}
+
+/// "Host" or "Co-host" under a name.
+class _RoleLabel extends StatelessWidget {
+  const _RoleLabel(this.p);
+  final RoomPerson p;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    context.watch<I18n>().t(p.isHost ? 'room_host' : 'room_cohost'),
+    style: const TextStyle(
+      color: Color(0xFFFFC94D),
+      fontSize: 11,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
+
+/// Speakers with their camera on: one big tile, or two or three across.
+class _VideoGrid extends StatelessWidget {
+  const _VideoGrid({
+    required this.tiles,
+    required this.speaking,
+    required this.me,
+    required this.onTap,
+  });
+  final List<(RoomPerson, lk.VideoTrack)> tiles;
+  final Set<String> speaking;
+  final String me;
+  final ValueChanged<RoomPerson> onTap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final cols = tiles.length == 1 ? 1 : (c.maxWidth >= 720 ? 3 : 2);
+      const gap = 10.0;
+      final w = (c.maxWidth - gap * (cols - 1)) / cols;
+      // One alone: wide; several: portrait, as phone cameras are.
+      final h = cols == 1 ? (w * 3 / 4).clamp(0.0, 420.0) : w * 4 / 3;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final (p, track) in tiles)
+            SizedBox(
+              width: w,
+              height: h,
+              child: _VideoTile(
+                person: p,
+                track: track,
+                speaking: speaking.contains(p.id),
+                mine: p.id == me,
+                onTap: () => onTap(p),
+              ),
+            ),
+        ],
+      );
+    },
+  );
+}
+
+class _VideoTile extends StatelessWidget {
+  const _VideoTile({
+    required this.person,
+    required this.track,
+    required this.speaking,
+    required this.mine,
+    required this.onTap,
+  });
+  final RoomPerson person;
+  final lk.VideoTrack track;
+  final bool speaking;
+  final bool mine;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    onTap: onTap,
+    child: AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: speaking ? AppColors.mint : Colors.white12,
+          width: speaking ? 3 : 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            const ColoredBox(color: Colors.black),
+            lk.VideoTrackRenderer(
+              track,
+              key: ValueKey(track.sid ?? track.hashCode),
+              fit: lk.VideoViewFit.cover,
+            ),
+            // Name (and role) over the bottom of the picture.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(10, 16, 10, 8),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black54],
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        mine ? '${person.name} •' : person.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ),
+                    if (person.isManager) ...[
+                      const SizedBox(width: 6),
+                      _RoleLabel(person),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _RoundButton extends StatelessWidget {

@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Build-time configuration. Point the app at any server without code changes:
 ///
 ///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080
@@ -24,6 +26,14 @@ class AppConfig {
       !apiBaseUrl.startsWith('https://');
 
   static Uri http(String path) => Uri.parse('$apiBaseUrl$path');
+
+  /// A link to a page of the web app, to share: the site this page came
+  /// from on the web, the server the app talks to elsewhere (the web app is
+  /// served from the same address).
+  static String webLink(String path) {
+    final base = kIsWeb ? Uri.base.origin : apiBaseUrl;
+    return '${base.replaceFirst(RegExp(r'/+$'), '')}$path';
+  }
 
   static Uri ws(String path, String token) {
     final base = apiBaseUrl.replaceFirst(RegExp(r'^http'), 'ws');

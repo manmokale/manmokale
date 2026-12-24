@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/friends.dart';
 import '../services/i18n.dart';
+import '../services/rooms.dart';
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
@@ -33,6 +34,41 @@ class _HomeShellState extends State<HomeShell> {
     _tab = t;
     _visited.add(t);
   });
+
+  late final RoomsService _rooms = context.read<RoomsService>();
+
+  @override
+  void initState() {
+    super.initState();
+    _rooms.addListener(_roomLink);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _roomLink());
+  }
+
+  @override
+  void dispose() {
+    _rooms.removeListener(_roomLink);
+    super.dispose();
+  }
+
+  /// Opened with a room link (…/r/ROOM_ID): to Rooms, and into that room.
+  Future<void> _roomLink() async {
+    if (!mounted || _rooms.pendingLink == null) return;
+    final id = _rooms.takeLink()!;
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    _go(AppTab.rooms);
+    try {
+      final room = await _rooms.fetch(id);
+      if (!mounted) return;
+      if (!room.live) {
+        messenger.showSnackBar(SnackBar(content: Text(i18n.t('room_ended'))));
+        return;
+      }
+      await openRoom(context, room);
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
+  }
 
   Widget _page(AppTab t) => switch (t) {
     AppTab.home => const HomeScreen(),

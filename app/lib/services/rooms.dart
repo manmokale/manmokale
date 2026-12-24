@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
 
+import '../config.dart';
 import 'api.dart';
 import 'realtime.dart';
 
@@ -16,6 +19,10 @@ class RoomPerson {
   String get role => json['role'] ?? 'listener';
   bool get handRaised => json['hand_raised'] == true;
   bool get isHost => role == 'host';
+  bool get isCohost => role == 'cohost';
+
+  /// Runs the room: the host or a co-host.
+  bool get isManager => isHost || isCohost;
   bool get canSpeak => role != 'listener';
 }
 
@@ -42,17 +49,74 @@ class RoomInfo {
   ];
 }
 
-/// Rooms: the list of live rooms, and the one I'm in. The audio goes through
-/// LiveKit; the backend says who may be in which room and as what, and pushes
+/// Rooms: the list of live rooms, and the one I'm in. Audio and video go
+/// through LiveKit; the backend says who may be in which room and as what, and pushes
 /// changes over the socket (room.updated, room.role, room.removed,
 /// room.ended, room.charged).
 class RoomsService extends ChangeNotifier {
   RoomsService(this._api, this._rt) {
     _sub = _rt.messages.listen(_onMessage);
+    _watchLinks();
   }
   final Api _api;
   final Realtime _rt;
   late final StreamSubscription _sub;
+  StreamSubscription? _links;
+
+  /// A room link the app was opened with (or got while open), waiting to be
+  /// opened once signed in: the room's id.
+  String? pendingLink;
+
+  /// The room id in a room link (…/r/ROOM_ID), if [u] is one.
+  static String? roomIdFrom(Uri u) {
+    final s = u.pathSegments;
+    if (s.length == 2 && s[0] == 'r' && _uuid.hasMatch(s[1])) return s[1];
+    return null;
+  }
+
+  static final _uuid = RegExp(
+    r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  );
+
+  void _watchLinks() {
+    if (kIsWeb) {
+      pendingLink = roomIdFrom(Uri.base);
+      // Show the plain address: a reload shouldn't open the room again.
+      if (pendingLink != null) {
+        SystemNavigator.routeInformationUpdated(
+          uri: Uri(path: '/'),
+          replace: true,
+        );
+      }
+      return;
+    }
+    final links = AppLinks();
+    void got(Uri u) {
+      final id = roomIdFrom(u);
+      if (id == null) return;
+      pendingLink = id;
+      notifyListeners();
+    }
+
+    links
+        .getInitialLink()
+        .then((u) {
+          if (u != null) got(u);
+        })
+        .catchError((_) {});
+    _links = links.uriLinkStream.listen(got, onError: (_) {});
+  }
+
+  /// Takes the waiting room link, if any.
+  String? takeLink() {
+    final id = pendingLink;
+    pendingLink = null;
+    return id;
+  }
+
+  /// One room as it is now.
+  Future<RoomInfo> fetch(String id) async =>
+      RoomInfo(Map<String, dynamic>.from(await _api.get('/v1/rooms/$id')));
 
   /// Live rooms (null until loaded). [disabled]: the server has rooms off.
   List<RoomInfo>? rooms;
@@ -65,6 +129,8 @@ class RoomsService extends ChangeNotifier {
   lk.EventsListener<lk.RoomEvent>? _events;
   bool connecting = false;
   bool micOn = false;
+  bool camOn = false;
+  bool frontCamera = true;
 
   /// Who is talking right now (user ids).
   Set<String> speaking = {};
@@ -81,6 +147,28 @@ class RoomsService extends ChangeNotifier {
 
   bool get inRoom => current != null;
   bool get canSpeak => role != 'listener';
+  bool get isManager => role == 'host' || role == 'cohost';
+
+  /// The link that opens room [id] (the web app; the phone apps too, where
+  /// they handle it).
+  static String link(String id) => AppConfig.webLink('/r/$id');
+
+  /// The camera picture of [userId] in my room, if they have it on.
+  lk.VideoTrack? videoOf(String userId) {
+    final room = _lk;
+    if (room == null) return null;
+    final lk.Participant? p = room.localParticipant?.identity == userId
+        ? room.localParticipant
+        : room.remoteParticipants.values
+              .where((r) => r.identity == userId)
+              .firstOrNull;
+    if (p == null) return null;
+    for (final pub in p.videoTrackPublications) {
+      final t = pub.track;
+      if (t is lk.VideoTrack && !pub.muted) return t;
+    }
+    return null;
+  }
 
   /// Loads the live rooms.
   Future<void> refresh() async {
@@ -137,6 +225,9 @@ class RoomsService extends ChangeNotifier {
       roomOptions: const lk.RoomOptions(
         adaptiveStream: true,
         dynacast: true,
+        defaultCameraCaptureOptions: lk.CameraCaptureOptions(
+          params: lk.VideoParametersPresets.h540_169,
+        ),
         defaultAudioCaptureOptions: lk.AudioCaptureOptions(
           noiseSuppression: true,
           echoCancellation: true,
@@ -150,6 +241,13 @@ class RoomsService extends ChangeNotifier {
         speaking = {for (final p in e.speakers) p.identity};
         notifyListeners();
       })
+      // Cameras going on and off: redraw the tiles.
+      ..on<lk.TrackSubscribedEvent>((_) => notifyListeners())
+      ..on<lk.TrackUnsubscribedEvent>((_) => notifyListeners())
+      ..on<lk.TrackMutedEvent>((_) => notifyListeners())
+      ..on<lk.TrackUnmutedEvent>((_) => notifyListeners())
+      ..on<lk.LocalTrackPublishedEvent>((_) => notifyListeners())
+      ..on<lk.LocalTrackUnpublishedEvent>((_) => notifyListeners())
       ..on<lk.AudioPlaybackStatusChanged>((e) {
         needsTapForAudio = !e.isPlaying;
         notifyListeners();
@@ -193,7 +291,35 @@ class RoomsService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Leaves the room I'm in (the host leaving ends it).
+  Future<void> setCamera(bool on) async {
+    final p = _lk?.localParticipant;
+    if (p == null || (on && !canSpeak)) return;
+    await p.setCameraEnabled(
+      on,
+      cameraCaptureOptions: lk.CameraCaptureOptions(
+        cameraPosition: frontCamera
+            ? lk.CameraPosition.front
+            : lk.CameraPosition.back,
+        params: lk.VideoParametersPresets.h540_169,
+      ),
+    );
+    camOn = on;
+    notifyListeners();
+  }
+
+  /// Front camera to back and back again.
+  Future<void> switchCamera() async {
+    final pubs = _lk?.localParticipant?.videoTrackPublications ?? const [];
+    final track = pubs.map((p) => p.track).whereType<lk.LocalVideoTrack>();
+    if (track.isEmpty) return;
+    frontCamera = !frontCamera;
+    await track.first.setCameraPosition(
+      frontCamera ? lk.CameraPosition.front : lk.CameraPosition.back,
+    );
+    notifyListeners();
+  }
+
+  /// Leaves the room I'm in (the last host or co-host leaving ends it).
   Future<void> leave() async {
     final id = current?.id;
     await _close();
@@ -204,7 +330,7 @@ class RoomsService extends ChangeNotifier {
     }
   }
 
-  /// Host: ends the room for everyone.
+  /// Host or co-host: ends the room for everyone.
   Future<void> end() async {
     final id = current?.id;
     if (id == null) return;
@@ -217,7 +343,8 @@ class RoomsService extends ChangeNotifier {
     if (id != null) await _api.post('/v1/rooms/$id/hand', {'up': up});
   }
 
-  /// Host: makes someone a speaker or a listener; or I step down myself.
+  /// Host or co-host: makes someone a speaker or a listener (only the host
+  /// makes co-hosts); or I step down myself.
   Future<void> setRole(String userId, String role) async {
     final id = current?.id;
     if (id != null) {
@@ -225,7 +352,7 @@ class RoomsService extends ChangeNotifier {
     }
   }
 
-  /// Host: removes someone (they can't come back).
+  /// Host or co-host: removes someone (they can't come back).
   Future<void> kick(String userId) async {
     final id = current?.id;
     if (id != null) await _api.post('/v1/rooms/$id/members/$userId/kick');
@@ -240,6 +367,8 @@ class RoomsService extends ChangeNotifier {
     current = null;
     role = 'listener';
     micOn = false;
+    camOn = false;
+    frontCamera = true;
     speaking = {};
     paidUntil = null;
     needsTapForAudio = false;
@@ -266,6 +395,7 @@ class RoomsService extends ChangeNotifier {
       case 'room.role':
         role = m['role'] ?? 'listener';
         if (!canSpeak && micOn) setMic(false);
+        if (!canSpeak && camOn) setCamera(false);
         notifyListeners();
       case 'room.charged':
         paidUntil = DateTime.tryParse(m['paid_until'] ?? '')?.toLocal();
@@ -279,6 +409,7 @@ class RoomsService extends ChangeNotifier {
   @override
   void dispose() {
     _sub.cancel();
+    _links?.cancel();
     _close();
     super.dispose();
   }

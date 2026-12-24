@@ -27,7 +27,7 @@ type roomResp struct {
 }
 
 // Rooms: hosting, joining (free, one-time and per-minute fees), raising a
-// hand, speakers, kicking, leaving and ending. LiveKit carries the audio;
+// hand, speakers, co-hosts, kicking, leaving and ending. LiveKit carries the media;
 // here nobody connects to it, so this is the rules, not the sound.
 func TestRooms(t *testing.T) {
 	lat, lng := 10+rand.Float64()*20, 70+rand.Float64()*10
@@ -160,18 +160,51 @@ func TestRooms(t *testing.T) {
 		t.Fatalf("bad id: %d", c)
 	}
 
-	// The host leaving ends it for everyone.
+	// Co-hosts: only the host names them; they make speakers; the room lives
+	// on while one of them is in it, and ends when the last one leaves.
+	d := login(t, "male", []string{"mr"}, lat, lng)
+	defer d.ws.CloseNow()
 	topup(t, b, 10000)
+	topup(t, d, 10000)
 	if c, _ := join(b, fee); c != 200 {
 		t.Fatalf("b joins: %d", c)
+	}
+	if c, _ := join(d, fee); c != 200 {
+		t.Fatalf("d joins: %d", c)
+	}
+	if c := role(b, d.id, "cohost"); c != http.StatusForbidden {
+		t.Fatalf("listener named a co-host: %d", c)
+	}
+	if c := role(host, b.id, "cohost"); c != http.StatusNoContent {
+		t.Fatalf("make co-host: %d", c)
+	}
+	if e := b.expect(t, "room.role"); e["role"] != "cohost" {
+		t.Fatalf("co-host event: %v", e)
+	}
+	if c := role(b, d.id, "speaker"); c != http.StatusNoContent {
+		t.Fatalf("co-host makes a speaker: %d", c)
+	}
+	if c := role(b, d.id, "cohost"); c != http.StatusForbidden {
+		t.Fatalf("co-host named a co-host: %d", c)
+	}
+	if c := call(t, "POST", "/v1/rooms/"+id+"/members/"+host.id+"/kick", b.token, nil, nil); c == http.StatusNoContent {
+		t.Fatalf("co-host kicked the host")
 	}
 	if c := call(t, "POST", "/v1/rooms/"+id+"/leave", host.token, nil, nil); c != http.StatusNoContent {
 		t.Fatalf("host leaves: %d", c)
 	}
-	if e := b.expect(t, "room.ended"); e["room_id"] != id {
+	got = roomResp{}
+	call(t, "GET", "/v1/rooms/"+id, d.token, nil, &got.Room)
+	if got.Room.Status != "live" {
+		t.Fatalf("room ended with a co-host in it: %+v", got.Room)
+	}
+	if c := call(t, "POST", "/v1/rooms/"+id+"/leave", b.token, nil, nil); c != http.StatusNoContent {
+		t.Fatalf("co-host leaves: %d", c)
+	}
+	if e := d.expect(t, "room.ended"); e["room_id"] != id {
 		t.Fatalf("end event: %v", e)
 	}
-	if c, _ := join(b, fee); c != http.StatusGone {
+	if c, _ := join(d, fee); c != http.StatusGone {
 		t.Fatalf("joined an ended room: %d", c)
 	}
 
@@ -195,6 +228,18 @@ func TestRooms(t *testing.T) {
 	}
 	if c := call(t, "POST", "/v1/rooms/"+id+"/end", host.token, nil, nil); c != http.StatusNoContent {
 		t.Fatalf("end: %d", c)
+	}
+
+	// With no co-host, the host leaving ends it at once.
+	c, room = create(host, map[string]any{"title": "Short one"})
+	if c != http.StatusCreated {
+		t.Fatalf("create: %d", c)
+	}
+	call(t, "POST", "/v1/rooms/"+room.Room.ID+"/leave", host.token, nil, nil)
+	got = roomResp{}
+	call(t, "GET", "/v1/rooms/"+room.Room.ID, host.token, nil, &got.Room)
+	if got.Room.Status != "ended" {
+		t.Fatalf("host left, room still %q", got.Room.Status)
 	}
 }
 
