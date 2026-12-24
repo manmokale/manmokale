@@ -184,16 +184,39 @@ class _RoomScreenState extends State<RoomScreen> {
                         }),
                         style: const TextStyle(color: Colors.white54),
                       ),
-                      trailing: rooms.isManager && p.role == 'listener'
-                          ? FilledButton(
-                              style: FilledButton.styleFrom(
-                                backgroundColor: AppColors.mint,
-                                foregroundColor: AppColors.night,
-                                minimumSize: const Size(0, 36),
-                              ),
-                              onPressed: () =>
-                                  _run(() => rooms.setRole(p.id, 'speaker')),
-                              child: Text(i18n.t('room_make_speaker')),
+                      trailing: rooms.isManager && p.id != me
+                          ? Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Let a listener talk.
+                                if (p.role == 'listener')
+                                  _ActionIcon(
+                                    icon: Icons.mic_rounded,
+                                    color: AppColors.mint,
+                                    tooltip: i18n.t('room_allow_talk'),
+                                    onTap: () => _run(
+                                      () => rooms.setRole(p.id, 'speaker'),
+                                    ),
+                                  ),
+                                // Turn the hand down.
+                                _ActionIcon(
+                                  icon: Icons.close_rounded,
+                                  color: Colors.white70,
+                                  tooltip: i18n.t('room_reject'),
+                                  onTap: () =>
+                                      _run(() => rooms.lowerHand(p.id)),
+                                ),
+                                // Out of the room (not the host; a co-host only
+                                // by the host).
+                                if (!p.isHost &&
+                                    (rooms.role == 'host' || !p.isCohost))
+                                  _ActionIcon(
+                                    icon: Icons.person_remove_rounded,
+                                    color: AppColors.rose,
+                                    tooltip: i18n.t('room_kick'),
+                                    onTap: () => _kick(p),
+                                  ),
+                              ],
                             )
                           : const Text('✋', style: TextStyle(fontSize: 20)),
                       onTap: () => Navigator.pop(ctx, p),
@@ -345,6 +368,9 @@ class _RoomScreenState extends State<RoomScreen> {
       builder: (ctx) => Consumer<RoomsService>(
         builder: (ctx, rooms, _) {
           final all = rooms.current?.members ?? const <RoomPerson>[];
+          final asking = rooms.isManager
+              ? rooms.current?.requests ?? const <RoomPerson>[]
+              : const <RoomPerson>[];
           final groups = [
             ('room_host', all.where((p) => p.isHost)),
             ('room_cohost', all.where((p) => p.isCohost)),
@@ -371,6 +397,52 @@ class _RoomScreenState extends State<RoomScreen> {
                       ),
                     ),
                   ),
+                  // Asking to join (an approval room): first, to approve.
+                  if (asking.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                      child: _SectionTitle(
+                        '${i18n.t('room_requests')} · ${asking.length}',
+                      ),
+                    ),
+                    for (final p in asking)
+                      ListTile(
+                        leading: GradientAvatar(
+                          name: p.name,
+                          size: 40,
+                          imageUrl: p.avatarUrl,
+                        ),
+                        title: Text(
+                          p.name,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.mint,
+                                foregroundColor: AppColors.night,
+                                minimumSize: const Size(0, 36),
+                              ),
+                              onPressed: () =>
+                                  _run(() => rooms.answerRequest(p.id, true)),
+                              child: Text(i18n.t('room_approve')),
+                            ),
+                            _ActionIcon(
+                              icon: Icons.close_rounded,
+                              color: Colors.white70,
+                              tooltip: i18n.t('room_reject'),
+                              onTap: () =>
+                                  _run(() => rooms.answerRequest(p.id, false)),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                   for (final (label, people) in groups)
                     if (people.isNotEmpty) ...[
                       Padding(
@@ -623,14 +695,19 @@ class _RoomScreenState extends State<RoomScreen> {
       case 'step_down':
         await _run(() => _rooms.setRole(me, 'listener'));
       case 'kick':
-        if (await confirm(
-          context,
-          i18n.t('room_kick_confirm', {'name': p.name}),
-          action: i18n.t('room_kick'),
-          keepKey: 'cancel',
-        )) {
-          await _run(() => _rooms.kick(p.id));
-        }
+        await _kick(p);
+    }
+  }
+
+  Future<void> _kick(RoomPerson p) async {
+    final i18n = context.read<I18n>();
+    if (await confirm(
+      context,
+      i18n.t('room_kick_confirm', {'name': p.name}),
+      action: i18n.t('room_kick'),
+      keepKey: 'cancel',
+    )) {
+      await _run(() => _rooms.kick(p.id));
     }
   }
 
@@ -690,12 +767,34 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
               const SizedBox(width: 6),
               Text(
-                '${members.length}',
+                '${members.length}/${room.max}',
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.w700,
                 ),
               ),
+              // Hosts: how many are asking to join.
+              if (rooms.isManager && room.requests.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.rose,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '+${room.requests.length}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -1702,6 +1801,28 @@ class _VideoTile extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// A small round icon action in a list row.
+class _ActionIcon extends StatelessWidget {
+  const _ActionIcon({
+    required this.icon,
+    required this.color,
+    required this.tooltip,
+    required this.onTap,
+  });
+  final IconData icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    onPressed: onTap,
+    icon: Icon(icon, color: color),
+    style: IconButton.styleFrom(backgroundColor: color.withValues(alpha: 0.14)),
   );
 }
 

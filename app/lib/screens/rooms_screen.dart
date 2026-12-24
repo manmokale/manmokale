@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../services/call_service.dart';
 import '../services/i18n.dart';
 import '../services/rooms.dart';
+import '../services/session.dart';
 import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/confirm.dart';
@@ -122,6 +123,36 @@ class _RoomsScreenState extends State<RoomsScreen> {
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _ReturnBanner(room: rooms.current!),
               ),
+            // Asked to join an approval room: waiting for the host.
+            if (rooms.waitingFor != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: GlassCard(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+                  child: Row(
+                    children: [
+                      const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.4),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          i18n.t('room_request_sent'),
+                          style: text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: rooms.cancelRequest,
+                        child: Text(i18n.t('cancel')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (list == null)
               const Padding(
                 padding: EdgeInsets.all(40),
@@ -183,6 +214,10 @@ Future<void> openRoom(BuildContext context, RoomInfo r) async {
     messenger.showSnackBar(SnackBar(content: Text(i18n.t('room_in_call'))));
     return;
   }
+  // An approval room I may not be let into yet: ask (any fee is paid once
+  // I'm let in). The server knows if I was approved before and lets me
+  // straight in then.
+  final ask = r.needsApproval && r.host.id != context.read<Session>().me?.id;
   if (r.fee > 0) {
     if (wallet.loaded && wallet.balance < r.fee) {
       messenger.showSnackBar(
@@ -199,23 +234,42 @@ Future<void> openRoom(BuildContext context, RoomInfo r) async {
       return;
     }
     final amount = wallet.format(r.fee);
+    final feeText = i18n.t(
+      r.feeKind == 'minute'
+          ? 'room_join_minute_confirm'
+          : 'room_join_once_confirm',
+      {'amount': amount, 'title': r.title},
+    );
     final ok = await confirm(
       context,
-      i18n.t(
-        r.feeKind == 'minute'
-            ? 'room_join_minute_confirm'
-            : 'room_join_once_confirm',
-        {'amount': amount, 'title': r.title},
-      ),
-      action: r.feeKind == 'minute'
+      ask
+          ? '${i18n.t('room_request_confirm', {'title': r.title})}\n\n$feeText'
+          : feeText,
+      action: ask
+          ? i18n.t('room_ask')
+          : r.feeKind == 'minute'
           ? i18n.t('room_join')
           : i18n.t('media_unlock_pay', {'amount': amount}),
+      keepKey: 'cancel',
+    );
+    if (!ok) return;
+  } else if (ask) {
+    final ok = await confirm(
+      context,
+      i18n.t('room_request_confirm', {'title': r.title}),
+      action: i18n.t('room_ask'),
       keepKey: 'cancel',
     );
     if (!ok) return;
   }
   try {
     final paid = await rooms.join(r.id, r.fee);
+    if (rooms.waitingFor?.id == r.id) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(i18n.t('room_request_sent'))),
+      );
+      return;
+    }
     if (paid != null) wallet.refresh().catchError((_) {});
     nav.push(MaterialPageRoute(builder: (_) => const RoomScreen()));
   } catch (e) {
@@ -255,6 +309,7 @@ class _StartSheetState extends State<_StartSheet> {
   final _title = TextEditingController();
   String _kind = 'free';
   int _fee = 0;
+  String _access = 'open';
   bool _busy = false;
   String? _error;
 
@@ -286,6 +341,7 @@ class _StartSheetState extends State<_StartSheet> {
         _title.text.trim(),
         _kind,
         _kind == 'free' ? 0 : _fee,
+        access: _access,
       );
       nav.pop(true);
     } catch (e) {
@@ -333,8 +389,45 @@ class _StartSheetState extends State<_StartSheet> {
                         border: const OutlineInputBorder(),
                       ),
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      i18n.t('room_access'),
+                      style: text.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final (k, label, icon) in [
+                          ('open', 'room_access_open', Icons.public_rounded),
+                          (
+                            'approval',
+                            'room_access_approval',
+                            Icons.lock_rounded,
+                          ),
+                        ])
+                          ChoiceChip(
+                            avatar: Icon(icon, size: 18),
+                            label: Text(i18n.t(label)),
+                            selected: _access == k,
+                            onSelected: (_) => setState(() => _access = k),
+                          ),
+                      ],
+                    ),
+                    if (_access == 'approval')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          i18n.t('room_access_hint'),
+                          style: text.bodySmall?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
                     if (paidOn) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 16),
                       Text(
                         i18n.t('room_entry'),
                         style: text.titleSmall?.copyWith(
@@ -457,6 +550,21 @@ class _RoomCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
+                  if (room.needsApproval) ...[
+                    _Badge(
+                      icon: Icons.lock_rounded,
+                      label: i18n.t('room_approval_badge'),
+                      color: AppColors.violet,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  if (room.full) ...[
+                    _Badge(
+                      label: i18n.t('room_full_badge'),
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Expanded(
                     child: Text(
                       room.title,
@@ -512,7 +620,7 @@ class _RoomCard extends StatelessWidget {
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    '${room.count}',
+                    '${room.count}/${room.max}',
                     style: text.bodyMedium?.copyWith(
                       color: AppColors.muted,
                       fontWeight: FontWeight.w600,
@@ -574,4 +682,38 @@ class _ReturnBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A small label on a room card ("Approval", "Full").
+class _Badge extends StatelessWidget {
+  const _Badge({required this.label, required this.color, this.icon});
+  final String label;
+  final Color color;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (icon != null) ...[
+          Icon(icon, size: 12, color: color),
+          const SizedBox(width: 3),
+        ],
+        Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    ),
+  );
 }

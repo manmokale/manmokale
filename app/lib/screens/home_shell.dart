@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -5,11 +7,13 @@ import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/rooms.dart';
 import '../theme.dart';
+import '../services/wallet.dart';
 import '../widgets/fancy.dart';
 import '../widgets/top_bar.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
 import 'profile_screen.dart';
+import 'room_screen.dart';
 import 'rooms_screen.dart';
 import 'wallet_screen.dart';
 
@@ -37,17 +41,50 @@ class _HomeShellState extends State<HomeShell> {
 
   late final RoomsService _rooms = context.read<RoomsService>();
 
+  StreamSubscription? _approvals, _notices;
+
   @override
   void initState() {
     super.initState();
     _rooms.addListener(_roomLink);
     WidgetsBinding.instance.addPostFrameCallback((_) => _roomLink());
+    _approvals = _rooms.approvals.listen(_approved);
+    _notices = _rooms.notices.listen((n) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.read<I18n>().t(n.key, n.args))),
+      );
+    });
   }
 
   @override
   void dispose() {
     _rooms.removeListener(_roomLink);
+    _approvals?.cancel();
+    _notices?.cancel();
     super.dispose();
+  }
+
+  /// Let into the room I asked to join: join it (with the fee I agreed to)
+  /// and open it.
+  Future<void> _approved(({String id, int fee}) w) async {
+    if (!mounted) return;
+    final i18n = context.read<I18n>();
+    final messenger = ScaffoldMessenger.of(context);
+    final nav = Navigator.of(context);
+    final wallet = context.read<WalletService>();
+    messenger.showSnackBar(
+      SnackBar(content: Text(i18n.t('room_approved_joining'))),
+    );
+    try {
+      final paid = await _rooms.join(w.id, w.fee);
+      if (paid != null) wallet.refresh().catchError((_) {});
+      if (_rooms.current?.id == w.id) {
+        nav.push(MaterialPageRoute(builder: (_) => const RoomScreen()));
+      }
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
+    }
   }
 
   /// Opened with a room link (…/r/ROOM_ID): to Rooms, and into that room.

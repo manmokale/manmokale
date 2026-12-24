@@ -29,6 +29,12 @@ const (
 	RoleListener = "listener"
 )
 
+// Who can join.
+const (
+	AccessOpen     = "open"     // anyone
+	AccessApproval = "approval" // people ask; a host or co-host lets them in
+)
+
 // Fee kinds.
 const (
 	FeeFree   = "free"
@@ -49,6 +55,8 @@ var (
 	ErrNotMember       = errors.New("not_member")
 	ErrBadTitle        = errors.New("bad_title")
 	ErrBadPrice        = errors.New("bad_price")
+	ErrBadAccess       = errors.New("bad_access")
+	ErrNoRequest       = errors.New("no_request")
 )
 
 // Config: limits and timings.
@@ -108,6 +116,8 @@ type Room struct {
 	Title     string    `json:"title"`
 	FeeKind   string    `json:"fee_kind"`
 	Fee       int64     `json:"fee"`
+	Access    string    `json:"access"`
+	Max       int       `json:"max"` // the most people in it at once
 	Status    string    `json:"status"`
 	Host      Person    `json:"host"`
 	CreatedAt time.Time `json:"created_at"`
@@ -119,6 +129,9 @@ type Room struct {
 	Members    []Member `json:"members,omitempty"`
 	GiftsTotal int64    `json:"gifts_total,omitempty"`
 	TopGifters []Person `json:"top_gifters,omitempty"`
+	// People asking to join (an approval room), the oldest first: sent to
+	// its hosts and co-hosts only.
+	Requests []Person `json:"requests,omitempty"`
 }
 
 // Joined is what joining returns: the room, how to connect, and (for a paid
@@ -130,6 +143,9 @@ type Joined struct {
 	Role      string     `json:"role"`
 	Balance   *int64     `json:"balance,omitempty"`
 	PaidUntil *time.Time `json:"paid_until,omitempty"` // per-minute rooms
+	// An approval room I'm not let into yet: my request is waiting (no URL
+	// or token; I'm told with room.approved when I can join).
+	Pending bool `json:"pending,omitempty"`
 }
 
 func (s *Service) on() error {
@@ -147,7 +163,7 @@ func (s *Service) avatar(key *string) string {
 }
 
 // Create opens a room hosted by me and joins me to it as host.
-func (s *Service) Create(ctx context.Context, me, title, feeKind string, fee int64) (*Joined, error) {
+func (s *Service) Create(ctx context.Context, me, title, feeKind string, fee int64, access string) (*Joined, error) {
 	if err := s.on(); err != nil {
 		return nil, err
 	}
@@ -161,12 +177,18 @@ func (s *Service) Create(ctx context.Context, me, title, feeKind string, fee int
 	if !s.Wallet.RoomPriceAllowed(feeKind, fee) {
 		return nil, ErrBadPrice
 	}
+	if access == "" {
+		access = AccessOpen
+	}
+	if access != AccessOpen && access != AccessApproval {
+		return nil, ErrBadAccess
+	}
 	var id string
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			INSERT INTO rooms (host_id, title, fee_kind, fee) VALUES ($1, $2, $3, $4)
+			INSERT INTO rooms (host_id, title, fee_kind, fee, access) VALUES ($1, $2, $3, $4, $5)
 			ON CONFLICT (host_id) WHERE status = 'live' DO NOTHING RETURNING id`,
-			me, title, feeKind, fee).Scan(&id)
+			me, title, feeKind, fee, access).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAlreadyHosting
 		}
@@ -198,6 +220,9 @@ func (s *Service) joined(ctx context.Context, id, me, role string, bal *int64, p
 		return nil, err
 	}
 	s.broadcast(ctx, id, me)
+	if role != RoleHost && role != RoleCohost {
+		r.Requests = nil
+	}
 	return &Joined{Room: r, URL: s.LK.URL, Token: tok, Role: role, Balance: bal, PaidUntil: paidUntil}, nil
 }
 
@@ -207,12 +232,12 @@ func (s *Service) List(ctx context.Context) ([]Room, error) {
 		return nil, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT r.id, r.title, r.fee_kind, r.fee, r.status, r.created_at,
+		SELECT r.id, r.title, r.fee_kind, r.fee, r.access, r.status, r.created_at,
 		       h.id, coalesce(h.display_name, ''), h.avatar_key,
 		       (SELECT count(*) FROM room_members m WHERE m.room_id=r.id AND m.present)
 		FROM rooms r JOIN users h ON h.id = r.host_id
 		WHERE r.status = 'live'
-		ORDER BY 10 DESC, r.created_at DESC
+		ORDER BY 11 DESC, r.created_at DESC
 		LIMIT 100`)
 	if err != nil {
 		return nil, err
@@ -222,10 +247,11 @@ func (s *Service) List(ctx context.Context) ([]Room, error) {
 	for rows.Next() {
 		var r Room
 		var key *string
-		if err := rows.Scan(&r.ID, &r.Title, &r.FeeKind, &r.Fee, &r.Status, &r.CreatedAt,
+		if err := rows.Scan(&r.ID, &r.Title, &r.FeeKind, &r.Fee, &r.Access, &r.Status, &r.CreatedAt,
 			&r.Host.ID, &r.Host.Name, &key, &r.Count); err != nil {
 			return nil, err
 		}
+		r.Max = s.Cfg.MaxMembers
 		r.Host.AvatarURL = s.avatar(key)
 		out = append(out, r)
 	}
@@ -255,10 +281,10 @@ func (s *Service) Get(ctx context.Context, id string) (*Room, error) {
 	var r Room
 	var key *string
 	err := s.Pool.QueryRow(ctx, `
-		SELECT r.id, r.title, r.fee_kind, r.fee, r.status, r.created_at,
+		SELECT r.id, r.title, r.fee_kind, r.fee, r.access, r.status, r.created_at,
 		       h.id, coalesce(h.display_name, ''), h.avatar_key
 		FROM rooms r JOIN users h ON h.id = r.host_id WHERE r.id = $1`, id).
-		Scan(&r.ID, &r.Title, &r.FeeKind, &r.Fee, &r.Status, &r.CreatedAt, &r.Host.ID, &r.Host.Name, &key)
+		Scan(&r.ID, &r.Title, &r.FeeKind, &r.Fee, &r.Access, &r.Status, &r.CreatedAt, &r.Host.ID, &r.Host.Name, &key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -266,7 +292,11 @@ func (s *Service) Get(ctx context.Context, id string) (*Room, error) {
 		return nil, err
 	}
 	r.Host.AvatarURL = s.avatar(key)
+	r.Max = s.Cfg.MaxMembers
 	if r.Members, err = s.members(ctx, id); err != nil {
+		return nil, err
+	}
+	if r.Requests, err = s.requests(ctx, id); err != nil {
 		return nil, err
 	}
 	r.Count = len(r.Members)
@@ -320,10 +350,10 @@ func (s *Service) Join(ctx context.Context, me, id string, fee int64) (*Joined, 
 	if err := s.on(); err != nil {
 		return nil, err
 	}
-	var host, kind, status string
+	var host, kind, status, access string
 	var price int64
-	err := s.Pool.QueryRow(ctx, `SELECT host_id, fee_kind, fee, status FROM rooms WHERE id=$1`, id).
-		Scan(&host, &kind, &price, &status)
+	err := s.Pool.QueryRow(ctx, `SELECT host_id, fee_kind, fee, status, access FROM rooms WHERE id=$1`, id).
+		Scan(&host, &kind, &price, &status, &access)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -356,11 +386,15 @@ func (s *Service) Join(ctx context.Context, me, id string, fee int64) (*Joined, 
 	err = s.Pool.QueryRow(ctx, `
 		SELECT role, banned, present, paid_once, minutes, paid_until FROM room_members WHERE room_id=$1 AND user_id=$2`, id, me).
 		Scan(&role, &banned, &present, &paidOnce, &minutes, &paidUntil)
+	approved := err == nil // been let in before (or approved since)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 	if banned {
 		return nil, ErrBanned
+	}
+	if access == AccessApproval && !approved {
+		return s.request(ctx, me, id)
 	}
 	if !present {
 		var n int
@@ -436,6 +470,13 @@ func (s *Service) Leave(ctx context.Context, me, id string) error {
 	if err := s.on(); err != nil {
 		return err
 	}
+	// Still waiting to be let in: leaving takes the request back.
+	if tag, err := s.Pool.Exec(ctx, `DELETE FROM room_requests WHERE room_id=$1 AND user_id=$2`, id, me); err != nil {
+		return err
+	} else if tag.RowsAffected() > 0 {
+		s.broadcast(ctx, id, "")
+		return nil
+	}
 	var role string
 	err := s.Pool.QueryRow(ctx, `
 		UPDATE room_members SET present=false, hand_raised=false WHERE room_id=$1 AND user_id=$2 RETURNING role`, id, me).
@@ -492,6 +533,16 @@ func (s *Service) end(ctx context.Context, id, reason string) error {
 		}
 	}
 	rows.Close()
+	// Anyone still waiting to be let in is told too.
+	if rows, err := s.Pool.Query(ctx, `DELETE FROM room_requests WHERE room_id=$1 RETURNING user_id`, id); err == nil {
+		for rows.Next() {
+			var u string
+			if rows.Scan(&u) == nil {
+				ids = append(ids, u)
+			}
+		}
+		rows.Close()
+	}
 	for _, u := range ids {
 		s.Notify.Send(u, map[string]any{"type": "room.ended", "room_id": id, "reason": reason})
 	}
@@ -532,15 +583,20 @@ func (s *Service) RaiseHand(ctx context.Context, me, id string, up bool) error {
 	if err := s.on(); err != nil {
 		return err
 	}
-	tag, err := s.Pool.Exec(ctx, `
-		UPDATE room_members m SET hand_raised=$3 FROM rooms r
-		WHERE m.room_id=$1 AND m.user_id=$2 AND m.present AND r.id=m.room_id AND r.status='live'`,
-		id, me, up)
+	var was bool
+	err := s.Pool.QueryRow(ctx, `
+		UPDATE room_members m SET hand_raised=$3 FROM rooms r, room_members old
+		WHERE m.room_id=$1 AND m.user_id=$2 AND m.present AND r.id=m.room_id AND r.status='live'
+		  AND old.room_id=m.room_id AND old.user_id=m.user_id
+		RETURNING old.hand_raised`, id, me, up).Scan(&was)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotMember
+	}
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotMember
+	if up && !was {
+		s.toManagers(ctx, id, me, map[string]any{"type": "room.hand", "room_id": id, "user": s.person(ctx, me)})
 	}
 	s.broadcast(ctx, id, "")
 	return nil
@@ -650,9 +706,17 @@ func (s *Service) broadcast(ctx context.Context, id, skip string) {
 	if err != nil {
 		return
 	}
+	// Join requests go to hosts and co-hosts only.
+	plain := *r
+	plain.Requests = nil
 	for _, m := range r.Members {
-		if m.ID != skip {
+		if m.ID == skip {
+			continue
+		}
+		if m.Role == RoleHost || m.Role == RoleCohost {
 			s.Notify.Send(m.ID, map[string]any{"type": "room.updated", "room": r})
+		} else {
+			s.Notify.Send(m.ID, map[string]any{"type": "room.updated", "room": &plain})
 		}
 	}
 }
@@ -832,4 +896,129 @@ func (s *Service) chargeMinutes(ctx context.Context, id, host string, fee int64)
 		s.Notify.Send(d.user, map[string]any{"type": "room.charged", "room_id": id, "balance": bal, "paid_until": until})
 	}
 	return removed, nil
+}
+
+// ------------------------------------------------------- join requests
+
+// request: I ask to join approval room id. The hosts and co-hosts hear of
+// it; I hear back with room.approved or room.request_rejected.
+func (s *Service) request(ctx context.Context, me, id string) (*Joined, error) {
+	if _, err := s.Pool.Exec(ctx, `
+		INSERT INTO room_requests (room_id, user_id) VALUES ($1, $2)
+		ON CONFLICT (room_id, user_id) DO NOTHING`, id, me); err != nil {
+		return nil, err
+	}
+	s.toManagers(ctx, id, me, map[string]any{"type": "room.request", "room_id": id, "user": s.person(ctx, me)})
+	s.broadcast(ctx, id, "")
+	r, err := s.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	r.Requests, r.Members = nil, nil
+	return &Joined{Room: r, Role: RoleListener, Pending: true}, nil
+}
+
+// requests is who is asking to join room id, the oldest first.
+func (s *Service) requests(ctx context.Context, id string) ([]Person, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT u.id, coalesce(u.display_name, ''), u.avatar_key
+		FROM room_requests q JOIN users u ON u.id = q.user_id
+		WHERE q.room_id = $1 ORDER BY q.requested_at`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Person
+	for rows.Next() {
+		var p Person
+		var key *string
+		if err := rows.Scan(&p.ID, &p.Name, &key); err != nil {
+			return nil, err
+		}
+		p.AvatarURL = s.avatar(key)
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// Answer: a host or co-host lets someone asking in (approve) or not.
+// Approved, they're told to join (and pay any fee then).
+func (s *Service) Answer(ctx context.Context, me, id, who string, approve bool) error {
+	if err := s.on(); err != nil {
+		return err
+	}
+	if _, err := s.requireManager(ctx, me, id); err != nil {
+		return err
+	}
+	tag, err := s.Pool.Exec(ctx, `DELETE FROM room_requests WHERE room_id=$1 AND user_id=$2`, id, who)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoRequest
+	}
+	if approve {
+		if _, err := s.Pool.Exec(ctx, `
+			INSERT INTO room_members (room_id, user_id, role, present) VALUES ($1, $2, 'listener', false)
+			ON CONFLICT (room_id, user_id) DO NOTHING`, id, who); err != nil {
+			return err
+		}
+		s.Notify.Send(who, map[string]any{"type": "room.approved", "room_id": id})
+	} else {
+		s.Notify.Send(who, map[string]any{"type": "room.request_rejected", "room_id": id})
+	}
+	s.broadcast(ctx, id, "")
+	return nil
+}
+
+// LowerHand: a host or co-host turns down someone's raised hand (or I
+// lower my own).
+func (s *Service) LowerHand(ctx context.Context, me, id, who string) error {
+	if err := s.on(); err != nil {
+		return err
+	}
+	if me != who {
+		if _, err := s.requireManager(ctx, me, id); err != nil {
+			return err
+		}
+	}
+	tag, err := s.Pool.Exec(ctx, `
+		UPDATE room_members SET hand_raised=false WHERE room_id=$1 AND user_id=$2 AND present AND hand_raised`, id, who)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotMember
+	}
+	if me != who {
+		s.Notify.Send(who, map[string]any{"type": "room.hand_rejected", "room_id": id})
+	}
+	s.broadcast(ctx, id, "")
+	return nil
+}
+
+// person is user id as others see them.
+func (s *Service) person(ctx context.Context, id string) Person {
+	p := Person{ID: id}
+	var key *string
+	_ = s.Pool.QueryRow(ctx, `SELECT coalesce(display_name, ''), avatar_key FROM users WHERE id=$1`, id).Scan(&p.Name, &key)
+	p.AvatarURL = s.avatar(key)
+	return p
+}
+
+// toManagers sends msg to the hosts and co-hosts in room id now, but skip.
+func (s *Service) toManagers(ctx context.Context, id, skip string, msg map[string]any) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT user_id FROM room_members
+		WHERE room_id=$1 AND present AND role IN ('host','cohost') AND user_id<>$2`, id, skip)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var u string
+		if rows.Scan(&u) == nil {
+			s.Notify.Send(u, msg)
+		}
+	}
 }

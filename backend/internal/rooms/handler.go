@@ -32,6 +32,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{ErrNotMember, http.StatusNotFound, "they aren't in this room"},
 		{ErrBadTitle, http.StatusBadRequest, "give the room a name"},
 		{ErrBadPrice, http.StatusBadRequest, "that price can't be used"},
+		{ErrBadAccess, http.StatusBadRequest, "who can join: open or approval"},
+		{ErrNoRequest, http.StatusNotFound, "they aren't asking to join any more"},
 		{ErrBadEmoji, http.StatusBadRequest, "that emoji can't be sent"},
 		{ErrGiftTarget, http.StatusBadRequest, "gifts go to someone speaking"},
 		{ErrBadText, http.StatusBadRequest, "write something (up to 300 characters)"},
@@ -69,11 +71,12 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		Title   string `json:"title"`
 		FeeKind string `json:"fee_kind"`
 		Fee     int64  `json:"fee"`
+		Access  string `json:"access"` // open (default) | approval
 	}
 	if !httpx.Decode(w, r, &req) {
 		return
 	}
-	out, err := h.Svc.Create(r.Context(), httpx.UserID(r.Context()), req.Title, req.FeeKind, req.Fee)
+	out, err := h.Svc.Create(r.Context(), httpx.UserID(r.Context()), req.Title, req.FeeKind, req.Fee, req.Access)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -81,12 +84,17 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusCreated, out)
 }
 
-// Get: GET /v1/rooms/{id}
+// Get: GET /v1/rooms/{id} (join requests only for its hosts and co-hosts)
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
-	out, err := h.Svc.Get(r.Context(), chi.URLParam(r, "id"))
+	id := chi.URLParam(r, "id")
+	out, err := h.Svc.Get(r.Context(), id)
 	if err != nil {
 		h.fail(w, r, err)
 		return
+	}
+	if role, err := h.Svc.presentRole(r.Context(), id, httpx.UserID(r.Context())); err != nil ||
+		(role != RoleHost && role != RoleCohost) {
+		out.Requests = nil
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }
@@ -152,6 +160,20 @@ func (h *Handler) Role(w http.ResponseWriter, r *http.Request) {
 // Kick: POST /v1/rooms/{id}/members/{user}/kick (host)
 func (h *Handler) Kick(w http.ResponseWriter, r *http.Request) {
 	h.done(w, r, h.Svc.Kick(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user")))
+}
+
+// Approve / Reject: POST /v1/rooms/{id}/requests/{user}/approve|reject
+func (h *Handler) Approve(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.Answer(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user"), true))
+}
+
+func (h *Handler) Reject(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.Answer(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user"), false))
+}
+
+// Lower: POST /v1/rooms/{id}/members/{user}/lower: turn down a raised hand
+func (h *Handler) Lower(w http.ResponseWriter, r *http.Request) {
+	h.done(w, r, h.Svc.LowerHand(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user")))
 }
 
 // React: POST /v1/rooms/{id}/react {emoji}

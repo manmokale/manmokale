@@ -9,6 +9,7 @@ import '../config.dart';
 import 'api.dart';
 import 'call_service.dart' show Reaction;
 import 'realtime.dart';
+import 'sounds.dart';
 import 'wallet.dart' show GiftItem;
 
 /// A live chat message in my room. Kept only in memory, while I'm in the
@@ -74,6 +75,20 @@ class RoomInfo {
   ];
   List<RoomPerson> get members => [
     for (final p in json['members'] ?? const [])
+      RoomPerson(Map<String, dynamic>.from(p)),
+  ];
+
+  /// open: anyone joins; approval: people ask, a host lets them in.
+  String get access => json['access'] ?? 'open';
+  bool get needsApproval => access == 'approval';
+
+  /// The most people in it at once.
+  int get max => (json['max'] as num?)?.toInt() ?? 100;
+  bool get full => count >= max;
+
+  /// People asking to join (sent to hosts and co-hosts only).
+  List<RoomPerson> get requests => [
+    for (final p in json['requests'] ?? const [])
       RoomPerson(Map<String, dynamic>.from(p)),
   ];
 
@@ -344,23 +359,78 @@ class RoomsService extends ChangeNotifier {
   }
 
   /// Starts a room that I host, and joins it.
-  Future<void> create(String title, String feeKind, int fee) async {
+  Future<void> create(
+    String title,
+    String feeKind,
+    int fee, {
+    String access = 'open',
+  }) async {
     final d = await _api.post('/v1/rooms', {
       'title': title,
       'fee_kind': feeKind,
       'fee': fee,
+      'access': access,
     });
     await _enter(Map<String, dynamic>.from(d));
   }
 
   /// Joins a room, paying what [fee] says (the fee I agreed to). Returns my
-  /// balance when something was charged.
+  /// balance when something was charged. A room that needs approval may
+  /// only take my request: then [waitingFor] is set and I'm not in yet.
   Future<int?> join(String roomId, int fee) async {
     final d = Map<String, dynamic>.from(
       await _api.post('/v1/rooms/$roomId/join', {'fee': fee}),
     );
+    if (d['pending'] == true) {
+      waitingFor = (id: roomId, fee: fee);
+      notifyListeners();
+      return null;
+    }
+    if (waitingFor?.id == roomId) waitingFor = null;
     await _enter(d);
     return (d['balance'] as num?)?.toInt();
+  }
+
+  /// The approval room I've asked to join, and the fee I agreed to.
+  ({String id, int fee})? waitingFor;
+
+  final _approvals = StreamController<({String id, int fee})>.broadcast();
+  final _notices =
+      StreamController<({String key, Map<String, String> args})>.broadcast();
+
+  /// My request to join was approved: join now (the app opens the room).
+  Stream<({String id, int fee})> get approvals => _approvals.stream;
+
+  /// Things to tell me in a snackbar: a string key and its values.
+  Stream<({String key, Map<String, String> args})> get notices =>
+      _notices.stream;
+
+  /// Takes back my request to join.
+  Future<void> cancelRequest() async {
+    final w = waitingFor;
+    waitingFor = null;
+    notifyListeners();
+    if (w != null) {
+      try {
+        await _api.post('/v1/rooms/${w.id}/leave');
+      } catch (_) {}
+    }
+  }
+
+  /// Host or co-host: lets someone asking in, or not.
+  Future<void> answerRequest(String userId, bool approve) async {
+    final id = current?.id;
+    if (id != null) {
+      await _api.post(
+        '/v1/rooms/$id/requests/$userId/${approve ? 'approve' : 'reject'}',
+      );
+    }
+  }
+
+  /// Host or co-host: turns down someone's raised hand.
+  Future<void> lowerHand(String userId) async {
+    final id = current?.id;
+    if (id != null) await _api.post('/v1/rooms/$id/members/$userId/lower');
   }
 
   Future<void> _enter(Map<String, dynamic> d) async {
@@ -561,6 +631,27 @@ class RoomsService extends ChangeNotifier {
 
   void _onMessage(Map<String, dynamic> m) {
     final id = m['room_id'] ?? (m['room'] is Map ? m['room']['id'] : null);
+    // The room I'm waiting to be let into.
+    final w = waitingFor;
+    if (w != null && id == w.id) {
+      switch (m['type']) {
+        case 'room.approved':
+          waitingFor = null;
+          notifyListeners();
+          _approvals.add(w);
+          return;
+        case 'room.request_rejected':
+          waitingFor = null;
+          notifyListeners();
+          _notices.add((key: 'room_request_rejected', args: const {}));
+          return;
+        case 'room.ended':
+          waitingFor = null;
+          notifyListeners();
+          _notices.add((key: 'room_ended', args: const {}));
+          return;
+      }
+    }
     if (current == null || id != current!.id) return;
     switch (m['type']) {
       case 'room.updated':
@@ -571,6 +662,18 @@ class RoomsService extends ChangeNotifier {
         if (!canSpeak && micOn) setMic(false);
         if (!canSpeak && camOn) setCamera(false);
         notifyListeners();
+      // Hosts hear when someone asks to join or raises a hand.
+      case 'room.request' || 'room.hand':
+        final user = Map<String, dynamic>.from(m['user'] ?? const {});
+        Sounds.chime();
+        _notices.add((
+          key: m['type'] == 'room.request'
+              ? 'room_new_request'
+              : 'room_new_hand',
+          args: {'name': user['name'] ?? ''},
+        ));
+      case 'room.hand_rejected':
+        _notices.add((key: 'room_hand_rejected', args: const {}));
       case 'room.chat':
         final from = Map<String, dynamic>.from(m['from']);
         _addChat(
@@ -625,6 +728,8 @@ class RoomsService extends ChangeNotifier {
     _links?.cancel();
     _reactions.close();
     _gifts.close();
+    _approvals.close();
+    _notices.close();
     _close();
     super.dispose();
   }
