@@ -34,6 +34,7 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{ErrBadPrice, http.StatusBadRequest, "that price can't be used"},
 		{ErrBadEmoji, http.StatusBadRequest, "that emoji can't be sent"},
 		{ErrGiftTarget, http.StatusBadRequest, "gifts go to someone speaking"},
+		{ErrBadText, http.StatusBadRequest, "write something (up to 300 characters)"},
 	} {
 		if errors.Is(err, e.err) {
 			httpx.Error(w, e.status, e.err.Error(), e.msg)
@@ -162,6 +163,29 @@ func (h *Handler) React(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.done(w, r, h.Svc.React(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Emoji))
+}
+
+// Gifters: GET /v1/rooms/{id}/gifts -> {gifters: [...]}, the most generous
+// first.
+func (h *Handler) Gifters(w http.ResponseWriter, r *http.Request) {
+	out, err := h.Svc.Gifters(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"gifters": out})
+}
+
+// Chat: POST /v1/rooms/{id}/chat {text}: live, to whoever is in the room
+// now; not stored.
+func (h *Handler) Chat(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Text string `json:"text"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	h.done(w, r, h.Svc.Chat(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Text))
 }
 
 // Gift: POST /v1/rooms/{id}/gift {gift_id, to} -> {gift, balance}

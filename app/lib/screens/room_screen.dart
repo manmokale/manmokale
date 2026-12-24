@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -19,11 +20,12 @@ import '../widgets/top_bar.dart' show kFrameWidth;
 import 'rooms_screen.dart' show feeLabel;
 import 'wallet_screen.dart';
 
-/// Inside the room I'm in: speakers on top (their camera when it's on, else
-/// their photo, with a glow while they talk), then listeners; mic, camera,
-/// raise hand and leave at the bottom. The host and co-hosts tap someone to
-/// let them speak, move them back, or remove them; the host also names
-/// co-hosts. Anyone can share the room's link.
+/// Inside the room I'm in. Speaker view puts only whoever is talking on
+/// screen (their camera, else their photo); grid view shows everyone who can
+/// talk. Live chat runs over the stage (beside it on desktop); emojis and
+/// gifts float up. Everyone in the room is in a list behind the people count,
+/// where the host and co-hosts let people speak, move them back or remove
+/// them, and the host names co-hosts. Anyone can share the room's link.
 class RoomScreen extends StatefulWidget {
   const RoomScreen({super.key});
 
@@ -35,6 +37,9 @@ class _RoomScreenState extends State<RoomScreen> {
   late final RoomsService _rooms = context.read<RoomsService>();
   String _lastRole = '';
   StreamSubscription<RoomGift>? _giftSub;
+
+  /// Phones: the emoji bar is open.
+  bool _emojis = false;
 
   @override
   void initState() {
@@ -113,10 +118,13 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
-  /// Everyone listening, in a sheet (from the strip's "+N").
-  Future<void> _allListeners(List<RoomPerson> people, String me) async {
+  /// Who has sent gifts here, the most generous first.
+  Future<void> _gifters() async {
     final i18n = context.read<I18n>();
-    final pick = await showModalBottomSheet<RoomPerson>(
+    final wallet = context.read<WalletService>();
+    final me = context.read<Session>().me!.id;
+    final list = _rooms.gifters();
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: AppColors.night,
       showDragHandle: true,
@@ -124,23 +132,193 @@ class _RoomScreenState extends State<RoomScreen> {
       builder: (ctx) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
           ),
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            children: [
-              _SectionTitle('${i18n.t('room_listeners')} · ${people.length}'),
-              _Grid(
-                size: 56,
-                people: people,
-                speaking: const {},
-                me: me,
-                onTap: (p) => Navigator.pop(ctx, p),
-              ),
-            ],
+          child: FutureBuilder<List<RoomGifter>>(
+            future: list,
+            builder: (ctx, snap) {
+              final gs = snap.data;
+              return ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            i18n.t('room_gifters'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 18,
+                            ),
+                          ),
+                        ),
+                        const CoinIcon(size: 18),
+                        const SizedBox(width: 4),
+                        Text(
+                          wallet.format(_rooms.current?.giftsTotal ?? 0),
+                          style: const TextStyle(
+                            color: Color(0xFFFFC94D),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (gs == null)
+                    const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (gs.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        i18n.t('room_gifts_none'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                    )
+                  else
+                    for (final (i, g) in gs.indexed)
+                      ListTile(
+                        leading: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              width: 28,
+                              child: Text(
+                                i < 3 ? ['🥇', '🥈', '🥉'][i] : '${i + 1}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: i < 3 ? 20 : 14,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GradientAvatar(
+                              name: g.name,
+                              size: 40,
+                              imageUrl: g.avatarUrl,
+                            ),
+                          ],
+                        ),
+                        title: Text(
+                          g.id == me ? '${g.name} •' : g.name,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        subtitle: Text(
+                          i18n.t('room_gift_count', {'n': '${g.count}'}),
+                          style: const TextStyle(color: Colors.white54),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CoinIcon(size: 16),
+                            const SizedBox(width: 4),
+                            Text(
+                              wallet.format(g.total),
+                              style: const TextStyle(
+                                color: Color(0xFFFFC94D),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                ],
+              );
+            },
           ),
         ),
+      ),
+    );
+  }
+
+  /// Everyone in the room, by role, in a sheet; tap someone for what I can
+  /// do.
+  Future<void> _people(String me) async {
+    final i18n = context.read<I18n>();
+    final pick = await showModalBottomSheet<RoomPerson>(
+      context: context,
+      backgroundColor: AppColors.night,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<RoomsService>(
+        builder: (ctx, rooms, _) {
+          final all = rooms.current?.members ?? const <RoomPerson>[];
+          final groups = [
+            ('room_host', all.where((p) => p.isHost)),
+            ('room_cohost', all.where((p) => p.isCohost)),
+            ('room_speakers', all.where((p) => p.role == 'speaker')),
+            ('room_listeners', all.where((p) => p.role == 'listener')),
+          ];
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.75,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Text(
+                      '${i18n.t('room_people')} · ${all.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                  for (final (label, people) in groups)
+                    if (people.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+                        child: _SectionTitle(
+                          '${i18n.t(label)} · ${people.length}',
+                        ),
+                      ),
+                      for (final p in people)
+                        ListTile(
+                          leading: GradientAvatar(
+                            name: p.name,
+                            size: 40,
+                            imageUrl: p.avatarUrl,
+                          ),
+                          title: Text(
+                            p.id == me ? '${p.name} •' : p.name,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          trailing: p.handRaised
+                              ? const Text('✋', style: TextStyle(fontSize: 20))
+                              : rooms.speaking.contains(p.id)
+                              ? const Icon(
+                                  Icons.graphic_eq_rounded,
+                                  color: AppColors.mint,
+                                )
+                              : null,
+                          onTap: () => Navigator.pop(ctx, p),
+                        ),
+                    ],
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
     if (pick != null && mounted) await _personMenu(pick, me);
@@ -371,27 +549,20 @@ class _RoomScreenState extends State<RoomScreen> {
     final i18n = context.watch<I18n>();
     final rooms = context.watch<RoomsService>();
     final wallet = context.watch<WalletService>();
-    final me = context.read<Session>().me!.id;
+    final session = context.read<Session>();
+    final me = session.me!.id;
     final room = rooms.current;
     if (room == null) return const Scaffold(backgroundColor: AppColors.night);
     final members = room.members;
     final speakers = members.where((m) => m.canSpeak).toList();
-    // Speakers with their camera on get a video tile; the rest a photo.
-    final videos = [
-      for (final p in speakers)
-        if (rooms.videoOf(p.id) case final t?) (p, t),
-    ];
-    final faces = speakers
-        .where((p) => !videos.any((v) => v.$1.id == p.id))
-        .toList();
-    final listeners = members.where((m) => !m.canSpeak).toList();
     final mine = members.where((m) => m.id == me).firstOrNull;
     final text = Theme.of(context).textTheme;
-    // Desktop and tablets: speakers on a stage, listeners in a side panel,
-    // the controls in a floating bar.
+    // Desktop and tablets: chat beside the stage, controls in a floating bar.
     final wide = MediaQuery.sizeOf(context).width >= 900;
+    final grid = rooms.layout == 'grid';
 
-    final info = Row(
+    final fee = Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         if (room.fee > 0) ...[
           const CoinIcon(size: 16),
@@ -404,14 +575,113 @@ class _RoomScreenState extends State<RoomScreen> {
             fontWeight: FontWeight.w700,
           ),
         ),
-        if (wide) const SizedBox(width: 16) else const Spacer(),
-        const Icon(Icons.headphones_rounded, size: 16, color: Colors.white60),
-        const SizedBox(width: 4),
-        Text(
-          i18n.t('room_in', {'n': '${members.length}'}),
-          style: const TextStyle(color: Colors.white60),
-        ),
       ],
+    );
+
+    // How many are in: tap for everyone.
+    final people = Tooltip(
+      message: i18n.t('room_people'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: () => _people(me),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.people_alt_rounded,
+                size: 18,
+                color: Colors.white,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${members.length}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (members.any((m) => m.handRaised)) ...[
+                const SizedBox(width: 4),
+                const Text('✋', style: TextStyle(fontSize: 14)),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // Gifts so far: the top gifters' faces and the total; tap for everyone.
+    final top = room.topGifters;
+    final gifts = Tooltip(
+      message: i18n.t('room_gifters'),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: _gifters,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(6, 4, 12, 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFC94D).withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (top.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(left: 4, right: 2),
+                  child: Icon(
+                    Icons.card_giftcard_rounded,
+                    size: 18,
+                    color: Color(0xFFFFC94D),
+                  ),
+                )
+              else
+                SizedBox(
+                  width: 24.0 + (top.length - 1) * 14,
+                  height: 24,
+                  child: Stack(
+                    children: [
+                      for (final (i, p) in top.indexed)
+                        Positioned(
+                          left: i * 14.0,
+                          child: Container(
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppColors.night,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: GradientAvatar(
+                              name: p.name,
+                              size: 21,
+                              imageUrl: p.avatarUrl,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              const SizedBox(width: 6),
+              const CoinIcon(size: 14),
+              const SizedBox(width: 3),
+              Text(
+                wallet.coinNumber(room.giftsTotal),
+                style: const TextStyle(
+                  color: Color(0xFFFFC94D),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
 
     final notices = [
@@ -427,38 +697,76 @@ class _RoomScreenState extends State<RoomScreen> {
         ),
     ];
 
-    final stage = <Widget>[
-      _SectionTitle(i18n.t('room_speakers')),
-      if (videos.isNotEmpty) ...[
-        _VideoGrid(
-          tiles: videos,
-          wide: wide,
-          speaking: rooms.speaking,
-          me: me,
-          onTap: (p) => _personMenu(p, me),
-        ),
-        if (faces.isNotEmpty) const SizedBox(height: 20),
-      ],
-      _Grid(
-        size: wide ? 96 : 72,
-        people: faces,
-        speaking: rooms.speaking,
-        me: me,
-        onTap: (p) => _personMenu(p, me),
-      ),
-    ];
-
-    // Listeners: one row under the stage, as many as fit; the rest behind
-    // a "+N" that opens them all.
-    final strip = listeners.isEmpty
-        ? null
-        : _ListenerStrip(
-            people: listeners,
-            title: '${i18n.t('room_listeners')} · ${listeners.length}',
+    // The stage.
+    final Widget stage;
+    if (grid) {
+      final videos = [
+        for (final p in speakers)
+          if (rooms.videoOf(p.id) case final t?) (p, t),
+      ];
+      final faces = speakers
+          .where((p) => !videos.any((v) => v.$1.id == p.id))
+          .toList();
+      stage = ListView(
+        padding: EdgeInsets.fromLTRB(16, 12, 16, wide ? 16 : 120),
+        children: [
+          if (videos.isNotEmpty) ...[
+            _VideoGrid(
+              tiles: videos,
+              wide: wide,
+              speaking: rooms.speaking,
+              me: me,
+              onTap: (p) => _personMenu(p, me),
+            ),
+            if (faces.isNotEmpty) const SizedBox(height: 20),
+          ],
+          _Grid(
+            size: wide ? 96 : 72,
+            people: faces,
+            speaking: rooms.speaking,
             me: me,
             onTap: (p) => _personMenu(p, me),
-            onMore: () => _allListeners(listeners, me),
-          );
+          ),
+        ],
+      );
+    } else {
+      final focus =
+          speakers.where((p) => p.id == rooms.focusId).firstOrNull ??
+          speakers.firstOrNull;
+      stage = _Spotlight(
+        person: focus,
+        track: focus == null ? null : rooms.videoOf(focus.id),
+        speaking: focus != null && rooms.speaking.contains(focus.id),
+        mine: focus?.id == me,
+        empty: i18n.t('room_nobody_speaking'),
+        onTap: focus == null ? null : () => _personMenu(focus, me),
+      );
+    }
+
+    final chatList = _ChatList(
+      messages: rooms.chat,
+      me: me,
+      empty: i18n.t('room_chat_empty'),
+      overlay: !wide,
+    );
+    final chatInput = _ChatInput(
+      hint: i18n.t('room_chat_hint'),
+      onSend: (t) => _run(
+        () => rooms.sendChat(
+          t,
+          me,
+          session.me!.displayName,
+          session.me!.avatarUrl,
+        ),
+      ),
+    );
+    final emojiButton = _RoundButton(
+      icon: Icons.emoji_emotions_rounded,
+      label: i18n.t('room_emojis'),
+      active: _emojis,
+      size: 48,
+      onTap: () => setState(() => _emojis = !_emojis),
+    );
 
     // Mic, camera, hand.
     final buttons = <Widget>[
@@ -499,15 +807,6 @@ class _RoomScreenState extends State<RoomScreen> {
         ),
     ];
 
-    // Emojis for everyone, and a gift for someone speaking.
-    final cheer = Row(
-      children: [
-        Expanded(child: ReactionBar(onReact: rooms.react)),
-        const SizedBox(width: 10),
-        GiftButton(onPressed: _gift),
-      ],
-    );
-
     final connectingNote = rooms.connecting
         ? Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -518,8 +817,182 @@ class _RoomScreenState extends State<RoomScreen> {
           )
         : const SizedBox.shrink();
 
+    final layoutButton = IconButton(
+      tooltip: i18n.t(grid ? 'room_layout_speaker' : 'room_layout_grid'),
+      onPressed: () => rooms.setLayout(grid ? 'speaker' : 'grid'),
+      icon: Icon(grid ? Icons.person_rounded : Icons.grid_view_rounded),
+    );
+
+    final Widget body;
+    if (wide) {
+      body = Column(
+        children: [
+          ...notices,
+          Expanded(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: kFrameWidth),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: _Panel(child: stage)),
+                      const SizedBox(width: 16),
+                      SizedBox(
+                        width: 340,
+                        child: _Panel(
+                          child: Column(
+                            children: [
+                              Expanded(child: chatList),
+                              Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: chatInput,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: Row(
+                children: [
+                  Expanded(child: ReactionBar(onReact: rooms.react)),
+                  const SizedBox(width: 10),
+                  GiftButton(onPressed: _gift),
+                ],
+              ),
+            ),
+          ),
+          // The controls: a floating bar in the middle.
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(40),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ...buttons,
+                  const SizedBox(width: 12),
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.rose,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(140, 56),
+                      shape: const StadiumBorder(),
+                    ),
+                    onPressed: () => _leave(me),
+                    icon: const Icon(Icons.logout_rounded),
+                    label: Text(i18n.t('room_leave')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          connectingNote,
+        ],
+      );
+    } else {
+      body = Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Row(
+              children: [
+                Flexible(child: fee),
+                const Spacer(),
+                gifts,
+                const SizedBox(width: 8),
+                people,
+              ],
+            ),
+          ),
+          ...notices,
+          // The stage, with the chat over its lower part.
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, c) => Stack(
+                children: [
+                  Positioned.fill(child: stage),
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 4,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxHeight: c.maxHeight * 0.42,
+                      ),
+                      child: chatList,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_emojis)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              child: ReactionBar(onReact: rooms.react),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(
+              children: [
+                Expanded(child: chatInput),
+                const SizedBox(width: 8),
+                emojiButton,
+                const SizedBox(width: 8),
+                GiftButton(onPressed: _gift),
+              ],
+            ),
+          ),
+          // Leave, then mic / camera / hand.
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                        minimumSize: const Size(0, 52),
+                      ),
+                      onPressed: () => _leave(me),
+                      icon: const Icon(Icons.logout_rounded),
+                      label: Text(i18n.t('room_leave')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ...buttons,
+                ],
+              ),
+            ),
+          ),
+          connectingNote,
+        ],
+      );
+    }
+
     return Scaffold(
       backgroundColor: AppColors.night,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
@@ -528,12 +1001,17 @@ class _RoomScreenState extends State<RoomScreen> {
             ? Row(
                 children: [
                   Flexible(child: _Title(room.title)),
-                  const SizedBox(width: 20),
-                  info,
+                  const SizedBox(width: 16),
+                  fee,
+                  const SizedBox(width: 12),
+                  gifts,
+                  const SizedBox(width: 8),
+                  people,
                 ],
               )
             : _Title(room.title),
         actions: [
+          layoutButton,
           if (wide)
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: Colors.white),
@@ -573,144 +1051,7 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
       body: Stack(
         children: [
-          Positioned.fill(
-            child: wide
-                ? Column(
-                    children: [
-                      ...notices,
-                      Expanded(
-                        child: Align(
-                          alignment: Alignment.topCenter,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              maxWidth: kFrameWidth,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    child: _Panel(
-                                      child: ListView(
-                                        padding: const EdgeInsets.all(20),
-                                        children: stage,
-                                      ),
-                                    ),
-                                  ),
-                                  if (strip != null) ...[
-                                    const SizedBox(height: 12),
-                                    _Panel(
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          16,
-                                          12,
-                                          16,
-                                          12,
-                                        ),
-                                        child: strip,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 560),
-                          child: cheer,
-                        ),
-                      ),
-                      // The controls: a floating bar in the middle.
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(40),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              ...buttons,
-                              const SizedBox(width: 12),
-                              FilledButton.icon(
-                                style: FilledButton.styleFrom(
-                                  backgroundColor: AppColors.rose,
-                                  foregroundColor: Colors.white,
-                                  minimumSize: const Size(140, 56),
-                                  shape: const StadiumBorder(),
-                                ),
-                                onPressed: () => _leave(me),
-                                icon: const Icon(Icons.logout_rounded),
-                                label: Text(i18n.t('room_leave')),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      connectingNote,
-                    ],
-                  )
-                : Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                        child: info,
-                      ),
-                      ...notices,
-                      Expanded(
-                        child: ListView(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          children: stage,
-                        ),
-                      ),
-                      if (strip != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                          child: strip,
-                        ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                        child: cheer,
-                      ),
-                      // Leave, then mic / camera / hand.
-                      SafeArea(
-                        top: false,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: Colors.white,
-                                    side: const BorderSide(
-                                      color: Colors.white38,
-                                    ),
-                                    minimumSize: const Size(0, 52),
-                                  ),
-                                  onPressed: () => _leave(me),
-                                  icon: const Icon(Icons.logout_rounded),
-                                  label: Text(i18n.t('room_leave')),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              ...buttons,
-                            ],
-                          ),
-                        ),
-                      ),
-                      connectingNote,
-                    ],
-                  ),
-          ),
+          Positioned.fill(child: body),
           // Emojis and gifts float up over everything.
           Positioned.fill(child: ReactionLayer(reactions: rooms.reactions)),
         ],
@@ -719,134 +1060,258 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 }
 
-/// Listeners in one row: as many as fit the width, then "+N".
-class _ListenerStrip extends StatelessWidget {
-  const _ListenerStrip({
-    required this.people,
-    required this.title,
-    required this.me,
+/// Speaker view: the one talking, alone on the stage: their camera filling
+/// it, else their photo large with a glow while they talk.
+class _Spotlight extends StatelessWidget {
+  const _Spotlight({
+    required this.person,
+    required this.track,
+    required this.speaking,
+    required this.mine,
+    required this.empty,
     required this.onTap,
-    required this.onMore,
   });
-  final List<RoomPerson> people;
-  final String title;
-  final String me;
-  final ValueChanged<RoomPerson> onTap;
-  final VoidCallback onMore;
-
-  static const _avatar = 44.0;
-  static const _item = 60.0;
-  static const _gap = 6.0;
+  final RoomPerson? person;
+  final lk.VideoTrack? track;
+  final bool speaking;
+  final bool mine;
+  final String empty;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      _SectionTitle(title),
-      LayoutBuilder(
-        builder: (context, c) {
-          final fit = ((c.maxWidth + _gap) / (_item + _gap)).floor().clamp(
-            1,
-            1000,
-          );
-          // Everyone fits, or keep the last slot for "+N".
-          final shown = people.length <= fit ? people.length : fit - 1;
-          final more = people.length - shown;
-          return Row(
-            children: [
-              for (final p in people.take(shown)) ...[
-                _ListenerChip(
-                  person: p,
-                  mine: p.id == me,
-                  onTap: () => onTap(p),
+  Widget build(BuildContext context) {
+    final p = person;
+    if (p == null) {
+      return Center(
+        child: Text(empty, style: const TextStyle(color: Colors.white54)),
+      );
+    }
+    final t = track;
+    if (t != null) {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: _VideoTile(
+          person: p,
+          track: t,
+          speaking: speaking,
+          mine: mine,
+          onTap: onTap ?? () {},
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, c) {
+        final size = (min(c.maxWidth, c.maxHeight) * 0.38).clamp(96.0, 200.0);
+        return Align(
+          // A little above the middle: the chat covers the bottom on phones.
+          alignment: const Alignment(0, -0.35),
+          child: GestureDetector(
+            onTap: onTap,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: speaking ? AppColors.mint : Colors.white12,
+                      width: 4,
+                    ),
+                    boxShadow: speaking
+                        ? [
+                            BoxShadow(
+                              color: AppColors.mint.withValues(alpha: 0.5),
+                              blurRadius: 30,
+                            ),
+                          ]
+                        : null,
+                  ),
+                  child: GradientAvatar(
+                    name: p.name,
+                    size: size,
+                    imageUrl: p.avatarUrl,
+                  ),
                 ),
-                const SizedBox(width: _gap),
+                const SizedBox(height: 14),
+                Text(
+                  mine ? '${p.name} •' : p.name,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ],
-              if (more > 0)
-                SizedBox(
-                  width: _item,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
-                    onTap: onMore,
-                    child: Column(
-                      children: [
-                        Container(
-                          width: _avatar,
-                          height: _avatar,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white.withValues(alpha: 0.12),
-                          ),
-                          child: Text(
-                            '+$more',
-                            style: const TextStyle(
-                              color: Colors.white,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Live chat, newest at the bottom. Over the stage on phones (no panel, a
+/// shadow behind the text), in its own panel on desktop.
+class _ChatList extends StatelessWidget {
+  const _ChatList({
+    required this.messages,
+    required this.me,
+    required this.empty,
+    required this.overlay,
+  });
+  final List<RoomChat> messages;
+  final String me;
+  final String empty;
+  final bool overlay;
+
+  @override
+  Widget build(BuildContext context) {
+    if (messages.isEmpty) {
+      return Align(
+        alignment: overlay ? Alignment.bottomLeft : Alignment.center,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Text(
+            empty,
+            textAlign: overlay ? TextAlign.start : TextAlign.center,
+            style: const TextStyle(color: Colors.white54, fontSize: 13),
+          ),
+        ),
+      );
+    }
+    final list = ListView.builder(
+      reverse: true,
+      shrinkWrap: overlay,
+      padding: EdgeInsets.symmetric(vertical: 8, horizontal: overlay ? 0 : 12),
+      itemCount: messages.length,
+      itemBuilder: (context, i) {
+        final m = messages[messages.length - 1 - i];
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(6, 6, 12, 6),
+              decoration: BoxDecoration(
+                color: overlay
+                    ? Colors.black.withValues(alpha: 0.35)
+                    : Colors.white.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GradientAvatar(
+                    name: m.fromName,
+                    size: 24,
+                    imageUrl: m.avatarUrl,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text:
+                                '${m.fromId == me ? '${m.fromName} •' : m.fromName}  ',
+                            style: TextStyle(
+                              color: m.fromId == me
+                                  ? AppColors.mint
+                                  : const Color(0xFFFFC94D),
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(' ', style: TextStyle(fontSize: 11)),
-                      ],
+                          TextSpan(text: m.text),
+                        ],
+                      ),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                      ),
                     ),
                   ),
-                ),
-            ],
-          );
-        },
-      ),
-    ],
-  );
-}
-
-class _ListenerChip extends StatelessWidget {
-  const _ListenerChip({
-    required this.person,
-    required this.mine,
-    required this.onTap,
-  });
-  final RoomPerson person;
-  final bool mine;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-    width: _ListenerStrip._item,
-    child: InkWell(
-      borderRadius: BorderRadius.circular(16),
-      onTap: onTap,
-      child: Column(
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              GradientAvatar(
-                name: person.name,
-                size: _ListenerStrip._avatar,
-                imageUrl: person.avatarUrl,
+                ],
               ),
-              if (person.handRaised)
-                const Positioned(
-                  right: -4,
-                  top: -4,
-                  child: Text('✋', style: TextStyle(fontSize: 16)),
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            mine ? '${person.name} •' : person.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
             ),
           ),
-        ],
+        );
+      },
+    );
+    if (!overlay) return list;
+    // Fade the oldest lines out at the top.
+    return ShaderMask(
+      shaderCallback: (r) => const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Colors.transparent, Colors.white],
+        stops: [0, 0.25],
+      ).createShader(r),
+      blendMode: BlendMode.dstIn,
+      child: list,
+    );
+  }
+}
+
+/// Writing a chat message.
+class _ChatInput extends StatefulWidget {
+  const _ChatInput({required this.hint, required this.onSend});
+  final String hint;
+  final ValueChanged<String> onSend;
+
+  @override
+  State<_ChatInput> createState() => _ChatInputState();
+}
+
+class _ChatInputState extends State<_ChatInput> {
+  final _c = TextEditingController();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final t = _c.text.trim();
+    if (t.isEmpty) return;
+    widget.onSend(t);
+    _c.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: _c,
+    maxLength: 300,
+    textInputAction: TextInputAction.send,
+    onSubmitted: (_) => _send(),
+    style: const TextStyle(color: Colors.white),
+    cursorColor: AppColors.mint,
+    decoration: InputDecoration(
+      hintText: widget.hint,
+      hintStyle: const TextStyle(color: Colors.white54),
+      counterText: '',
+      isDense: true,
+      filled: true,
+      fillColor: Colors.white.withValues(alpha: 0.1),
+      contentPadding: const EdgeInsets.fromLTRB(16, 12, 4, 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(24),
+        borderSide: const BorderSide(color: Colors.white24),
+      ),
+      suffixIcon: IconButton(
+        onPressed: _send,
+        icon: const Icon(Icons.send_rounded, color: AppColors.mint),
       ),
     ),
   );
@@ -905,8 +1370,8 @@ class _SectionTitle extends StatelessWidget {
   );
 }
 
-/// People as avatars with names: a glow round whoever is talking, a crown
-/// on the host, a hand on raised hands.
+/// People as avatars with names: a glow round whoever is talking, a hand
+/// on raised hands.
 class _Grid extends StatelessWidget {
   const _Grid({
     required this.size,
@@ -985,7 +1450,6 @@ class _Grid extends StatelessWidget {
                       fontSize: 13,
                     ),
                   ),
-                  if (p.isManager) _RoleLabel(p),
                 ],
               ),
             ),
@@ -993,22 +1457,6 @@ class _Grid extends StatelessWidget {
       ],
     );
   }
-}
-
-/// "Host" or "Co-host" under a name.
-class _RoleLabel extends StatelessWidget {
-  const _RoleLabel(this.p);
-  final RoomPerson p;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    context.watch<I18n>().t(p.isHost ? 'room_host' : 'room_cohost'),
-    style: const TextStyle(
-      color: Color(0xFFFFC94D),
-      fontSize: 11,
-      fontWeight: FontWeight.w700,
-    ),
-  );
 }
 
 /// Speakers with their camera on: one big tile, or two or three across.
@@ -1130,10 +1578,6 @@ class _VideoTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (person.isManager) ...[
-                      const SizedBox(width: 6),
-                      _RoleLabel(person),
-                    ],
                   ],
                 ),
               ),
@@ -1151,11 +1595,13 @@ class _RoundButton extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.size = 56,
   });
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final double size;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -1167,8 +1613,8 @@ class _RoundButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: onTap,
         child: SizedBox(
-          width: 56,
-          height: 56,
+          width: size,
+          height: size,
           child: Icon(icon, color: active ? AppColors.night : Colors.white),
         ),
       ),

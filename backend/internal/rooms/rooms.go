@@ -114,8 +114,11 @@ type Room struct {
 	// In the list: how many are in it, and who is speaking (up to a few).
 	Count    int      `json:"count"`
 	Speakers []Person `json:"speakers,omitempty"`
-	// Looked at: everyone in it now.
-	Members []Member `json:"members,omitempty"`
+	// Looked at: everyone in it now, and its gifts: the total and the top
+	// gifters (up to 3).
+	Members    []Member `json:"members,omitempty"`
+	GiftsTotal int64    `json:"gifts_total,omitempty"`
+	TopGifters []Person `json:"top_gifters,omitempty"`
 }
 
 // Joined is what joining returns: the room, how to connect, and (for a paid
@@ -267,6 +270,19 @@ func (s *Service) Get(ctx context.Context, id string) (*Room, error) {
 		return nil, err
 	}
 	r.Count = len(r.Members)
+	if err := s.Pool.QueryRow(ctx, `SELECT coalesce(sum(price), 0) FROM gifts WHERE room_id=$1`, id).
+		Scan(&r.GiftsTotal); err != nil {
+		return nil, err
+	}
+	if r.GiftsTotal > 0 {
+		gs, err := s.Gifters(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range gs[:min(3, len(gs))] {
+			r.TopGifters = append(r.TopGifters, g.Person)
+		}
+	}
 	return &r, nil
 }
 

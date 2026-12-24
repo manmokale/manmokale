@@ -11,6 +11,20 @@ import 'call_service.dart' show Reaction;
 import 'realtime.dart';
 import 'wallet.dart' show GiftItem;
 
+/// A live chat message in my room. Kept only in memory, while I'm in the
+/// room: the server doesn't store chat.
+class RoomChat {
+  RoomChat({
+    required this.id,
+    required this.fromId,
+    required this.fromName,
+    this.avatarUrl,
+    required this.text,
+  });
+  final String id, fromId, fromName, text;
+  final String? avatarUrl;
+}
+
 /// A gift sent in my room: who to whom, and what.
 class RoomGift {
   RoomGift({
@@ -62,6 +76,24 @@ class RoomInfo {
     for (final p in json['members'] ?? const [])
       RoomPerson(Map<String, dynamic>.from(p)),
   ];
+
+  /// Gifts sent in the room: the total (paise) and the top gifters.
+  int get giftsTotal => (json['gifts_total'] as num?)?.toInt() ?? 0;
+  List<RoomPerson> get topGifters => [
+    for (final p in json['top_gifters'] ?? const [])
+      RoomPerson(Map<String, dynamic>.from(p)),
+  ];
+}
+
+/// Someone who sent gifts in a room, and how much in all.
+class RoomGifter {
+  RoomGifter(this.json);
+  final Map<String, dynamic> json;
+  String get id => json['id'];
+  String get name => json['name'] ?? '';
+  String? get avatarUrl => json['avatar_url'];
+  int get total => (json['total'] as num?)?.toInt() ?? 0;
+  int get count => (json['count'] as num?)?.toInt() ?? 0;
 }
 
 /// Rooms: the list of live rooms, and the one I'm in. Audio and video go
@@ -182,6 +214,17 @@ class RoomsService extends ChangeNotifier {
     return id;
   }
 
+  /// Who has sent gifts in my room, the most generous first.
+  Future<List<RoomGifter>> gifters() async {
+    final id = current?.id;
+    if (id == null) return [];
+    final d = await _api.get('/v1/rooms/$id/gifts');
+    return [
+      for (final g in d['gifters'] ?? const [])
+        RoomGifter(Map<String, dynamic>.from(g)),
+    ];
+  }
+
   /// One room as it is now.
   Future<RoomInfo> fetch(String id) async =>
       RoomInfo(Map<String, dynamic>.from(await _api.get('/v1/rooms/$id')));
@@ -202,6 +245,51 @@ class RoomsService extends ChangeNotifier {
 
   /// Who is talking right now (user ids).
   Set<String> speaking = {};
+
+  /// Speaker view: whose turn it is on screen (the one talking, kept a
+  /// moment after they stop so the screen doesn't flicker).
+  String? focusId;
+  DateTime _focusAt = DateTime(0);
+
+  /// speaker (only who is talking) | grid (everyone who can talk).
+  String layout = 'speaker';
+
+  void setLayout(String l) {
+    layout = l;
+    notifyListeners();
+  }
+
+  /// Live chat in my room, oldest first (the last 200).
+  final List<RoomChat> chat = [];
+  int _chatSeq = 0;
+
+  /// Sends a chat message to everyone in my room now.
+  Future<void> sendChat(
+    String text,
+    String myId,
+    String myName,
+    String? myAvatar,
+  ) async {
+    final id = current?.id;
+    text = text.trim();
+    if (id == null || text.isEmpty) return;
+    _addChat(
+      RoomChat(
+        id: 'me${_chatSeq++}',
+        fromId: myId,
+        fromName: myName,
+        avatarUrl: myAvatar,
+        text: text,
+      ),
+    );
+    await _api.post('/v1/rooms/$id/chat', {'text': text});
+  }
+
+  void _addChat(RoomChat m) {
+    chat.add(m);
+    if (chat.length > 200) chat.removeRange(0, chat.length - 200);
+    notifyListeners();
+  }
 
   /// Web: the browser blocked sound until the next tap.
   bool needsTapForAudio = false;
@@ -278,6 +366,7 @@ class RoomsService extends ChangeNotifier {
   Future<void> _enter(Map<String, dynamic> d) async {
     if (current != null && current!.id != d['room']['id']) await _close();
     current = RoomInfo(Map<String, dynamic>.from(d['room']));
+    focusId ??= current!.host.id;
     role = d['role'] ?? 'listener';
     paidUntil = d['paid_until'] == null
         ? null
@@ -307,6 +396,21 @@ class RoomsService extends ChangeNotifier {
     events
       ..on<lk.ActiveSpeakersChangedEvent>((e) {
         speaking = {for (final p in e.speakers) p.identity};
+        // The loudest comes first; move the screen to them unless the one on
+        // it is still talking, or only just took it.
+        if (e.speakers.isNotEmpty) {
+          final loudest = e.speakers.first.identity;
+          final now = DateTime.now();
+          if (loudest != focusId &&
+              !speaking.contains(focusId) &&
+              now.difference(_focusAt) > const Duration(milliseconds: 1500)) {
+            focusId = loudest;
+            _focusAt = now;
+          } else if (focusId == null) {
+            focusId = loudest;
+            _focusAt = now;
+          }
+        }
         notifyListeners();
       })
       // Cameras going on and off: redraw the tiles.
@@ -438,6 +542,8 @@ class RoomsService extends ChangeNotifier {
     camOn = false;
     frontCamera = true;
     speaking = {};
+    focusId = null;
+    chat.clear();
     paidUntil = null;
     needsTapForAudio = false;
     connecting = false;
@@ -465,6 +571,17 @@ class RoomsService extends ChangeNotifier {
         if (!canSpeak && micOn) setMic(false);
         if (!canSpeak && camOn) setCamera(false);
         notifyListeners();
+      case 'room.chat':
+        final from = Map<String, dynamic>.from(m['from']);
+        _addChat(
+          RoomChat(
+            id: m['id'] ?? 'r${_chatSeq++}',
+            fromId: from['id'],
+            fromName: from['name'] ?? '',
+            avatarUrl: from['avatar_url'],
+            text: m['text'] ?? '',
+          ),
+        );
       case 'room.reaction':
         _reactions.add(Reaction(m['emoji'] ?? '', mine: false));
       case 'room.gift':

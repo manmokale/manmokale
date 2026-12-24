@@ -258,6 +258,8 @@ func run(cfgPath string) error {
 			r.With(roomH.IDs).Post("/rooms/{id}/members/{user}/kick", roomH.Kick)
 			r.With(roomH.IDs).Post("/rooms/{id}/react", roomH.React)
 			r.With(roomH.IDs).Post("/rooms/{id}/gift", roomH.Gift)
+			r.With(roomH.IDs).Post("/rooms/{id}/chat", roomH.Chat)
+			r.With(roomH.IDs).Get("/rooms/{id}/gifts", roomH.Gifters)
 			r.Get("/me/stats", userH.GetStats)
 			r.Post("/me/avatar", userH.UploadAvatar)
 			r.Delete("/me/avatar", userH.DeleteAvatar)
