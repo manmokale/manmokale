@@ -537,6 +537,8 @@ strings:
     room_full_badge: "Full"
     no_request: "They aren't asking to join any more"
     bad_access: "Choose who can join"
+    theme_christmas: "Merry Christmas! Spread some cheer today"
+    theme_hide: "Hide snow"
   hi:
     app_name: "Preetoo"
     choose_language: "ऐप की भाषा चुनें"
@@ -1057,6 +1059,8 @@ strings:
     room_full_badge: "भरा हुआ"
     no_request: "वे अब जुड़ने के लिए नहीं पूछ रहे"
     bad_access: "चुनें कि कौन जुड़ सकता है"
+    theme_christmas: "मेरी क्रिसमस! आज खुशियाँ बाँटें"
+    theme_hide: "बर्फ़ छिपाएँ"
   mr:
     app_name: "Preetoo"
     choose_language: "अ‍ॅपची भाषा निवडा"
@@ -1577,3 +1581,5 @@ strings:
     room_full_badge: "भरलेली"
     no_request: "ते आता सामील होण्यासाठी विचारत नाहीत"
     bad_access: "कोण सामील होऊ शकते ते निवडा"
+    theme_christmas: "नाताळच्या शुभेच्छा! आज आनंद वाटा"
+    theme_hide: "बर्फ लपवा"

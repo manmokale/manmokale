@@ -307,7 +307,9 @@ class _IncomingCardState extends State<_IncomingCard> {
                               : i18n.t(
                                   ring.video
                                       ? 'video_call'
-                                      : (ring.friend ? 'friend_call' : 'people'),
+                                      : (ring.friend
+                                            ? 'friend_call'
+                                            : 'people'),
                                 ),
                           style: TextStyle(
                             color: ring.rate > 0

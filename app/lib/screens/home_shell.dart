@@ -9,6 +9,7 @@ import '../services/rooms.dart';
 import '../theme.dart';
 import '../services/wallet.dart';
 import '../widgets/fancy.dart';
+import '../widgets/festive.dart';
 import '../widgets/top_bar.dart';
 import 'friends_screen.dart';
 import 'home_screen.dart';
@@ -131,27 +132,30 @@ class _HomeShellState extends State<HomeShell> {
         if (!didPop) _go(AppTab.home);
       },
       child: Scaffold(
-        body: AuroraBackground(
-          child: SafeArea(
-            bottom: wide,
-            child: Column(
-              children: [
-                // On phones only Home has the top bar; the other tabs use
-                // the whole screen (the bottom bar switches between them).
-                if (wide || _tab == AppTab.home)
-                  TopBar(tab: _tab, onTab: _go, wide: wide),
-                Expanded(
-                  child: IndexedStack(
-                    index: _tab.index,
-                    children: [
-                      for (final t in AppTab.values)
-                        _visited.contains(t)
-                            ? _page(t)
-                            : const SizedBox.shrink(),
-                    ],
+        body: FestiveLayer(
+          child: AuroraBackground(
+            child: SafeArea(
+              bottom: wide,
+              child: Column(
+                children: [
+                  // On phones only Home has the top bar; the other tabs use
+                  // the whole screen (the bottom bar switches between them).
+                  if (wide || _tab == AppTab.home)
+                    TopBar(tab: _tab, onTab: _go, wide: wide),
+                  if (_tab == AppTab.home) const Frame(child: FestiveBanner()),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _tab.index,
+                      children: [
+                        for (final t in AppTab.values)
+                          _visited.contains(t)
+                              ? _page(t)
+                              : const SizedBox.shrink(),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

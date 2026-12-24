@@ -9,6 +9,7 @@ import 'screens/profile_screen.dart';
 import 'services/api.dart';
 import 'services/call_service.dart';
 import 'services/friends.dart';
+import 'services/festive.dart';
 import 'services/i18n.dart';
 import 'services/presence.dart';
 import 'services/rooms.dart';
@@ -27,6 +28,8 @@ Future<void> main() async {
   final session = Session(api);
   final realtime = Realtime();
   await Future.wait([i18n.init(), session.init(), Sounds.init()]);
+  // Not awaited: the app opens in its normal look and turns festive on reply.
+  Festive.load(api);
 
   runApp(
     MultiProvider(

@@ -4,7 +4,9 @@ import 'dart:ui';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/festive.dart';
 import '../theme.dart';
+import 'festive.dart';
 
 /// Soft pastel backdrop with slowly drifting color blobs.
 class AuroraBackground extends StatefulWidget {
@@ -32,6 +34,20 @@ class _AuroraBackgroundState extends State<AuroraBackground>
   @override
   Widget build(BuildContext context) {
     final dark = widget.dark;
+    return ValueListenableBuilder<FestiveTheme?>(
+      valueListenable: Festive.current,
+      builder: (context, festive, _) => _paint(dark, festive),
+    );
+  }
+
+  Widget _paint(bool dark, FestiveTheme? festive) {
+    // A festive theme tints the light page; dark screens (calls) stay as is.
+    final bg = !dark && festive != null && festive.background.isNotEmpty
+        ? festive.background
+        : null;
+    final blobs = !dark && festive != null && festive.blobs.isNotEmpty
+        ? festive.blobs
+        : null;
     // Clipped: an unclipped BackdropFilter blurs everything painted before
     // it, such as the minimized-call bar above the page.
     return ClipRect(
@@ -42,12 +58,14 @@ class _AuroraBackgroundState extends State<AuroraBackground>
               decoration: BoxDecoration(
                 gradient: dark
                     ? AppColors.nightSky
-                    : const LinearGradient(
-                        colors: [
-                          Color(0xFFFFF1F5),
-                          Color(0xFFF6F0FF),
-                          Color(0xFFFFF8F1),
-                        ],
+                    : LinearGradient(
+                        colors:
+                            bg ??
+                            const [
+                              Color(0xFFFFF1F5),
+                              Color(0xFFF6F0FF),
+                              Color(0xFFFFF8F1),
+                            ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
@@ -75,19 +93,19 @@ class _AuroraBackgroundState extends State<AuroraBackground>
               return Stack(
                 children: [
                   blob(
-                    AppColors.rose,
+                    blobs?[0] ?? AppColors.rose,
                     160,
                     0.15 + 0.08 * math.sin(t),
                     0.12 + 0.05 * math.cos(t),
                   ),
                   blob(
-                    AppColors.violet,
+                    blobs?[1] ?? AppColors.violet,
                     190,
                     0.9 + 0.06 * math.cos(t),
                     0.35 + 0.07 * math.sin(t),
                   ),
                   blob(
-                    dark ? AppColors.indigo : AppColors.coral,
+                    blobs?[2] ?? (dark ? AppColors.indigo : AppColors.coral),
                     150,
                     0.3 + 0.07 * math.cos(t + 1),
                     0.9 + 0.04 * math.sin(t + 2),
@@ -102,6 +120,8 @@ class _AuroraBackgroundState extends State<AuroraBackground>
               child: const SizedBox(),
             ),
           ),
+          if (!dark && festive != null && festive.snow)
+            const Positioned.fill(child: WinterScene()),
           widget.child,
         ],
       ),

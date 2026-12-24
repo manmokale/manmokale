@@ -13,6 +13,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/rooms"
+	"github.com/pavanyewale/manmokale/backend/internal/themes"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
@@ -74,6 +75,9 @@ type Config struct {
 	// Rooms: live audio rooms; the audio goes through LiveKit.
 	Rooms   rooms.Config `yaml:"rooms"`
 	LiveKit LiveKit      `yaml:"livekit"`
+
+	// Themes: festive looks the app shows between their dates.
+	Themes themes.Config `yaml:"themes"`
 
 	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
 	// Empty endpoint = uploads disabled.
@@ -204,6 +208,9 @@ func (c *Config) applyEnv() {
 func (c *Config) IsProd() bool { return c.Server.Env == "prod" }
 
 func (c *Config) validate() error {
+	if err := c.Themes.Validate(); err != nil {
+		return err
+	}
 	if c.IsProd() {
 		if c.Auth.JWTSecret == "" || c.Auth.JWTSecret == "change-me-in-prod" {
 			return fmt.Errorf("JWT_SECRET must be set in prod")

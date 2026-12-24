@@ -133,6 +133,20 @@ wallet:
     platform_cut_bps: 3000   # platform keeps 30%, the sender gets 70%
     prices: [1000, 2000, 5000, 10000, 20000, 50000]   # 20 40 100 200 400 1,000 coins
 
+# Festive looks: between from and to the app shows the greeting (a key in
+# strings.yaml) on Home, tints its background and draws the effect (snow).
+# Add an entry and redeploy the backend; no app release is needed.
+themes:
+  list:
+    - name: christmas
+      from: 2026-12-20T00:00:00+05:30
+      to: 2026-12-27T00:00:00+05:30
+      greeting: theme_christmas
+      emoji: "🎄"
+      effect: snow
+      background: ["#FFF1F1", "#F1FBF4", "#FFF8EC"]
+      blobs: ["#E53935", "#2E7D32", "#FFC107"]
+
 # Rooms: anyone hosts a live audio room; others join to listen and the host
 # lets them speak. Entry is free, a one-time fee (a paid-media price) or a
 # per-minute fee (a talk rate); the host earns it minus the talk cut.

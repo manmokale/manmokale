@@ -217,6 +217,7 @@ func run(cfgPath string) error {
 		r.Get("/i18n/languages", catalog.HandleLanguages)
 		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
 		r.Get("/terms", tc.Handle)
+		r.Get("/theme", cfg.Themes.Handle)
 		r.Post("/auth/otp/request", authH.RequestOTP)
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
 		r.Post("/auth/google", authH.GoogleLogin)
