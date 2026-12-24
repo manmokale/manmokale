@@ -45,6 +45,9 @@ spec:
     spec:
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
+      # No Service env vars: the "livekit" Service would set LIVEKIT_PORT
+      # (tcp://...), which LiveKit reads as its own --port flag.
+      enableServiceLinks: false
       containers:
         - name: livekit
           image: livekit/livekit-server:v1.9
