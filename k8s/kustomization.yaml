@@ -6,3 +6,4 @@ resources:
   - backend.yaml
   - web.yaml
   - ingress.yaml
+  - livekit.yaml

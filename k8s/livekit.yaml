@@ -1,0 +1,131 @@
+# LiveKit: carries the audio and video of rooms. The backend decides who may
+# be in which room (it mints the join tokens and polls LiveKit's API); LiveKit
+# only moves the media.
+#
+# It runs on the node's own network (hostNetwork): media goes straight to the
+# node on TCP 7881 and UDP 7882, which the router port-forwards to
+# 192.168.1.100. Signaling (the app's WebSocket) comes through the ingress at
+# wss://rooms.preetoo.com, to port 7880. The API key and secret come from the
+# manmokale-config Secret (configs-prod manmokale/prod.env), shared with the
+# backend.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: livekit
+data:
+  livekit.yaml: |
+    port: 7880
+    rtc:
+      tcp_port: 7881
+      udp_port: 7882
+      # Advertise the public IP (found over STUN) to clients.
+      use_external_ip: true
+    room:
+      empty_timeout: 300
+      departure_timeout: 20
+    logging:
+      level: info
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: livekit
+spec:
+  replicas: 1
+  # Host ports: the old pod must be gone before the new one binds them.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: livekit
+  template:
+    metadata:
+      labels:
+        app: livekit
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      containers:
+        - name: livekit
+          image: livekit/livekit-server:v1.9
+          args: ["--config", "/etc/livekit/livekit.yaml"]
+          env:
+            - name: LIVEKIT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: manmokale-config
+                  key: LIVEKIT_API_KEY
+            - name: LIVEKIT_API_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: manmokale-config
+                  key: LIVEKIT_API_SECRET
+            - name: LIVEKIT_KEYS
+              value: "$(LIVEKIT_API_KEY): $(LIVEKIT_API_SECRET)"
+          ports:
+            - name: http
+              containerPort: 7880
+            - name: rtc-tcp
+              containerPort: 7881
+            - name: rtc-udp
+              containerPort: 7882
+              protocol: UDP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 7880
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 2Gi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/livekit
+      volumes:
+        - name: config
+          configMap:
+            name: livekit
+---
+# For the ingress (signaling) and the backend (LiveKit's API).
+apiVersion: v1
+kind: Service
+metadata:
+  name: livekit
+spec:
+  selector:
+    app: livekit
+  ports:
+    - name: http
+      port: 7880
+      targetPort: 7880
+---
+# wss://rooms.preetoo.com: the apps' signaling WebSocket. Also in infra's
+# coredns_hairpin_hosts, for cert-manager's HTTP-01 self-check.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: livekit
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - rooms.preetoo.com
+      secretName: rooms-preetoo-com-tls
+  rules:
+    - host: rooms.preetoo.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: livekit
+                port:
+                  name: http
