@@ -810,7 +810,7 @@ class _AmountTile extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CoinStack(size: 22),
+                    const CoinIcon(size: 18),
                     const SizedBox(width: 4),
                     Text(
                       label,
@@ -917,7 +917,7 @@ class _Tx extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          const CoinStack(size: 22),
+          const CoinIcon(size: 18),
         ],
       ),
     );

@@ -241,14 +241,10 @@ class BalancePill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
-                  Icons.account_balance_wallet_rounded,
-                  size: 20,
-                  color: Color(0xFFE0A100),
-                ),
+                const CoinStack(size: 26),
                 const SizedBox(width: 6),
                 Text(
-                  wallet.format(wallet.balance),
+                  wallet.coinNumber(wallet.balance),
                   style: TextStyle(
                     color: selected ? AppColors.rose : AppColors.ink,
                     fontWeight: FontWeight.w700,

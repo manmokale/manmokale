@@ -139,7 +139,7 @@ class _GiftSheetState extends State<_GiftSheet> {
                         const CoinIcon(size: 18),
                         const SizedBox(width: 6),
                         Text(
-                          wallet.format(wallet.balance),
+                          wallet.coinNumber(wallet.balance),
                           style: text.labelLarge?.copyWith(
                             color: Colors.white,
                             fontWeight: FontWeight.w700,
@@ -188,7 +188,7 @@ class _GiftSheetState extends State<_GiftSheet> {
                     _GiftTile(
                       gift: g,
                       name: i18n.t('gift_${g.id}'),
-                      price: wallet.format(g.price),
+                      price: wallet.coinNumber(g.price),
                       affordable: _ask || wallet.balance >= g.price,
                       onTap: () => Navigator.pop<GiftPick>(context, (
                         id: g.id,
