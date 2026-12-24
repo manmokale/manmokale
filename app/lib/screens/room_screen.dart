@@ -860,45 +860,18 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ),
           ),
+          // Mic / camera / hand, then emojis and gift, in one row.
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
+              constraints: const BoxConstraints(maxWidth: 820),
               child: Row(
                 children: [
+                  ...buttons,
+                  const SizedBox(width: 20),
                   Expanded(child: ReactionBar(onReact: rooms.react)),
                   const SizedBox(width: 10),
                   GiftButton(onPressed: _gift),
-                ],
-              ),
-            ),
-          ),
-          // The controls: a floating bar in the middle.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(40),
-                border: Border.all(color: Colors.white12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ...buttons,
-                  const SizedBox(width: 12),
-                  FilledButton.icon(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.rose,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(140, 56),
-                      shape: const StadiumBorder(),
-                    ),
-                    onPressed: () => _leave(me),
-                    icon: const Icon(Icons.logout_rounded),
-                    label: Text(i18n.t('room_leave')),
-                  ),
                 ],
               ),
             ),
@@ -960,28 +933,14 @@ class _RoomScreenState extends State<RoomScreen> {
               ],
             ),
           ),
-          // Leave, then mic / camera / hand.
+          // Mic / camera / hand (leave and end are in the ⋮ menu).
           SafeArea(
             top: false,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
               child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white38),
-                        minimumSize: const Size(0, 52),
-                      ),
-                      onPressed: () => _leave(me),
-                      icon: const Icon(Icons.logout_rounded),
-                      label: Text(i18n.t('room_leave')),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  ...buttons,
-                ],
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: buttons,
               ),
             ),
           ),
@@ -1012,41 +971,79 @@ class _RoomScreenState extends State<RoomScreen> {
             : _Title(room.title),
         actions: [
           layoutButton,
-          if (wide)
+          if (wide) ...[
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               onPressed: _share,
               icon: const Icon(Icons.ios_share_rounded, size: 18),
               label: Text(i18n.t('room_share')),
-            )
-          else
-            IconButton(
-              tooltip: i18n.t('room_share'),
-              onPressed: _share,
-              icon: const Icon(Icons.ios_share_rounded),
             ),
-          if (rooms.isManager)
-            Padding(
-              padding: EdgeInsets.only(left: wide ? 8 : 0),
-              child: wide
-                  ? OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.rose,
-                        side: const BorderSide(color: AppColors.rose),
-                        minimumSize: const Size(0, 40),
-                      ),
-                      onPressed: _end,
-                      child: Text(i18n.t('room_end')),
-                    )
-                  : TextButton(
-                      onPressed: _end,
-                      child: Text(
-                        i18n.t('room_end'),
-                        style: const TextStyle(color: AppColors.rose),
-                      ),
+            if (rooms.isManager)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.rose,
+                    side: const BorderSide(color: AppColors.rose),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  onPressed: _end,
+                  child: Text(i18n.t('room_end')),
+                ),
+              ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.rose,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 40),
+                shape: const StadiumBorder(),
+              ),
+              onPressed: () => _leave(me),
+              icon: const Icon(Icons.logout_rounded, size: 18),
+              label: Text(i18n.t('room_leave')),
+            ),
+            const SizedBox(width: 20),
+          ] else
+            // Phones: invite, leave and end in one menu.
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded),
+              color: const Color(0xFF241F3D),
+              onSelected: (v) => switch (v) {
+                'invite' => _share(),
+                'leave' => _leave(me),
+                'end' => _end(),
+                _ => null,
+              },
+              itemBuilder: (_) => [
+                for (final (v, icon, label, color) in [
+                  (
+                    'invite',
+                    Icons.person_add_alt_1_rounded,
+                    'room_invite',
+                    Colors.white,
+                  ),
+                  ('leave', Icons.logout_rounded, 'room_leave', Colors.white),
+                  if (rooms.isManager)
+                    (
+                      'end',
+                      Icons.stop_circle_rounded,
+                      'room_end',
+                      AppColors.rose,
                     ),
+                ])
+                  PopupMenuItem(
+                    value: v,
+                    child: Row(
+                      children: [
+                        Icon(icon, color: color, size: 20),
+                        const SizedBox(width: 12),
+                        Text(i18n.t(label), style: TextStyle(color: color)),
+                      ],
+                    ),
+                  ),
+              ],
             ),
-          SizedBox(width: wide ? 20 : 4),
         ],
       ),
       body: Stack(

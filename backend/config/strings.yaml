@@ -514,6 +514,7 @@ strings:
     room_gifters: "Gifts in this room"
     room_gifts_none: "No gifts yet. Be the first!"
     room_gift_count: "{n} gifts"
+    room_invite: "Invite"
   hi:
     app_name: "Preetoo"
     choose_language: "ऐप की भाषा चुनें"
@@ -1011,6 +1012,7 @@ strings:
     room_gifters: "इस रूम के गिफ्ट"
     room_gifts_none: "अभी कोई गिफ्ट नहीं। पहले आप भेजें!"
     room_gift_count: "{n} गिफ्ट"
+    room_invite: "आमंत्रित करें"
   mr:
     app_name: "Preetoo"
     choose_language: "अ‍ॅपची भाषा निवडा"
@@ -1508,3 +1510,4 @@ strings:
     room_gifters: "या रूममधील गिफ्ट"
     room_gifts_none: "अजून गिफ्ट नाहीत. पहिले तुम्ही पाठवा!"
     room_gift_count: "{n} गिफ्ट"
+    room_invite: "आमंत्रित करा"
