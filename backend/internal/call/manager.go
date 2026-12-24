@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/reactions"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 )
 
@@ -218,10 +219,7 @@ func (m *Manager) Signal(uid, callID string, data json.RawMessage) {
 
 // Reactions are the emojis people can send each other during a call. Only
 // these are relayed, so the channel can't carry free text between strangers.
-var Reactions = map[string]bool{
-	"❤️": true, "😘": true, "😍": true, "😂": true,
-	"🌹": true, "👏": true, "🔥": true, "😮": true,
-}
+var Reactions = reactions.Allowed
 
 // React relays an emoji reaction to the other person in the call.
 func (m *Manager) React(uid, callID, emoji string) bool {

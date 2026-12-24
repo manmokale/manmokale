@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:livekit_client/livekit_client.dart' as lk;
@@ -11,7 +13,11 @@ import '../services/wallet.dart';
 import '../theme.dart';
 import '../widgets/confirm.dart';
 import '../widgets/fancy.dart';
+import '../widgets/gift_sheet.dart';
+import '../widgets/reactions.dart';
+import '../widgets/top_bar.dart' show kFrameWidth;
 import 'rooms_screen.dart' show feeLabel;
+import 'wallet_screen.dart';
 
 /// Inside the room I'm in: speakers on top (their camera when it's on, else
 /// their photo, with a glow while they talk), then listeners; mic, camera,
@@ -28,18 +34,132 @@ class RoomScreen extends StatefulWidget {
 class _RoomScreenState extends State<RoomScreen> {
   late final RoomsService _rooms = context.read<RoomsService>();
   String _lastRole = '';
+  StreamSubscription<RoomGift>? _giftSub;
 
   @override
   void initState() {
     super.initState();
     _lastRole = _rooms.role;
     _rooms.addListener(_changed);
+    _giftSub = _rooms.gifts.listen(_giftBanner);
   }
 
   @override
   void dispose() {
     _rooms.removeListener(_changed);
+    _giftSub?.cancel();
     super.dispose();
+  }
+
+  /// Says who sent what to whom.
+  void _giftBanner(RoomGift g) {
+    if (!mounted) return;
+    final i18n = context.read<I18n>();
+    final me = context.read<Session>().me!.id;
+    final gift = '${i18n.t('gift_${g.gift.id}')} ${g.gift.emoji}';
+    final text = g.fromId == me
+        ? i18n.t('room_gift_mine', {'to': g.toName, 'gift': gift})
+        : g.toId == me
+        ? i18n.t('room_gift_got', {'from': g.fromName, 'gift': gift})
+        : i18n.t('room_gift_banner', {
+            'from': g.fromName,
+            'to': g.toName,
+            'gift': gift,
+          });
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  /// Sends a gift: to [to], or to someone speaking I pick (straight to them
+  /// when there's only one).
+  Future<void> _gift([RoomPerson? to]) async {
+    final i18n = context.read<I18n>();
+    final wallet = context.read<WalletService>();
+    final session = context.read<Session>();
+    final messenger = ScaffoldMessenger.of(context);
+    final me = session.me!;
+    if (to == null) {
+      final speakers = (_rooms.current?.members ?? const <RoomPerson>[])
+          .where((p) => p.canSpeak && p.id != me.id)
+          .toList();
+      if (speakers.isEmpty) {
+        messenger.showSnackBar(SnackBar(content: Text(i18n.t('gift_target'))));
+        return;
+      }
+      to = speakers.length == 1 ? speakers.first : await _pickSpeaker(speakers);
+      if (to == null || !mounted) return;
+    }
+    final id = await showGiftSheet(context);
+    if (id == null || !mounted) return;
+    final g = wallet.gift(id);
+    if (g != null && wallet.balance < g.price) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(i18n.t('gift_insufficient_balance')),
+          action: SnackBarAction(
+            label: i18n.t('add_money'),
+            onPressed: () => Navigator.of(context)
+                .push(MaterialPageRoute(builder: (_) => const WalletScreen())),
+          ),
+        ),
+      );
+      return;
+    }
+    final target = to;
+    await _run(() async {
+      await _rooms.sendGift(target, id, me.id, me.displayName);
+      await wallet.refresh();
+    });
+  }
+
+  Future<RoomPerson?> _pickSpeaker(List<RoomPerson> people) {
+    final i18n = context.read<I18n>();
+    return showModalBottomSheet<RoomPerson>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                i18n.t('room_gift_to'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final p in people)
+                    ListTile(
+                      leading: GradientAvatar(
+                        name: p.name,
+                        size: 40,
+                        imageUrl: p.avatarUrl,
+                      ),
+                      title: Text(
+                        p.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: p.isManager
+                          ? Text(i18n.t(p.isHost ? 'room_host' : 'room_cohost'))
+                          : null,
+                      onTap: () => Navigator.pop(ctx, p),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   /// Out of the room (ended, removed, connection): close with the reason.
@@ -141,6 +261,8 @@ class _RoomScreenState extends State<RoomScreen> {
     final over =
         !self && !p.isHost && (owner || (_rooms.isManager && !p.isCohost));
     final options = <(String, IconData, String)>[
+      if (!self && p.canSpeak)
+        ('gift', Icons.card_giftcard_rounded, 'send_gift'),
       if (over && p.role == 'listener')
         ('speaker', Icons.mic_rounded, 'room_make_speaker'),
       if (owner && !self && !p.isHost && !p.isCohost)
@@ -177,7 +299,11 @@ class _RoomScreenState extends State<RoomScreen> {
               ListTile(
                 leading: Icon(
                   icon,
-                  color: v == 'kick' ? AppColors.rose : AppColors.violet,
+                  color: v == 'kick'
+                      ? AppColors.rose
+                      : v == 'gift'
+                      ? const Color(0xFFFFB04D)
+                      : AppColors.violet,
                 ),
                 title: Text(i18n.t(label)),
                 onTap: () => Navigator.pop(ctx, v),
@@ -191,6 +317,8 @@ class _RoomScreenState extends State<RoomScreen> {
     switch (pick) {
       case 'speaker' || 'listener' || 'cohost':
         await _run(() => _rooms.setRole(p.id, pick));
+      case 'gift':
+        await _gift(p);
       case 'step_down':
         await _run(() => _rooms.setRole(me, 'listener'));
       case 'kick':
@@ -226,194 +354,370 @@ class _RoomScreenState extends State<RoomScreen> {
     final listeners = members.where((m) => !m.canSpeak).toList();
     final mine = members.where((m) => m.id == me).firstOrNull;
     final text = Theme.of(context).textTheme;
+    // Desktop and tablets: speakers on a stage, listeners in a side panel,
+    // the controls in a floating bar.
+    final wide = MediaQuery.sizeOf(context).width >= 900;
+
+    final info = Row(
+      children: [
+        if (room.fee > 0) ...[
+          const CoinIcon(size: 16),
+          const SizedBox(width: 4),
+        ],
+        Text(
+          feeLabel(i18n, wallet, room.feeKind, room.fee),
+          style: const TextStyle(
+            color: Color(0xFFFFC94D),
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (wide) const SizedBox(width: 16) else const Spacer(),
+        const Icon(Icons.headphones_rounded, size: 16, color: Colors.white60),
+        const SizedBox(width: 4),
+        Text(
+          i18n.t('room_in', {'n': '${members.length}'}),
+          style: const TextStyle(color: Colors.white60),
+        ),
+      ],
+    );
+
+    final notices = [
+      if (rooms.connecting) const LinearProgressIndicator(minHeight: 2),
+      if (rooms.needsTapForAudio)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+          child: FilledButton.icon(
+            onPressed: rooms.startAudio,
+            icon: const Icon(Icons.volume_up_rounded),
+            label: Text(i18n.t('room_tap_audio')),
+          ),
+        ),
+    ];
+
+    final stage = <Widget>[
+      _SectionTitle(i18n.t('room_speakers')),
+      if (videos.isNotEmpty) ...[
+        _VideoGrid(
+          tiles: videos,
+          wide: wide,
+          speaking: rooms.speaking,
+          me: me,
+          onTap: (p) => _personMenu(p, me),
+        ),
+        if (faces.isNotEmpty) const SizedBox(height: 20),
+      ],
+      _Grid(
+        size: wide ? 96 : 72,
+        people: faces,
+        speaking: rooms.speaking,
+        me: me,
+        onTap: (p) => _personMenu(p, me),
+      ),
+    ];
+
+    final listenersTitle = _SectionTitle(
+      '${i18n.t('room_listeners')} · ${listeners.length}',
+    );
+    final listenersGrid = _Grid(
+      size: 56,
+      people: listeners,
+      speaking: const {},
+      me: me,
+      onTap: (p) => _personMenu(p, me),
+    );
+
+    // Mic, camera, hand.
+    final buttons = <Widget>[
+      if (rooms.canSpeak) ...[
+        if (rooms.camOn && !kIsWeb) ...[
+          _RoundButton(
+            icon: Icons.cameraswitch_rounded,
+            label: i18n.t('room_switch_camera'),
+            active: false,
+            onTap: () => _run(rooms.switchCamera),
+          ),
+          const SizedBox(width: 10),
+        ],
+        _RoundButton(
+          icon: rooms.camOn
+              ? Icons.videocam_rounded
+              : Icons.videocam_off_rounded,
+          label: i18n.t(rooms.camOn ? 'room_camera_off' : 'room_camera_on'),
+          active: rooms.camOn,
+          onTap: () => _run(() => rooms.setCamera(!rooms.camOn)),
+        ),
+        const SizedBox(width: 10),
+        _RoundButton(
+          icon: rooms.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
+          label: i18n.t(rooms.micOn ? 'room_mute' : 'room_unmute'),
+          active: rooms.micOn,
+          onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
+        ),
+      ] else
+        _RoundButton(
+          icon: Icons.back_hand_rounded,
+          label: i18n.t(
+            mine?.handRaised == true ? 'room_lower_hand' : 'room_raise_hand',
+          ),
+          active: mine?.handRaised == true,
+          onTap: () =>
+              _run(() => rooms.raiseHand(!(mine?.handRaised ?? false))),
+        ),
+    ];
+
+    // Emojis for everyone, and a gift for someone speaking.
+    final cheer = Row(
+      children: [
+        Expanded(child: ReactionBar(onReact: rooms.react)),
+        const SizedBox(width: 10),
+        GiftButton(onPressed: _gift),
+      ],
+    );
+
+    final connectingNote = rooms.connecting
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              i18n.t('room_connecting'),
+              style: text.bodySmall?.copyWith(color: Colors.white54),
+            ),
+          )
+        : const SizedBox.shrink();
+
     return Scaffold(
       backgroundColor: AppColors.night,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         foregroundColor: Colors.white,
-        title: Text(
-          room.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+        titleSpacing: wide ? 8 : null,
+        title: wide
+            ? Row(
+                children: [
+                  Flexible(child: _Title(room.title)),
+                  const SizedBox(width: 20),
+                  info,
+                ],
+              )
+            : _Title(room.title),
         actions: [
-          IconButton(
-            tooltip: i18n.t('room_share'),
-            onPressed: _share,
-            icon: const Icon(Icons.ios_share_rounded),
-          ),
-          if (rooms.isManager)
-            TextButton(
-              onPressed: _end,
-              child: Text(
-                i18n.t('room_end'),
-                style: const TextStyle(color: AppColors.rose),
-              ),
+          if (wide)
+            TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.white),
+              onPressed: _share,
+              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              label: Text(i18n.t('room_share')),
+            )
+          else
+            IconButton(
+              tooltip: i18n.t('room_share'),
+              onPressed: _share,
+              icon: const Icon(Icons.ios_share_rounded),
             ),
+          if (rooms.isManager)
+            Padding(
+              padding: EdgeInsets.only(left: wide ? 8 : 0),
+              child: wide
+                  ? OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.rose,
+                        side: const BorderSide(color: AppColors.rose),
+                        minimumSize: const Size(0, 40),
+                      ),
+                      onPressed: _end,
+                      child: Text(i18n.t('room_end')),
+                    )
+                  : TextButton(
+                      onPressed: _end,
+                      child: Text(
+                        i18n.t('room_end'),
+                        style: const TextStyle(color: AppColors.rose),
+                      ),
+                    ),
+            ),
+          SizedBox(width: wide ? 20 : 4),
         ],
       ),
-      body: Column(
+      body: Stack(
         children: [
-          // Fee and head count.
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-            child: Row(
-              children: [
-                if (room.fee > 0) ...[
-                  const CoinIcon(size: 16),
-                  const SizedBox(width: 4),
-                ],
-                Text(
-                  feeLabel(i18n, wallet, room.feeKind, room.fee),
-                  style: const TextStyle(
-                    color: Color(0xFFFFC94D),
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const Spacer(),
-                const Icon(
-                  Icons.headphones_rounded,
-                  size: 16,
-                  color: Colors.white60,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  i18n.t('room_in', {'n': '${members.length}'}),
-                  style: const TextStyle(color: Colors.white60),
-                ),
-              ],
-            ),
-          ),
-          if (rooms.connecting) const LinearProgressIndicator(minHeight: 2),
-          if (rooms.needsTapForAudio)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-              child: FilledButton.icon(
-                onPressed: rooms.startAudio,
-                icon: const Icon(Icons.volume_up_rounded),
-                label: Text(i18n.t('room_tap_audio')),
-              ),
-            ),
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              children: [
-                _SectionTitle(i18n.t('room_speakers')),
-                if (videos.isNotEmpty) ...[
-                  _VideoGrid(
-                    tiles: videos,
-                    speaking: rooms.speaking,
-                    me: me,
-                    onTap: (p) => _personMenu(p, me),
-                  ),
-                  if (faces.isNotEmpty) const SizedBox(height: 16),
-                ],
-                _Grid(
-                  size: 72,
-                  people: faces,
-                  speaking: rooms.speaking,
-                  me: me,
-                  onTap: (p) => _personMenu(p, me),
-                ),
-                if (listeners.isNotEmpty) ...[
-                  const SizedBox(height: 20),
-                  _SectionTitle(
-                    '${i18n.t('room_listeners')} · ${listeners.length}',
-                  ),
-                  _Grid(
-                    size: 56,
-                    people: listeners,
-                    speaking: const {},
-                    me: me,
-                    onTap: (p) => _personMenu(p, me),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          // Mic / hand / leave.
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white38),
-                        minimumSize: const Size(0, 52),
+          Positioned.fill(
+            child: wide
+                ? Column(
+                    children: [
+                      ...notices,
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: kFrameWidth,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: _Panel(
+                                      child: ListView(
+                                        padding: const EdgeInsets.all(20),
+                                        children: stage,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 16),
+                                  SizedBox(
+                                    width: 320,
+                                    child: _Panel(
+                                      child: ListView(
+                                        padding: const EdgeInsets.all(16),
+                                        children: [
+                                          listenersTitle,
+                                          listenersGrid,
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      onPressed: () => _leave(me),
-                      icon: const Icon(Icons.logout_rounded),
-                      label: Text(i18n.t('room_leave')),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  if (rooms.canSpeak) ...[
-                    if (rooms.camOn && !kIsWeb) ...[
-                      _RoundButton(
-                        icon: Icons.cameraswitch_rounded,
-                        label: i18n.t('room_switch_camera'),
-                        active: false,
-                        onTap: () => _run(rooms.switchCamera),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: cheer,
+                        ),
                       ),
-                      const SizedBox(width: 10),
+                      // The controls: a floating bar in the middle.
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(40),
+                            border: Border.all(color: Colors.white12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ...buttons,
+                              const SizedBox(width: 12),
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: AppColors.rose,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: const Size(140, 56),
+                                  shape: const StadiumBorder(),
+                                ),
+                                onPressed: () => _leave(me),
+                                icon: const Icon(Icons.logout_rounded),
+                                label: Text(i18n.t('room_leave')),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      connectingNote,
                     ],
-                    _RoundButton(
-                      icon: rooms.camOn
-                          ? Icons.videocam_rounded
-                          : Icons.videocam_off_rounded,
-                      label: i18n.t(
-                        rooms.camOn ? 'room_camera_off' : 'room_camera_on',
+                  )
+                : Column(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        child: info,
                       ),
-                      active: rooms.camOn,
-                      onTap: () => _run(() => rooms.setCamera(!rooms.camOn)),
-                    ),
-                    const SizedBox(width: 10),
-                    _RoundButton(
-                      icon: rooms.micOn
-                          ? Icons.mic_rounded
-                          : Icons.mic_off_rounded,
-                      label: i18n.t(rooms.micOn ? 'room_mute' : 'room_unmute'),
-                      active: rooms.micOn,
-                      onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
-                    ),
-                  ] else
-                    _RoundButton(
-                      icon: Icons.back_hand_rounded,
-                      label: i18n.t(
-                        mine?.handRaised == true
-                            ? 'room_lower_hand'
-                            : 'room_raise_hand',
+                      ...notices,
+                      Expanded(
+                        child: ListView(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          children: [
+                            ...stage,
+                            if (listeners.isNotEmpty) ...[
+                              const SizedBox(height: 20),
+                              listenersTitle,
+                              listenersGrid,
+                            ],
+                          ],
+                        ),
                       ),
-                      active: mine?.handRaised == true,
-                      onTap: () => _run(
-                        () => rooms.raiseHand(!(mine?.handRaised ?? false)),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                        child: cheer,
                       ),
-                    ),
-                ],
-              ),
-            ),
+                      // Leave, then mic / camera / hand.
+                      SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: Colors.white,
+                                    side: const BorderSide(
+                                      color: Colors.white38,
+                                    ),
+                                    minimumSize: const Size(0, 52),
+                                  ),
+                                  onPressed: () => _leave(me),
+                                  icon: const Icon(Icons.logout_rounded),
+                                  label: Text(i18n.t('room_leave')),
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              ...buttons,
+                            ],
+                          ),
+                        ),
+                      ),
+                      connectingNote,
+                    ],
+                  ),
           ),
-          if (rooms.connecting)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                i18n.t('room_connecting'),
-                style: text.bodySmall?.copyWith(color: Colors.white54),
-              ),
-            ),
+          // Emojis and gifts float up over everything.
+          Positioned.fill(child: ReactionLayer(reactions: rooms.reactions)),
         ],
       ),
     );
   }
+}
+
+class _Title extends StatelessWidget {
+  const _Title(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    title,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(
+      color: Colors.white,
+      fontSize: 18,
+      fontWeight: FontWeight.w700,
+    ),
+  );
+}
+
+/// A soft card on the dark background (desktop layout).
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.04),
+      borderRadius: BorderRadius.circular(24),
+      border: Border.all(color: Colors.white10),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
 }
 
 class _SectionTitle extends StatelessWidget {
@@ -545,11 +849,15 @@ class _RoleLabel extends StatelessWidget {
 class _VideoGrid extends StatelessWidget {
   const _VideoGrid({
     required this.tiles,
+    required this.wide,
     required this.speaking,
     required this.me,
     required this.onTap,
   });
   final List<(RoomPerson, lk.VideoTrack)> tiles;
+
+  /// Desktop: webcams are landscape, tiles 16:9.
+  final bool wide;
   final Set<String> speaking;
   final String me;
   final ValueChanged<RoomPerson> onTap;
@@ -557,11 +865,18 @@ class _VideoGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
-      final cols = tiles.length == 1 ? 1 : (c.maxWidth >= 720 ? 3 : 2);
+      final n = tiles.length;
+      final cols = wide
+          ? (n == 1 ? 1 : (n <= 4 ? 2 : 3))
+          : (n == 1 ? 1 : (c.maxWidth >= 720 ? 3 : 2));
       const gap = 10.0;
-      final w = (c.maxWidth - gap * (cols - 1)) / cols;
-      // One alone: wide; several: portrait, as phone cameras are.
-      final h = cols == 1 ? (w * 3 / 4).clamp(0.0, 420.0) : w * 4 / 3;
+      // Desktop: one alone isn't stretched across the whole stage.
+      final maxW = wide && n == 1 ? 760.0 : c.maxWidth;
+      final w = (maxW - gap * (cols - 1)) / cols;
+      // Phones: one alone wide, several portrait (as phone cameras are).
+      final h = wide
+          ? w * 9 / 16
+          : (cols == 1 ? (w * 3 / 4).clamp(0.0, 420.0) : w * 4 / 3);
       return Wrap(
         spacing: gap,
         runSpacing: gap,

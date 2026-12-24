@@ -7,7 +7,22 @@ import 'package:livekit_client/livekit_client.dart' as lk;
 
 import '../config.dart';
 import 'api.dart';
+import 'call_service.dart' show Reaction;
 import 'realtime.dart';
+import 'wallet.dart' show GiftItem;
+
+/// A gift sent in my room: who to whom, and what.
+class RoomGift {
+  RoomGift({
+    required this.fromId,
+    required this.fromName,
+    required this.toId,
+    required this.toName,
+    required this.gift,
+  });
+  final String fromId, fromName, toId, toName;
+  final GiftItem gift;
+}
 
 /// Someone in a room (or its host, or a speaker on a room's card).
 class RoomPerson {
@@ -105,6 +120,59 @@ class RoomsService extends ChangeNotifier {
         })
         .catchError((_) {});
     _links = links.uriLinkStream.listen(got, onError: (_) {});
+  }
+
+  final _reactions = StreamController<Reaction>.broadcast();
+  final _gifts = StreamController<RoomGift>.broadcast();
+  DateTime _lastReact = DateTime(0);
+
+  /// Emojis and gifts floating up in my room (mine too), for ReactionLayer.
+  Stream<Reaction> get reactions => _reactions.stream;
+
+  /// Gifts sent in my room, for a banner saying who sent what to whom.
+  Stream<RoomGift> get gifts => _gifts.stream;
+
+  /// Sends an emoji to everyone in my room (and shows it here).
+  void react(String emoji) {
+    final id = current?.id;
+    if (id == null) return;
+    final now = DateTime.now();
+    if (now.difference(_lastReact) < const Duration(milliseconds: 200)) return;
+    _lastReact = now;
+    _reactions.add(Reaction(emoji, mine: true));
+    _api.post('/v1/rooms/$id/react', {'emoji': emoji}).catchError((_) {});
+  }
+
+  /// Sends [giftId] to [to] (someone speaking), paid now. Returns my balance.
+  Future<int> sendGift(
+    RoomPerson to,
+    String giftId,
+    String myId,
+    String myName,
+  ) async {
+    final id = current?.id;
+    if (id == null) throw StateError('not in a room');
+    final d = await _api.post('/v1/rooms/$id/gift', {
+      'gift_id': giftId,
+      'to': to.id,
+    });
+    final g = Map<String, dynamic>.from(d['gift']);
+    final item = GiftItem(
+      g['gift_id'],
+      g['emoji'],
+      (g['price'] as num).toInt(),
+    );
+    _reactions.add(Reaction(item.emoji, mine: true, gift: item));
+    _gifts.add(
+      RoomGift(
+        fromId: myId,
+        fromName: myName,
+        toId: to.id,
+        toName: to.name,
+        gift: item,
+      ),
+    );
+    return (d['balance'] as num).toInt();
   }
 
   /// Takes the waiting room link, if any.
@@ -397,6 +465,34 @@ class RoomsService extends ChangeNotifier {
         if (!canSpeak && micOn) setMic(false);
         if (!canSpeak && camOn) setCamera(false);
         notifyListeners();
+      case 'room.reaction':
+        _reactions.add(Reaction(m['emoji'] ?? '', mine: false));
+      case 'room.gift':
+        final g = Map<String, dynamic>.from(m['gift']);
+        final from = Map<String, dynamic>.from(m['from']);
+        final to = Map<String, dynamic>.from(m['to']);
+        final item = GiftItem(
+          g['gift_id'],
+          g['emoji'],
+          (g['price'] as num).toInt(),
+        );
+        _reactions.add(
+          Reaction(
+            item.emoji,
+            mine: false,
+            gift: item,
+            net: (g['net'] as num?)?.toInt() ?? 0,
+          ),
+        );
+        _gifts.add(
+          RoomGift(
+            fromId: from['id'],
+            fromName: from['name'] ?? '',
+            toId: to['id'],
+            toName: to['name'] ?? '',
+            gift: item,
+          ),
+        );
       case 'room.charged':
         paidUntil = DateTime.tryParse(m['paid_until'] ?? '')?.toLocal();
         notifyListeners();
@@ -410,6 +506,8 @@ class RoomsService extends ChangeNotifier {
   void dispose() {
     _sub.cancel();
     _links?.cancel();
+    _reactions.close();
+    _gifts.close();
     _close();
     super.dispose();
   }

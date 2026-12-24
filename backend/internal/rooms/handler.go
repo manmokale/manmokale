@@ -32,6 +32,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 		{ErrNotMember, http.StatusNotFound, "they aren't in this room"},
 		{ErrBadTitle, http.StatusBadRequest, "give the room a name"},
 		{ErrBadPrice, http.StatusBadRequest, "that price can't be used"},
+		{ErrBadEmoji, http.StatusBadRequest, "that emoji can't be sent"},
+		{ErrGiftTarget, http.StatusBadRequest, "gifts go to someone speaking"},
 	} {
 		if errors.Is(err, e.err) {
 			httpx.Error(w, e.status, e.err.Error(), e.msg)
@@ -41,6 +43,8 @@ func (h *Handler) fail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, wallet.ErrInsufficientFunds):
 		httpx.Error(w, http.StatusPaymentRequired, "insufficient_balance", "not enough balance")
+	case errors.Is(err, wallet.ErrUnknownGift):
+		httpx.Error(w, http.StatusBadRequest, "unknown_gift", "no such gift")
 	case errors.Is(err, wallet.ErrDisabled):
 		httpx.Error(w, http.StatusServiceUnavailable, "wallet_disabled", "payments are off")
 	default:
@@ -147,6 +151,38 @@ func (h *Handler) Role(w http.ResponseWriter, r *http.Request) {
 // Kick: POST /v1/rooms/{id}/members/{user}/kick (host)
 func (h *Handler) Kick(w http.ResponseWriter, r *http.Request) {
 	h.done(w, r, h.Svc.Kick(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), chi.URLParam(r, "user")))
+}
+
+// React: POST /v1/rooms/{id}/react {emoji}
+func (h *Handler) React(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Emoji string `json:"emoji"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	h.done(w, r, h.Svc.React(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.Emoji))
+}
+
+// Gift: POST /v1/rooms/{id}/gift {gift_id, to} -> {gift, balance}
+func (h *Handler) Gift(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		GiftID string `json:"gift_id"`
+		To     string `json:"to"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if !uuidRe.MatchString(req.To) {
+		h.fail(w, r, ErrNotMember)
+		return
+	}
+	g, err := h.Svc.Gift(r.Context(), httpx.UserID(r.Context()), chi.URLParam(r, "id"), req.To, req.GiftID)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"gift": g, "balance": g.Balance})
 }
 
 var uuidRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

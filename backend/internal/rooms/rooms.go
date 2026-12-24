@@ -72,10 +72,11 @@ type Notifier interface {
 	Send(userID string, msg any) bool
 }
 
-// Wallet charges room fees.
+// Wallet charges room fees and gifts.
 type Wallet interface {
 	RoomPriceAllowed(kind string, fee int64) bool
 	ChargeRoom(ctx context.Context, roomID, payer, host string, amount int64, key string) (int64, error)
+	SendChatGift(ctx context.Context, fromID, toID, giftID string, inTx func(pgx.Tx, *wallet.SentGift) error) (*wallet.SentGift, error)
 }
 
 type Service struct {
