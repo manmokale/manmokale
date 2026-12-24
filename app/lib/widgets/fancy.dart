@@ -669,3 +669,18 @@ class CoinIcon extends StatelessWidget {
     filterQuality: FilterQuality.medium,
   );
 }
+
+/// A stack of the app's coins (brand/coin-stack.svg): shown in the wallet
+/// next to amounts, in place of the word "coins".
+class CoinStack extends StatelessWidget {
+  const CoinStack({super.key, this.size = 20});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => Image.asset(
+    'assets/brand/coin_stack.png',
+    width: size,
+    height: size,
+    filterQuality: FilterQuality.medium,
+  );
+}

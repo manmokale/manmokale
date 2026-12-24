@@ -97,14 +97,14 @@ class _WalletScreenState extends State<WalletScreen> {
     final deposit = _BalanceCard(
       label: i18n.t('wallet_deposit'),
       hint: i18n.t('wallet_deposit_hint'),
-      value: wallet.loaded ? wallet.format(wallet.balance) : '—',
+      value: wallet.loaded ? wallet.coinNumber(wallet.balance) : '—',
       icon: Icons.account_balance_wallet_rounded,
       gradient: AppColors.brand,
     );
     final earnings = _BalanceCard(
       label: i18n.t('wallet_earnings'),
       hint: i18n.t('wallet_earnings_hint'),
-      value: wallet.loaded ? wallet.format(wallet.earnings) : '—',
+      value: wallet.loaded ? wallet.coinNumber(wallet.earnings) : '—',
       icon: Icons.savings_rounded,
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
@@ -445,8 +445,8 @@ class _BalanceCard extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const CoinIcon(size: 34),
-                            const SizedBox(width: 8),
+                            const CoinStack(size: 46),
+                            const SizedBox(width: 10),
                             Text(
                               value,
                               style: text.displaySmall?.copyWith(
@@ -810,7 +810,7 @@ class _AmountTile extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const CoinIcon(size: 18),
+                    const CoinStack(size: 22),
                     const SizedBox(width: 4),
                     Text(
                       label,
@@ -910,12 +910,14 @@ class _Tx extends StatelessWidget {
             ),
           ),
           Text(
-            '${credit ? '+' : '−'}${w.format(amount.abs())}',
+            '${credit ? '+' : '−'}${w.coinNumber(amount.abs())}',
             style: text.titleMedium?.copyWith(
               fontWeight: FontWeight.w700,
               color: credit ? const Color(0xFF12A37A) : AppColors.ink,
             ),
           ),
+          const SizedBox(width: 4),
+          const CoinStack(size: 22),
         ],
       ),
     );
