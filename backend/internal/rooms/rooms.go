@@ -526,14 +526,15 @@ func (s *Service) requireManager(ctx context.Context, me, id string) (string, er
 // speaks: the role may use mic and camera.
 func speaks(role string) bool { return role != RoleListener }
 
-// RaiseHand: a listener asks to speak (or takes it back).
+// RaiseHand: someone in the room raises a hand (or lowers it): a listener
+// asking to speak, or anyone, the host too, wanting attention.
 func (s *Service) RaiseHand(ctx context.Context, me, id string, up bool) error {
 	if err := s.on(); err != nil {
 		return err
 	}
 	tag, err := s.Pool.Exec(ctx, `
 		UPDATE room_members m SET hand_raised=$3 FROM rooms r
-		WHERE m.room_id=$1 AND m.user_id=$2 AND m.present AND m.role='listener' AND r.id=m.room_id AND r.status='live'`,
+		WHERE m.room_id=$1 AND m.user_id=$2 AND m.present AND r.id=m.room_id AND r.status='live'`,
 		id, me, up)
 	if err != nil {
 		return err

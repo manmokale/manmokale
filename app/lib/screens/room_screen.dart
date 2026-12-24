@@ -768,7 +768,7 @@ class _RoomScreenState extends State<RoomScreen> {
       onTap: () => setState(() => _emojis = !_emojis),
     );
 
-    // Mic, camera, hand.
+    // Mic and camera (who can talk), and a hand for everyone.
     final buttons = <Widget>[
       if (rooms.canSpeak) ...[
         if (rooms.camOn && !kIsWeb) ...[
@@ -795,16 +795,18 @@ class _RoomScreenState extends State<RoomScreen> {
           active: rooms.micOn,
           onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
         ),
-      ] else
-        _RoundButton(
-          icon: Icons.back_hand_rounded,
-          label: i18n.t(
-            mine?.handRaised == true ? 'room_lower_hand' : 'room_raise_hand',
-          ),
-          active: mine?.handRaised == true,
-          onTap: () =>
-              _run(() => rooms.raiseHand(!(mine?.handRaised ?? false))),
+        const SizedBox(width: 10),
+      ],
+      // Anyone can raise a hand: listeners to ask to speak, the host and
+      // speakers for attention.
+      _RoundButton(
+        icon: Icons.back_hand_rounded,
+        label: i18n.t(
+          mine?.handRaised == true ? 'room_lower_hand' : 'room_raise_hand',
         ),
+        active: mine?.handRaised == true,
+        onTap: () => _run(() => rooms.raiseHand(!(mine?.handRaised ?? false))),
+      ),
     ];
 
     final connectingNote = rooms.connecting
