@@ -118,6 +118,96 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
+  /// Everyone with a hand up, in order; hosts can invite a listener to
+  /// speak right from the list. Tap someone for everything else.
+  Future<void> _hands(String me) async {
+    final i18n = context.read<I18n>();
+    final pick = await showModalBottomSheet<RoomPerson>(
+      context: context,
+      backgroundColor: AppColors.night,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<RoomsService>(
+        builder: (ctx, rooms, _) {
+          final up = (rooms.current?.members ?? const <RoomPerson>[])
+              .where((p) => p.handRaised)
+              .toList();
+          return SafeArea(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
+              ),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Text(
+                      '${i18n.t('room_hands')} · ${up.length}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 18,
+                      ),
+                    ),
+                  ),
+                  if (up.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        i18n.t('room_hands_none'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                    ),
+                  for (final p in up)
+                    ListTile(
+                      leading: GradientAvatar(
+                        name: p.name,
+                        size: 40,
+                        imageUrl: p.avatarUrl,
+                      ),
+                      title: Text(
+                        p.id == me ? '${p.name} •' : p.name,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        i18n.t(switch (p.role) {
+                          'host' => 'room_host',
+                          'cohost' => 'room_cohost',
+                          'speaker' => 'room_speakers',
+                          _ => 'room_listeners',
+                        }),
+                        style: const TextStyle(color: Colors.white54),
+                      ),
+                      trailing: rooms.isManager && p.role == 'listener'
+                          ? FilledButton(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.mint,
+                                foregroundColor: AppColors.night,
+                                minimumSize: const Size(0, 36),
+                              ),
+                              onPressed: () =>
+                                  _run(() => rooms.setRole(p.id, 'speaker')),
+                              child: Text(i18n.t('room_make_speaker')),
+                            )
+                          : const Text('✋', style: TextStyle(fontSize: 20)),
+                      onTap: () => Navigator.pop(ctx, p),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (pick != null && mounted) await _personMenu(pick, me);
+  }
+
   /// Who has sent gifts here, the most generous first.
   Future<void> _gifters() async {
     final i18n = context.read<I18n>();
@@ -606,10 +696,6 @@ class _RoomScreenState extends State<RoomScreen> {
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (members.any((m) => m.handRaised)) ...[
-                const SizedBox(width: 4),
-                const Text('✋', style: TextStyle(fontSize: 14)),
-              ],
             ],
           ),
         ),
@@ -683,6 +769,35 @@ class _RoomScreenState extends State<RoomScreen> {
         ),
       ),
     );
+
+    // Raised hands: how many, next to the people count; tap for the list.
+    final handCount = members.where((m) => m.handRaised).length;
+    final hands = handCount == 0
+        ? null
+        : Tooltip(
+            message: i18n.t('room_hands'),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => _hands(me),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.mint.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  '✋ $handCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          );
 
     final notices = [
       if (rooms.connecting) const LinearProgressIndicator(minHeight: 2),
@@ -892,6 +1007,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 const Spacer(),
                 gifts,
                 const SizedBox(width: 8),
+                if (hands != null) ...[hands, const SizedBox(width: 8)],
                 people,
               ],
             ),
@@ -967,6 +1083,7 @@ class _RoomScreenState extends State<RoomScreen> {
                   const SizedBox(width: 12),
                   gifts,
                   const SizedBox(width: 8),
+                  if (hands != null) ...[hands, const SizedBox(width: 8)],
                   people,
                 ],
               )
@@ -977,7 +1094,7 @@ class _RoomScreenState extends State<RoomScreen> {
             TextButton.icon(
               style: TextButton.styleFrom(foregroundColor: Colors.white),
               onPressed: _share,
-              icon: const Icon(Icons.ios_share_rounded, size: 18),
+              icon: const Icon(Icons.share_rounded, size: 18),
               label: Text(i18n.t('room_share')),
             ),
             if (rooms.isManager)
