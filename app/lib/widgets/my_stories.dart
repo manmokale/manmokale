@@ -8,8 +8,10 @@ import '../screens/person_screen.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/stories.dart';
+import '../services/wallet.dart';
 import '../theme.dart';
 import 'fancy.dart';
+import 'price_picker.dart';
 import 'story_viewer.dart';
 import 'shimmer.dart';
 
@@ -87,9 +89,12 @@ class _MyStoriesCardState extends State<MyStoriesCard> {
       ),
     );
     if (cropped == null || !mounted) return;
+    // Free, or a price each viewer pays once to see it.
+    final price = await _askPrice();
+    if (price == null || !mounted) return;
     setState(() => _posting = true);
     try {
-      final s = await _api.post(cropped);
+      final s = await _api.post(cropped, price: price);
       if (mounted) {
         setState(() => _stories = [...?_stories, s]);
         messenger.showSnackBar(SnackBar(content: Text(i18n.t('story_posted'))));
@@ -99,6 +104,51 @@ class _MyStoriesCardState extends State<MyStoriesCard> {
     } finally {
       if (mounted) setState(() => _posting = false);
     }
+  }
+
+  /// Before posting: Free or a price (when paid media is on). Null = cancelled.
+  Future<int?> _askPrice() async {
+    final wallet = context.read<WalletService>();
+    if (!wallet.mediaEnabled || wallet.mediaPrices.isEmpty) return 0;
+    final i18n = context.read<I18n>();
+    var price = 0;
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => SafeArea(
+        child: StatefulBuilder(
+          builder: (ctx, setSheet) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PricePicker(
+                title: i18n.t('media_charge'),
+                freeLabel: i18n.t('media_free'),
+                hint: price > 0
+                    ? i18n.t('story_price_hint', {
+                        'net': wallet.format(wallet.mediaNet(price)),
+                      })
+                    : null,
+                prices: wallet.mediaPrices,
+                format: wallet.format,
+                value: price,
+                onChanged: (p) => setSheet(() => price = p),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: GradientButton(
+                    label: i18n.t('story_post'),
+                    onPressed: () => Navigator.pop(ctx, price),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _open(int i) async {

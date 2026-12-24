@@ -550,7 +550,7 @@ class LockedMedia extends StatelessWidget {
     final ratio = kind == 'image' && w > 0 && h > 0
         ? (w / h).clamp(0.6, 1.8)
         : 220 / 150;
-    final preview = _previewBytes(m.preview);
+    final preview = previewBytes(m.preview);
     final d = m.durationMs;
     return GestureDetector(
       onTap: busy ? null : onUnlock,
@@ -664,7 +664,7 @@ class LockedMedia extends StatelessWidget {
 }
 
 /// The bytes of a "data:image/jpeg;base64,..." preview, or null.
-Uint8List? _previewBytes(String? dataUri) {
+Uint8List? previewBytes(String? dataUri) {
   if (dataUri == null) return null;
   final i = dataUri.indexOf(',');
   if (i < 0) return null;

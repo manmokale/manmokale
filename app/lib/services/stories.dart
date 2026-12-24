@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 
+import '../config.dart';
 import 'api.dart';
 
 /// One photo story. [seen] is for the viewer; [views] only on my own.
@@ -9,7 +10,31 @@ class StoryItem {
   StoryItem(this.json);
   final Map<String, dynamic> json;
   String get id => json['id'];
-  String get url => json['url'];
+
+  /// Where to load the photo; empty while a paid story is locked. A paid
+  /// story's link is a signed path on the API.
+  String get url {
+    final u = json['url'] as String? ?? '';
+    return u.startsWith('/') ? AppConfig.http(u).toString() : u;
+  }
+
+  /// What opening it costs (0 = free).
+  int get price => (json['price'] as num?)?.toInt() ?? 0;
+
+  /// A paid story I haven't paid for: no link, only [preview].
+  bool get locked => json['locked'] == true;
+
+  /// The tiny blurred hint (data URI) of a locked story.
+  String? get preview => json['preview'] as String?;
+
+  /// Only on my own paid stories: how many paid, and what I earned.
+  int? get buyers => (json['buyers'] as num?)?.toInt();
+  int? get earned => (json['earned'] as num?)?.toInt();
+
+  /// Takes the server's fresh copy (after paying for it).
+  void replaceWith(StoryItem s) => json
+    ..clear()
+    ..addAll(s.json);
   DateTime get createdAt => DateTime.parse(json['created_at']).toLocal();
   bool get seen => json['seen'] == true;
   set seen(bool v) => json['seen'] = v;
@@ -74,10 +99,25 @@ class StoriesApi {
     return file?.readAsBytes();
   }
 
-  /// Posts a cropped story photo (JPEG).
-  Future<StoryItem> post(Uint8List bytes) async {
-    final d = await _api.upload('/v1/me/stories', bytes, 'story.jpg');
+  /// Posts a cropped story photo (JPEG); price 0 = free to view.
+  Future<StoryItem> post(Uint8List bytes, {int price = 0}) async {
+    final d = await _api.upload(
+      '/v1/me/stories',
+      bytes,
+      'story.jpg',
+      fields: {if (price > 0) 'price': '$price'},
+    );
     return StoryItem(Map<String, dynamic>.from(d));
+  }
+
+  /// Pays to open a paid story. Returns it opened, and my balance after
+  /// paying (null when it was already paid for).
+  Future<(StoryItem, int?)> unlock(String id) async {
+    final d = await _api.post('/v1/stories/$id/unlock');
+    return (
+      StoryItem(Map<String, dynamic>.from(d['story'])),
+      (d['balance'] as num?)?.toInt(),
+    );
   }
 
   Future<void> delete(String id) => _api.delete('/v1/me/stories/$id');

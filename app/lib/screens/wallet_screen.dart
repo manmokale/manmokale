@@ -818,6 +818,8 @@ class _Tx extends StatelessWidget {
         '${i18n.t('tx_talk_earning')} · ${meta['minutes'] ?? 1} min',
       'media_purchase' => i18n.t('tx_media_purchase'),
       'media_earning' => i18n.t('tx_media_earning'),
+      'story_purchase' => i18n.t('tx_story_purchase'),
+      'story_earning' => i18n.t('tx_story_earning'),
       'payout' => i18n.t('tx_payout'),
       'payout_reversal' => i18n.t('tx_payout_reversal'),
       _ => i18n.t('tx_other'),

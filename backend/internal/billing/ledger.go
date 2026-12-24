@@ -28,7 +28,7 @@ const (
 // and returned withdrawals the earnings wallet, everything else the deposit.
 func WalletOf(kind string) string {
 	switch kind {
-	case "call_earning", "gift_earning", "talk_earning", "media_earning", "payout", "payout_reversal":
+	case "call_earning", "gift_earning", "talk_earning", "media_earning", "story_earning", "payout", "payout_reversal":
 		return Earnings
 	}
 	return Deposit

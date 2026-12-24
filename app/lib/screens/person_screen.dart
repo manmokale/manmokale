@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -8,6 +10,8 @@ import '../services/friends.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/stories.dart';
+import '../services/wallet.dart';
+import '../widgets/chat_media.dart' show previewBytes;
 import '../theme.dart';
 import '../widgets/fancy.dart';
 import '../widgets/paid_call.dart';
@@ -72,6 +76,7 @@ class _PersonScreenState extends State<PersonScreen> {
           _stories.markSeen(s.id);
         }
       },
+      onUnlock: (s) async => (await _stories.unlock(s.id)).$1,
     );
     if (mounted) setState(() {}); // seen rings
   }
@@ -419,12 +424,18 @@ class _Thumb extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image(
-              image: CachedNetworkImageProvider(story.url),
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) =>
-                  const Icon(Icons.broken_image_rounded, color: Colors.white),
-            ),
+            if (story.locked)
+              _LockedThumb(story: story)
+            else
+              Image(
+                image: CachedNetworkImageProvider(story.url),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) =>
+                    const Icon(Icons.broken_image_rounded, color: Colors.white),
+              ),
+            // My own paid story: its price in the corner.
+            if (!story.locked && story.price > 0)
+              Positioned(top: 6, left: 6, child: _PriceTag(price: story.price)),
             if (story.seen && story.views == null)
               Container(color: Colors.white.withValues(alpha: 0.35)),
             if (!story.seen)
@@ -466,4 +477,60 @@ class _Thumb extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A paid story's tile before paying: the blurred hint, a lock and the price.
+class _LockedThumb extends StatelessWidget {
+  const _LockedThumb({required this.story});
+  final StoryItem story;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = previewBytes(story.preview);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (preview != null)
+          ImageFiltered(
+            imageFilter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+            child: Image.memory(preview, fit: BoxFit.cover),
+          )
+        else
+          const ColoredBox(color: Color(0xFF3A2A55)),
+        ColoredBox(color: Colors.black.withValues(alpha: 0.25)),
+        Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.lock_rounded, color: Colors.white, size: 26),
+              const SizedBox(height: 6),
+              _PriceTag(price: story.price),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PriceTag extends StatelessWidget {
+  const _PriceTag({required this.price});
+  final int price;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: Colors.black54,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      context.watch<WalletService>().format(price),
+      style: const TextStyle(
+        color: Colors.white,
+        fontSize: 12,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+  );
 }

@@ -20,6 +20,7 @@ import '../widgets/call_overlay.dart';
 import '../widgets/chat_media.dart';
 import '../widgets/confirm.dart';
 import '../widgets/paid_call.dart';
+import '../widgets/price_picker.dart';
 import '../widgets/fancy.dart';
 import '../widgets/gift_sheet.dart';
 import 'wallet_screen.dart';
@@ -236,7 +237,7 @@ class _ChatScreenState extends State<ChatScreen> {
               children: [
                 // Charge to view: the friend pays this once to open it.
                 if (wallet.mediaEnabled && wallet.mediaPrices.isNotEmpty)
-                  _PricePicker(
+                  PricePicker(
                     title: i18n.t('media_charge'),
                     freeLabel: i18n.t('media_free'),
                     hint: price > 0
@@ -1261,63 +1262,6 @@ class _PriceChip extends StatelessWidget {
         fontWeight: FontWeight.w700,
         fontSize: 12,
       ),
-    ),
-  );
-}
-
-/// "Charge to view": Free or one of the allowed prices, for the next photo
-/// or video.
-class _PricePicker extends StatelessWidget {
-  const _PricePicker({
-    required this.title,
-    required this.freeLabel,
-    required this.prices,
-    required this.format,
-    required this.value,
-    required this.onChanged,
-    this.hint,
-  });
-  final String title, freeLabel;
-  final String? hint;
-  final List<int> prices;
-  final String Function(int) format;
-  final int value;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final p in [0, ...prices])
-              ChoiceChip(
-                label: Text(p == 0 ? freeLabel : '🔒 ${format(p)}'),
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                selected: value == p,
-                onSelected: (_) => onChanged(p),
-              ),
-          ],
-        ),
-        if (hint != null) ...[
-          const SizedBox(height: 6),
-          Text(
-            hint!,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
-        ],
-        const Divider(height: 24),
-      ],
     ),
   );
 }

@@ -13,8 +13,14 @@ import (
 	"testing"
 )
 
-// postStory uploads a small PNG as a story of u.
+// postStory uploads a small PNG as a free story of u.
 func postStory(t *testing.T, u *user) (int, map[string]any) {
+	t.Helper()
+	return postStoryPriced(t, u, "")
+}
+
+// postStoryPriced uploads a small PNG as a story of u with a price ("" = none sent).
+func postStoryPriced(t *testing.T, u *user, price string) (int, map[string]any) {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, 18, 32))
 	for i := range img.Pix {
@@ -25,6 +31,9 @@ func postStory(t *testing.T, u *user) (int, map[string]any) {
 	w := multipart.NewWriter(&body)
 	fw, _ := w.CreateFormFile("file", "story.png")
 	fw.Write(pic.Bytes())
+	if price != "" {
+		_ = w.WriteField("price", price)
+	}
 	w.Close()
 	req, _ := http.NewRequest("POST", base()+"/v1/me/stories", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())

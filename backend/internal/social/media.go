@@ -54,6 +54,7 @@ var (
 type PaidMedia interface {
 	MediaPriceAllowed(price int64) bool
 	UnlockMedia(ctx context.Context, buyer, seller string, messageID, price int64) (*wallet.Unlock, error)
+	UnlockStory(ctx context.Context, buyer, seller, storyID string, price int64) (*wallet.Unlock, error)
 }
 
 // MsgMedia: the message is a photo, video or voice note. Key is the object
@@ -114,8 +115,13 @@ func (s *Service) mediaLink(id int64, now time.Time) string {
 }
 
 func (s *Service) mediaSig(id, exp int64) string {
+	return s.mediaSigOf(fmt.Sprintf("media:%d:%d", id, exp))
+}
+
+// mediaSigOf signs msg with the media secret (the sig of a signed link).
+func (s *Service) mediaSigOf(msg string) string {
 	mac := hmac.New(sha256.New, s.MediaSecret)
-	fmt.Fprintf(mac, "media:%d:%d", id, exp)
+	mac.Write([]byte(msg))
 	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:18])
 }
 
