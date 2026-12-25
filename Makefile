@@ -15,6 +15,8 @@
 #   make stop           stop the local backend stack
 #   make test           Go unit tests + Flutter analyze
 #   make e2e            end-to-end tests (always the local backend, never prod)
+#   make admin          local backend + the admin app in Chrome (paste the
+#                       token $(PAYOUT_ADMIN_TOKEN) on its sign-in page)
 #
 #   make android LOCAL=1       against the local backend (starts it first)
 #   make android DEVICE=<id>   pick a phone when several are connected
@@ -24,6 +26,7 @@
 
 PORT      ?= 8095
 WEB_PORT  ?= 5050
+ADMIN_PORT ?= 5060
 # Local photo/media store (MinIO); with LOCAL=1 the phone reaches it via adb reverse.
 MINIO_PORT ?= 9010
 PROD_API  := https://preetoo.com
@@ -47,7 +50,7 @@ LAN_API := $(PROD_API)
 NEEDS   :=
 endif
 
-.PHONY: dev android ios ios-release web lan backend wait logs stop test e2e
+.PHONY: dev android ios ios-release web lan backend wait logs stop test e2e admin
 
 dev: backend
 	@echo "App -> $(LOCAL_API)"
@@ -103,6 +106,11 @@ lan: $(NEEDS)
 	@echo "On your phone open http://$(LAN_IP):$(WEB_PORT)  (Ctrl-C to stop)"
 	cd app/build/web && python3 -m http.server $(WEB_PORT) --bind 0.0.0.0
 
+# The admin app runs on its own port here, so it can't share the Preetoo
+# app's sign-in: use the local admin token (or a real admin's token).
+admin: backend
+	cd admin && flutter run -d chrome --web-port=$(ADMIN_PORT) --dart-define=API_BASE_URL=$(LOCAL_API)
+
 backend:
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory wait
@@ -124,6 +132,7 @@ stop:
 test:
 	cd backend && go vet ./... && go test ./...
 	cd app && flutter analyze
+	cd admin && flutter analyze
 
 e2e:
 	cd backend && BASE_URL=$(LOCAL_API) PAYOUT_ADMIN_TOKEN=$(PAYOUT_ADMIN_TOKEN) go test -tags e2e ./e2e/ -count=1

@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/pavanyewale/manmokale/backend/internal/admin"
 	"github.com/pavanyewale/manmokale/backend/internal/auth"
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/call"
@@ -67,7 +68,13 @@ func run(cfgPath string) error {
 		return err
 	}
 
-	tokens := auth.Tokens{Secret: []byte(cfg.Auth.JWTSecret), TTL: cfg.Auth.TokenTTL}
+	// Suspended and banned accounts: refused on every request.
+	blocked := auth.NewBlocklist()
+	if err := blocked.Load(ctx, pool); err != nil {
+		slog.Error("load blocklist", "err", err)
+		os.Exit(1)
+	}
+	tokens := auth.Tokens{Secret: []byte(cfg.Auth.JWTSecret), TTL: cfg.Auth.TokenTTL, Blocked: blocked}
 	store, err := storage.New(cfg.Storage)
 	if err != nil {
 		slog.Error("storage", "err", err)
@@ -201,6 +208,9 @@ func run(cfgPath string) error {
 		slog.Info("livekit not configured: rooms are off")
 	}
 	roomH := &rooms.Handler{Svc: roomSvc}
+	adminH := &admin.Handler{Pool: pool, Tokens: tokens, Blocked: blocked, Kick: hub.Kick, Rooms: roomSvc,
+		ScriptToken: cfg.Wallet.Payouts.AdminToken, AvatarBase: store.PublicBase(),
+		Live: admin.Live{IsOnline: hub.IsOnline, Online: hub.Online, ActiveCalls: calls.ActiveCount, Searching: engine.WaitingCount}}
 
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP, middleware.Recoverer, httpx.CORS(cfg.Server.CORSOrigins))
@@ -227,11 +237,20 @@ func run(cfgPath string) error {
 		// Paid chat media: the signed link is the permission (players send no token).
 		r.Get("/media/{msg}", mediaH.Serve)
 		r.Get("/story-media/{id}", storyH.Serve)
-		// Withdrawals to pay by hand (bearer PAYOUT_ADMIN_TOKEN; off without one).
-		r.Route("/admin/payouts", func(r chi.Router) {
-			r.Use(walletH.AdminOnly)
-			r.Get("/", walletH.AdminPayouts)
-			r.Post("/{id}", walletH.AdminSetPayout)
+		// The admin app's API: admin accounts, or bearer PAYOUT_ADMIN_TOKEN for scripts.
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(adminH.Guard)
+			r.Get("/me", adminH.Me)
+			r.Get("/stats", adminH.Stats)
+			r.Get("/users", adminH.Users)
+			r.Get("/users/{id}", adminH.UserDetail)
+			r.Post("/users/{id}/status", adminH.SetStatus)
+			r.Get("/reports", adminH.Reports)
+			r.Post("/reports/{id}", adminH.SetReport)
+			r.Get("/rooms", adminH.LiveRooms)
+			r.Post("/rooms/{id}/end", adminH.EndRoom)
+			r.Get("/payouts", walletH.AdminPayouts)
+			r.Post("/payouts/{id}", walletH.AdminSetPayout)
 		})
 
 		r.Group(func(r chi.Router) {

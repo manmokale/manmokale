@@ -125,6 +125,10 @@ func (h *Handler) GoogleLogin(w http.ResponseWriter, r *http.Request) {
 // recording the terms if the login screen had them accepted. (An app that
 // didn't send them shows the terms after login: the profile says so.)
 func (h *Handler) loggedIn(w http.ResponseWriter, r *http.Request, id string, created bool, terms int) {
+	if h.Tokens.Blocked.Has(id) {
+		httpx.Error(w, http.StatusForbidden, "account_suspended", "this account is suspended")
+		return
+	}
 	if terms > 0 && terms == h.TermsVersion {
 		if err := h.Users.AcceptTerms(r.Context(), id, terms); err != nil {
 			httpx.Internal(w, r, err)

@@ -57,7 +57,9 @@ class Session extends ChangeNotifier {
       try {
         me = Me(await api.get('/v1/me'));
       } on ApiException catch (e) {
-        if (e.status == 401 || e.status == 404) await logout();
+        if (e.status == 401 || e.status == 403 || e.status == 404) {
+          await logout();
+        }
       } catch (_) {
         // offline: stay logged out of the UI until we can reach the server
       }

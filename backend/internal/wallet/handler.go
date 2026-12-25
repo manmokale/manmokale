@@ -1,7 +1,6 @@
 package wallet
 
 import (
-	"crypto/subtle"
 	"errors"
 	"net/http"
 	"strconv"
@@ -93,20 +92,6 @@ func (h *Handler) CancelPayout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"earnings": left})
-}
-
-// AdminOnly guards the admin API with the configured bearer token; with no
-// token configured the admin API doesn't exist.
-func (h *Handler) AdminOnly(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		want := h.Svc.Cfg.Payouts.AdminToken
-		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if want == "" || !ok || subtle.ConstantTimeCompare([]byte(got), []byte(want)) != 1 {
-			httpx.Error(w, http.StatusNotFound, "not_found", "not found")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // AdminPayouts lists withdrawals to pay: ?status=requested|processing|paid|failed|cancelled

@@ -57,6 +57,16 @@ jobs:
           flutter build web --release --dart-define=API_BASE_URL=${PUBLIC_URL} --dart-define=BUILD_ID=${BUILD_ID}
           echo "${BUILD_ID}" > build/web/build.txt
 
+      # The admin app is served from the same image at /admin/ (same site,
+      # so an admin's Preetoo sign-in works there too).
+      - name: Build admin app
+        working-directory: admin
+        run: |
+          flutter pub get
+          flutter build web --release --base-href /admin/
+          rm -rf ../app/build/web/admin
+          cp -r build/web ../app/build/web/admin
+
       - name: Build and push web
         uses: docker/build-push-action@v6
         with:

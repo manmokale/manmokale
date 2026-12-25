@@ -110,7 +110,8 @@ wallet:
   # returns it) with the admin API:
   #   GET  /v1/admin/payouts?status=requested
   #   POST /v1/admin/payouts/{id}  {"status":"paid","reference":"<UTR>"}
-  # both with "Authorization: Bearer <admin_token>".
+  # both with "Authorization: Bearer <admin_token>", or from the admin app
+  # (preetoo.com/admin) signed in as an admin account (users.is_admin).
   payouts:
     enabled: true
     min_amount: 10000        # 200 coins (₹100)

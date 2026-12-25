@@ -15,6 +15,8 @@ import (
 type Tokens struct {
 	Secret []byte
 	TTL    time.Duration
+	// Blocked: suspended and banned accounts, refused even with a valid token.
+	Blocked *Blocklist
 }
 
 func (t Tokens) Issue(userID string) (string, error) {
@@ -36,6 +38,9 @@ func (t Tokens) Verify(token string) (string, error) {
 	if claims.Subject == "" {
 		return "", errors.New("missing subject")
 	}
+	if t.Blocked.Has(claims.Subject) {
+		return "", ErrSuspended
+	}
 	return claims.Subject, nil
 }
 
@@ -51,6 +56,10 @@ func TokenFromRequest(r *http.Request) string {
 func (t Tokens) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		uid, err := t.Verify(TokenFromRequest(r))
+		if errors.Is(err, ErrSuspended) {
+			httpx.Error(w, http.StatusForbidden, "account_suspended", "this account is suspended")
+			return
+		}
 		if err != nil {
 			httpx.Error(w, http.StatusUnauthorized, "unauthorized", "invalid or missing token")
 			return

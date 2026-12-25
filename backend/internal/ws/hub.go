@@ -71,6 +71,17 @@ func (h *Hub) OnlineIDs() []string {
 	return out
 }
 
+// Kick closes userID's connection, if any (a suspended account). The app
+// may try to reconnect; the token check then refuses it.
+func (h *Hub) Kick(userID string) {
+	h.mu.RLock()
+	c := h.conns[userID]
+	h.mu.RUnlock()
+	if c != nil {
+		c.close()
+	}
+}
+
 func (h *Hub) Online() int {
 	h.mu.RLock()
 	defer h.mu.RUnlock()

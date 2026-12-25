@@ -514,6 +514,14 @@ func (s *Service) End(ctx context.Context, me, id string) error {
 	return s.end(ctx, id, "host_ended")
 }
 
+// AdminEnd: an admin closes the room.
+func (s *Service) AdminEnd(ctx context.Context, id string) error {
+	if err := s.on(); err != nil {
+		return err
+	}
+	return s.end(ctx, id, "admin_ended")
+}
+
 // end closes room id for everyone in it, once.
 func (s *Service) end(ctx context.Context, id, reason string) error {
 	tag, err := s.Pool.Exec(ctx, `UPDATE rooms SET status='ended', ended_at=now() WHERE id=$1 AND status='live'`, id)
