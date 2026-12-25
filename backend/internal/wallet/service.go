@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -22,24 +23,29 @@ var (
 )
 
 type Service struct {
-	Cfg     Config
+	// cfg is the live wallet settings (admins change them).
+	cfg     *live.Value[Config]
 	Pool    *pgxpool.Pool
 	Gateway Gateway
 }
 
 // New returns the service with the configured gateway.
-func New(cfg Config, pool *pgxpool.Pool) *Service {
-	s := &Service{Cfg: cfg, Pool: pool}
-	if cfg.Payments.Provider == "dummy" {
-		s.Gateway = Dummy{Secret: []byte(cfg.Payments.DummySecret)}
+func New(cfg *live.Value[Config], pool *pgxpool.Pool) *Service {
+	s := &Service{cfg: cfg, Pool: pool}
+	// The gateway is fixed at start: its settings and secret are not admin-edited.
+	if p := cfg.Get().Payments; p.Provider == "dummy" {
+		s.Gateway = Dummy{Secret: []byte(p.DummySecret)}
 	}
 	return s
 }
 
+// Cfg is the current wallet settings; do not modify it.
+func (s *Service) Cfg() *Config { return s.cfg.Get() }
+
 // Dummy returns the dummy gateway when it is the configured provider.
 func (s *Service) Dummy() (Dummy, bool) {
 	d, ok := s.Gateway.(Dummy)
-	return d, ok && s.Cfg.Enabled
+	return d, ok && s.Cfg().Enabled
 }
 
 // ---------------------------------------------------------------- top-ups
@@ -56,17 +62,17 @@ type Order struct {
 }
 
 func (s *Service) CreateOrder(ctx context.Context, userID string, amount int64) (*Order, error) {
-	if !s.Cfg.Enabled || s.Gateway == nil {
+	if !s.Cfg().Enabled || s.Gateway == nil {
 		return nil, ErrDisabled
 	}
-	if amount < s.Cfg.MinTopup || amount > s.Cfg.MaxTopup {
+	if amount < s.Cfg().MinTopup || amount > s.Cfg().MaxTopup {
 		return nil, ErrBadAmount
 	}
-	ref, checkout, err := s.Gateway.CreateOrder(amount, s.Cfg.Currency)
+	ref, checkout, err := s.Gateway.CreateOrder(amount, s.Cfg().Currency)
 	if err != nil {
 		return nil, fmt.Errorf("gateway create order: %w", err)
 	}
-	o := &Order{ID: newUUID(), Amount: amount, Currency: s.Cfg.Currency, Provider: s.Gateway.Name(),
+	o := &Order{ID: newUUID(), Amount: amount, Currency: s.Cfg().Currency, Provider: s.Gateway.Name(),
 		Status: "created", Checkout: checkout}
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO payment_orders (id, user_id, amount, currency, provider, provider_ref)
@@ -190,10 +196,10 @@ type SentGift struct {
 
 // SendGift charges the sender now; the receiver is credited when the call ends.
 func (s *Service) SendGift(ctx context.Context, callID, fromID, toID, giftID string) (*SentGift, error) {
-	if !s.Cfg.Enabled || !s.Cfg.Gifts.Enabled {
+	if !s.Cfg().Enabled || !s.Cfg().Gifts.Enabled {
 		return nil, ErrDisabled
 	}
-	g, ok := s.Cfg.Gifts.Find(giftID)
+	g, ok := s.Cfg().Gifts.Find(giftID)
 	if !ok {
 		return nil, ErrUnknownGift
 	}
@@ -209,7 +215,7 @@ func (s *Service) SendGift(ctx context.Context, callID, fromID, toID, giftID str
 	if bal < g.Price {
 		return nil, ErrInsufficientFunds
 	}
-	cutBps := s.Cfg.Gifts.PlatformCutBps
+	cutBps := s.Cfg().Gifts.PlatformCutBps
 	sg := &SentGift{ID: newUUID(), GiftID: g.ID, Emoji: g.Emoji, Price: g.Price}
 	sg.Net, _ = Split(g.Price, cutBps)
 	if _, err := tx.Exec(ctx, `
@@ -230,10 +236,10 @@ func (s *Service) SendGift(ctx context.Context, callID, fromID, toID, giftID str
 
 // ChatGift is the catalog gift with this id, while gifts are on.
 func (s *Service) ChatGift(id string) (Gift, error) {
-	if !s.Cfg.Enabled || !s.Cfg.Gifts.Enabled {
+	if !s.Cfg().Enabled || !s.Cfg().Gifts.Enabled {
 		return Gift{}, ErrDisabled
 	}
-	g, ok := s.Cfg.Gifts.Find(id)
+	g, ok := s.Cfg().Gifts.Find(id)
 	if !ok {
 		return Gift{}, ErrUnknownGift
 	}
@@ -245,10 +251,10 @@ func (s *Service) ChatGift(id string) (Gift, error) {
 // the same transaction (it stores the chat message), so either all of it
 // happens or none.
 func (s *Service) SendChatGift(ctx context.Context, fromID, toID, giftID string, inTx func(pgx.Tx, *SentGift) error) (*SentGift, error) {
-	if !s.Cfg.Enabled || !s.Cfg.Gifts.Enabled {
+	if !s.Cfg().Enabled || !s.Cfg().Gifts.Enabled {
 		return nil, ErrDisabled
 	}
-	g, ok := s.Cfg.Gifts.Find(giftID)
+	g, ok := s.Cfg().Gifts.Find(giftID)
 	if !ok {
 		return nil, ErrUnknownGift
 	}
@@ -264,7 +270,7 @@ func (s *Service) SendChatGift(ctx context.Context, fromID, toID, giftID string,
 	if bal < g.Price {
 		return nil, ErrInsufficientFunds
 	}
-	cutBps := s.Cfg.Gifts.PlatformCutBps
+	cutBps := s.Cfg().Gifts.PlatformCutBps
 	sg := &SentGift{ID: newUUID(), GiftID: g.ID, Emoji: g.Emoji, Price: g.Price}
 	net, cut := Split(g.Price, cutBps)
 	sg.Net = net

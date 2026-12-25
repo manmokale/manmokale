@@ -60,6 +60,7 @@ class Api extends ChangeNotifier {
   Future<dynamic> get(String path) => _send('GET', path);
   Future<dynamic> post(String path, [Object? body]) =>
       _send('POST', path, body ?? const {});
+  Future<dynamic> put(String path, Object body) => _send('PUT', path, body);
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
     final req = http.Request(method, Uri.parse('${apiBase()}$path'))

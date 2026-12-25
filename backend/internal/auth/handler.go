@@ -25,7 +25,7 @@ type Handler struct {
 	DevMode bool
 	Google  *GoogleVerifier
 	// TermsVersion: the current terms; a login that accepted them records it.
-	TermsVersion int
+	TermsVersion func() int
 }
 
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
@@ -129,7 +129,7 @@ func (h *Handler) loggedIn(w http.ResponseWriter, r *http.Request, id string, cr
 		httpx.Error(w, http.StatusForbidden, "account_suspended", "this account is suspended")
 		return
 	}
-	if terms > 0 && terms == h.TermsVersion {
+	if terms > 0 && terms == h.TermsVersion() {
 		if err := h.Users.AcceptTerms(r.Context(), id, terms); err != nil {
 			httpx.Internal(w, r, err)
 			return

@@ -5,6 +5,8 @@ import (
 	"crypto/hmac"
 	"errors"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/appcfg"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -282,9 +284,9 @@ func (s *Service) RunStoryExpiry(ctx context.Context, store *storage.Store) {
 
 // StoryHandler serves stories; uploads need the photo store.
 type StoryHandler struct {
-	Svc      *Service
-	Store    *storage.Store // nil = photos disabled
-	MaxBytes int64
+	Svc     *Service
+	Store   *storage.Store // nil = photos disabled
+	Uploads *live.Value[appcfg.Uploads]
 }
 
 func (h *StoryHandler) fail(w http.ResponseWriter, r *http.Request, err error) {
@@ -323,7 +325,7 @@ func (h *StoryHandler) Add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := httpx.UserID(r.Context())
-	data, ct, ext, ok := user.ReadImage(w, r, h.MaxBytes)
+	data, ct, ext, ok := user.ReadImage(w, r, h.Uploads.Get().MaxAvatarBytes)
 	if !ok {
 		return
 	}

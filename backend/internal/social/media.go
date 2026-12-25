@@ -8,6 +8,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/appcfg"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -281,18 +283,18 @@ func photoPreview(data []byte) string {
 type MediaHandler struct {
 	Svc   *Service
 	Store *storage.Store // nil = media disabled
-	// MaxImageBytes caps a photo (the app resizes first); MaxVideoBytes a video.
-	MaxImageBytes, MaxVideoBytes int64
+	// Uploads caps a photo (the app resizes first) and a video (live settings).
+	Uploads *live.Value[appcfg.Uploads]
 }
 
 func (h *MediaHandler) limit(kind string) int64 {
 	switch kind {
 	case MediaImage:
-		return h.MaxImageBytes
+		return h.Uploads.Get().MaxAvatarBytes
 	case MediaVoice:
 		return MaxVoiceBytes
 	case MediaVideo:
-		return h.MaxVideoBytes
+		return h.Uploads.Get().MaxMediaBytes
 	}
 	return 0
 }
@@ -325,7 +327,7 @@ func (h *MediaHandler) Send(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, err)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, max(h.MaxImageBytes, MaxVoiceBytes, h.MaxVideoBytes)+1<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, max(h.Uploads.Get().MaxAvatarBytes, MaxVoiceBytes, h.Uploads.Get().MaxMediaBytes)+1<<20)
 	// Up to 8 MB in memory; bigger files go to a temporary file.
 	if err := r.ParseMultipartForm(8 << 20); err != nil {
 		var tooBig *http.MaxBytesError

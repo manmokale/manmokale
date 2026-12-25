@@ -2,6 +2,8 @@ package user
 
 import (
 	"errors"
+	"github.com/pavanyewale/manmokale/backend/internal/appcfg"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"net/http"
 	"strings"
 	"time"
@@ -16,20 +18,20 @@ import (
 )
 
 type Handler struct {
-	Repo             *Repo
-	Catalog          *i18n.Catalog
-	Billing          billing.Config
-	Ledger           *billing.Ledger
-	MinAge           int
-	LocationDecimals int
-	Store            *storage.Store // nil = profile pictures disabled
-	MaxAvatarBytes   int64
+	Repo    *Repo
+	Catalog *i18n.Catalog
+	Billing *live.Value[billing.Config]
+	Ledger  *billing.Ledger
+	Store   *storage.Store // nil = profile pictures disabled
+	// Users and Uploads: live settings (admins change them).
+	Users   *live.Value[appcfg.Users]
+	Uploads *live.Value[appcfg.Uploads]
 	// Allowed reports whether a per-minute rate may be chosen (nil = only free).
 	RateAllowed func(rate int64) bool
 	// The same for the video rate.
 	VideoRateAllowed func(rate int64) bool
 	// Topics people may pick, and how many.
-	Topics topics.Config
+	Topics *live.Value[topics.Config]
 }
 
 // GuessCity: GET /v1/me/city-guess: the city nearest the location I shared,
@@ -57,7 +59,7 @@ func (h *Handler) UpdateTopics(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Decode(w, r, &req) {
 		return
 	}
-	ids, err := h.Topics.Clean(req.Topics)
+	ids, err := h.Topics.Get().Clean(req.Topics)
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "invalid_topics", "pick up to the allowed number of listed topics")
 		return
@@ -141,7 +143,7 @@ func (h *Handler) AcceptTerms(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Decode(w, r, &req) {
 		return
 	}
-	if req.Version != h.Repo.TermsVersion {
+	if req.Version != h.Repo.TermsVersion() {
 		httpx.Error(w, http.StatusConflict, "terms_outdated", "the terms have changed: read them again")
 		return
 	}
@@ -179,7 +181,7 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	case req.Gender != "male" && req.Gender != "female" && req.Gender != "other":
 		httpx.Error(w, http.StatusBadRequest, "invalid_gender", "gender must be male, female or other")
 		return
-	case req.BirthYear < 1900 || time.Now().Year()-req.BirthYear < h.MinAge:
+	case req.BirthYear < 1900 || time.Now().Year()-req.BirthYear < h.Users.Get().MinAge:
 		httpx.Error(w, http.StatusBadRequest, "age_error", "too young")
 		return
 	case len(req.Languages) == 0 || len(req.Languages) > 5:
@@ -228,7 +230,7 @@ func (h *Handler) UpdateLocation(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadRequest, "invalid_location", "invalid coordinates")
 		return
 	}
-	if err := h.Repo.UpdateLocation(r.Context(), httpx.UserID(r.Context()), req.Lat, req.Lng, h.LocationDecimals); err != nil {
+	if err := h.Repo.UpdateLocation(r.Context(), httpx.UserID(r.Context()), req.Lat, req.Lng, h.Users.Get().LocationPrecisionDecimals); err != nil {
 		httpx.Internal(w, r, err)
 		return
 	}
@@ -269,19 +271,19 @@ func (h *Handler) GetStats(w http.ResponseWriter, r *http.Request) {
 		"gifts": map[string]any{"received": received, "earned": earned},
 		"talk":  map[string]any{"minutes": talkMinutes, "earned": talkEarned},
 		"wallet": map[string]any{
-			"enabled":  h.Billing.Enabled,
+			"enabled":  h.Billing.Get().Enabled,
 			"balance":  bal,
 			"earnings": earnings,
-			"currency": h.Billing.Currency,
+			"currency": h.Billing.Get().Currency,
 		},
 	}
-	if h.Billing.IsEarner(p.Gender) {
+	if h.Billing.Get().IsEarner(p.Gender) {
 		resp["earner"] = map[string]any{
 			"eligible":               s.EarnerEligibleAt != nil,
-			"required_total_seconds": h.Billing.Eligibility.MinTotalTalkSeconds,
-			"required_long_calls":    h.Billing.Eligibility.MinLongCalls,
-			"long_call_seconds":      h.Billing.LongCallSeconds,
-			"payouts_enabled":        h.Billing.Enabled,
+			"required_total_seconds": h.Billing.Get().Eligibility.MinTotalTalkSeconds,
+			"required_long_calls":    h.Billing.Get().Eligibility.MinLongCalls,
+			"long_call_seconds":      h.Billing.Get().LongCallSeconds,
+			"payouts_enabled":        h.Billing.Get().Enabled,
 		}
 	}
 	httpx.JSON(w, http.StatusOK, resp)

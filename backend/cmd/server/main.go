@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -23,14 +22,12 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/config"
 	"github.com/pavanyewale/manmokale/backend/internal/db"
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
-	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/places"
 	"github.com/pavanyewale/manmokale/backend/internal/rooms"
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
 	"github.com/pavanyewale/manmokale/backend/internal/social"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
-	"github.com/pavanyewale/manmokale/backend/internal/terms"
 	"github.com/pavanyewale/manmokale/backend/internal/user"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 	"github.com/pavanyewale/manmokale/backend/internal/ws"
@@ -64,10 +61,15 @@ func run(cfgPath string) error {
 		return err
 	}
 
-	catalog, err := i18n.Load(cfg.I18n.StringsFile, cfg.I18n.DefaultLanguage)
+	// Settings admins edit: seeded from the YAML files, served from the database.
+	ls, err := newLiveSettings(cfgPath, cfg, pool)
 	if err != nil {
 		return err
 	}
+	if err := ls.load(ctx); err != nil {
+		return err
+	}
+	catalog := ls.catalog
 
 	// Suspended and banned accounts: refused on every request.
 	blocked := auth.NewBlocklist()
@@ -86,33 +88,21 @@ func run(cfgPath string) error {
 	} else if err := store.Check(ctx); err != nil {
 		slog.Error("storage check failed: profile pictures will fail", "err", err)
 	}
-	pct := func(bps int64) string { return strconv.FormatInt(bps/100, 10) }
-	tc, err := terms.Load(cfg.Terms.File, map[string]string{
-		"app":       "Preetoo",
-		"min_age":   strconv.Itoa(cfg.Users.MinAge),
-		"talk_cut":  pct(cfg.Wallet.Talk.PlatformCutBps),
-		"talk_keep": pct(10000 - cfg.Wallet.Talk.PlatformCutBps),
-		"gift_cut":  pct(cfg.Wallet.Gifts.PlatformCutBps),
-		"gift_keep": pct(10000 - cfg.Wallet.Gifts.PlatformCutBps),
-	})
-	if err != nil {
-		return err
-	}
 	placeData, err := places.Load()
 	if err != nil {
 		slog.Error("load places", "err", err)
 		os.Exit(1)
 	}
-	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase(), TermsVersion: tc.Version, Places: placeData}
-	ledger := &billing.Ledger{Cfg: cfg.Billing, Pool: pool}
-	callRepo := &call.Repo{Pool: pool, Billing: cfg.Billing}
+	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase(), TermsVersion: ls.terms.Version, Places: placeData}
+	ledger := &billing.Ledger{Cfg: ls.billing, Pool: pool}
+	callRepo := &call.Repo{Pool: pool, Billing: ls.billing}
 	if n, err := callRepo.FailOrphans(ctx); err != nil {
 		return err
 	} else if n > 0 {
 		slog.Warn("closed orphaned calls from previous run", "count", n)
 	}
 
-	wallets := wallet.New(cfg.Wallet, pool)
+	wallets := wallet.New(ls.wallet, pool)
 	if n, err := wallets.SettleOrphans(ctx); err != nil {
 		return err
 	} else if n > 0 {
@@ -121,7 +111,7 @@ func run(cfgPath string) error {
 
 	hub := ws.NewHub()
 	var calls *call.Manager
-	engine := matching.NewEngine(cfg.Matching,
+	engine := matching.NewEngine(*ls.matching.Get(),
 		func(m matching.Match) { calls.OnMatch(m) },
 		func(uid string) {
 			slog.Info("match timeout", "user", uid)
@@ -129,7 +119,7 @@ func run(cfgPath string) error {
 		},
 	)
 	calls = call.NewManager(callRepo, users, hub, ledger, engine, call.Options{
-		LongCallSeconds: cfg.Calls.LongCallSeconds,
+		LongCallSeconds: func() int { return *ls.longCall.Get() },
 		ICEServers:      cfg.Calls.ICEServers,
 		OnEnded: func(ctx context.Context, callID string) map[string]map[string]any {
 			totals, err := wallets.SettleCall(ctx, callID)
@@ -170,21 +160,31 @@ func run(cfgPath string) error {
 	} else if n > 0 {
 		slog.Warn("restored connected calls from the previous run", "count", n)
 	}
+	ls.onMatching = engine.SetConfig
 	go engine.Run(ctx)
 
+	otpCfg := ls.otp.Get()
+	otp := &auth.OTPStore{
+		Length: otpCfg.Length, TTL: otpCfg.TTL, Cooldown: otpCfg.Cooldown,
+		MaxAttempts: otpCfg.MaxAttempts, Sender: auth.LogSender{}, // TODO: real SMS provider for prod
+	}
+	ls.onOTP = func(c config.OTPConfig) { otp.SetLimits(c.Length, c.TTL, c.Cooldown, c.MaxAttempts) }
 	authH := &auth.Handler{
-		OTP: &auth.OTPStore{
-			Length: cfg.Auth.OTP.Length, TTL: cfg.Auth.OTP.TTL, Cooldown: cfg.Auth.OTP.Cooldown,
-			MaxAttempts: cfg.Auth.OTP.MaxAttempts, Sender: auth.LogSender{}, // TODO: real SMS provider for prod
-		},
-		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode, TermsVersion: tc.Version,
+		OTP:    otp,
+		Tokens: tokens, Users: users, DevMode: cfg.Auth.OTP.DevMode, TermsVersion: ls.terms.Version,
 		Google: &auth.GoogleVerifier{ClientIDs: cfg.Auth.Google.ClientIDs},
 	}
-	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
-		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals,
-		RateAllowed:      func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.Allowed(rate) },
-		VideoRateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.AllowedVideo(rate) },
-		Topics:           cfg.Topics}
+	userH := &user.Handler{Repo: users, Store: store, Catalog: catalog, Billing: ls.billing, Ledger: ledger,
+		Users: ls.users, Uploads: ls.uploads,
+		RateAllowed: func(rate int64) bool {
+			w := ls.wallet.Get()
+			return w.Enabled && w.Talk.Allowed(rate)
+		},
+		VideoRateAllowed: func(rate int64) bool {
+			w := ls.wallet.Get()
+			return w.Enabled && w.Talk.AllowedVideo(rate)
+		},
+		Topics: ls.topics}
 	safetyH := &safety.Handler{Pool: pool}
 	presence := ws.PresenceSource(func() ws.Presence {
 		return ws.Presence{Online: hub.Online(), Talking: calls.ActiveCount() * 2, Searching: engine.WaitingCount()}
@@ -195,17 +195,16 @@ func run(cfgPath string) error {
 	// Find someone: when no other searcher fits, try someone ready to receive calls.
 	engine.SetFallback(wsH.SearchFallback)
 	socialSvc := &social.Service{Pool: pool, Users: users, Notify: hub, Gifts: wallets, Paid: wallets,
-		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret), PeoplePageSize: cfg.Users.PeoplePageSize,
-		NewPeopleMax: cfg.Users.NewPeopleMax, NewPeopleWithin: cfg.Users.NewPeopleWithin}
+		MediaSecret: []byte("media-links:" + cfg.Auth.JWTSecret), Limits: ls.users}
 	wsH.Social = socialSvc
 	socialH := &social.Handler{Svc: socialSvc}
-	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, MaxBytes: cfg.Storage.MaxAvatarBytes}
-	mediaH := &social.MediaHandler{Svc: socialSvc, Store: store, MaxImageBytes: cfg.Storage.MaxAvatarBytes, MaxVideoBytes: cfg.Storage.MaxMediaBytes}
+	storyH := &social.StoryHandler{Svc: socialSvc, Store: store, Uploads: ls.uploads}
+	mediaH := &social.MediaHandler{Svc: socialSvc, Store: store, Uploads: ls.uploads}
 	if store != nil {
 		go socialSvc.RunStoryExpiry(ctx, store)
 	}
 	walletH := &wallet.Handler{Svc: wallets, Ledger: ledger}
-	roomSvc := &rooms.Service{Pool: pool, Wallet: wallets, Notify: hub, AvatarBase: store.PublicBase(), Cfg: cfg.Rooms}
+	roomSvc := &rooms.Service{Pool: pool, Wallet: wallets, Notify: hub, AvatarBase: store.PublicBase(), Cfg: ls.rooms}
 	if cfg.LiveKit.URL != "" {
 		roomSvc.LK = &rooms.LiveKit{URL: cfg.LiveKit.URL, APIURL: cfg.LiveKit.APIURL,
 			APIKey: cfg.LiveKit.APIKey, APISecret: cfg.LiveKit.APISecret}
@@ -234,9 +233,9 @@ func run(cfgPath string) error {
 		r.Get("/presence", presence.HandlePresence)
 		r.Get("/i18n/languages", catalog.HandleLanguages)
 		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
-		r.Get("/terms", tc.Handle)
-		r.Get("/theme", cfg.Themes.Handle)
-		r.Get("/topics", cfg.Topics.Handle)
+		r.Get("/terms", ls.terms.Handle)
+		r.Get("/theme", func(w http.ResponseWriter, r *http.Request) { ls.themes.Get().Handle(w, r) })
+		r.Get("/topics", func(w http.ResponseWriter, r *http.Request) { ls.topics.Get().Handle(w, r) })
 		r.Get("/places/countries", placeData.HandleCountries)
 		r.Get("/places/states", placeData.HandleStates)
 		r.Get("/places/cities", placeData.HandleCities)
@@ -263,6 +262,13 @@ func run(cfgPath string) error {
 			r.Post("/rooms/{id}/end", adminH.EndRoom)
 			r.Get("/payouts", walletH.AdminPayouts)
 			r.Post("/payouts/{id}", walletH.AdminSetPayout)
+			r.Get("/settings", ls.store.HandleList)
+			r.Get("/settings/{key}", ls.store.HandleGet)
+			r.Put("/settings/{key}", ls.store.HandlePut)
+			r.Post("/settings/{key}/reset", ls.store.HandleReset)
+			r.Get("/strings", ls.strings.HandleList)
+			r.Put("/strings/{key}", ls.strings.HandlePut)
+			r.Post("/strings/{key}/reset", ls.strings.HandleReset)
 		})
 
 		r.Group(func(r chi.Router) {

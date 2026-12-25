@@ -1,3 +1,8 @@
+# Defaults only: the server copies these into the database (ui_strings,
+# languages in settings) and admins edit them in the admin app (Settings >
+# App texts). A text nobody changed there follows this file on the next
+# deploy; one an admin changed keeps their wording until they reset it.
+#
 # Languages known to the app.
 #   ui: true    -> app UI can be shown in it (must have a block under `strings`)
 #   talk: true  -> users can pick it as a language to talk in (used for matching)

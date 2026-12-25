@@ -2,7 +2,8 @@
 
 A separate Flutter web app for running Preetoo: dashboard, users and reports
 (suspend, ban, reactivate, make or remove admins), payouts (mark paid with
-the UPI reference, or failed) and live rooms (end one).
+the UPI reference, or failed), live rooms (end one), and settings: the
+server's settings, the app's texts and the terms.
 
 It is served at **https://admin.preetoo.com**, from the same web image as the
 app (see `app/nginx.conf`); the ingress sends `/v1` on that host to the
@@ -27,6 +28,25 @@ that the account is an admin; anyone else gets 404 from `/v1/admin/*`.
 
 Scripts can still use the bearer token `PAYOUT_ADMIN_TOKEN` (empty in
 production unless you set one).
+
+## Settings
+
+**Settings** edits what used to need a config change and a deploy. It is
+live as soon as it's saved (nothing restarts):
+
+- **Settings:** users, upload limits, login codes (OTP), calls, per-minute
+  billing, wallet and prices, Find someone, rooms, topics, festive themes,
+  languages and the terms. Each is a YAML section; a typo or a bad value is
+  refused with the reason. Passwords, keys, the payment gateway and servers
+  stay in the server config and env and never show here; a field an env var
+  sets (e.g. `BILLING_ENABLED`) is marked as fixed.
+- **App texts:** every UI string in every app language. Search, edit,
+  reset. The app picks changes up the next time it starts.
+
+`backend/config/*.yaml` hold the defaults. At start the server copies them
+into the database (`settings`, `ui_strings`): anything no admin has changed
+follows the files, so a change in the repo still ships with a deploy;
+anything an admin changed keeps their value until "Reset to default".
 
 ## Run locally
 

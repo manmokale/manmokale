@@ -45,14 +45,14 @@ func open(status string) bool { return status == "requested" || status == "proce
 // RequestPayout takes amount out of the earnings wallet at once and records a
 // withdrawal to upi, to be paid by hand. Returns it and the earnings left.
 func (s *Service) RequestPayout(ctx context.Context, userID string, amount int64, upi string) (*Payout, int64, error) {
-	if !s.Cfg.Enabled || !s.Cfg.Payouts.Enabled {
+	if !s.Cfg().Enabled || !s.Cfg().Payouts.Enabled {
 		return nil, 0, ErrDisabled
 	}
 	upi = strings.TrimSpace(upi)
 	if !upiRe.MatchString(upi) {
 		return nil, 0, ErrBadUPI
 	}
-	if amount < s.Cfg.Payouts.MinAmount || amount%PaisePerCoin != 0 {
+	if amount < s.Cfg().Payouts.MinAmount || amount%PaisePerCoin != 0 {
 		return nil, 0, ErrBadAmount
 	}
 	var p *Payout

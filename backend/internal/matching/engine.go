@@ -3,6 +3,7 @@ package matching
 import (
 	"context"
 	"errors"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"math"
 	"sort"
 	"sync"
@@ -12,7 +13,7 @@ import (
 var ErrInvalidTicket = errors.New("invalid ticket")
 
 type Engine struct {
-	cfg Config
+	cfg *live.Value[Config]
 	now func() time.Time
 
 	mu      sync.Mutex
@@ -57,7 +58,7 @@ func (e *Engine) Requeue(t *Ticket) {
 		e.mu.Unlock()
 		return
 	}
-	if e.cfg.MaxWait > 0 && e.now().Sub(t.EnqueuedAt) >= e.cfg.MaxWait {
+	if e.cfg.Get().MaxWait > 0 && e.now().Sub(t.EnqueuedAt) >= e.cfg.Get().MaxWait {
 		e.mu.Unlock()
 		if e.onTimeout != nil {
 			e.onTimeout(t.UserID)
@@ -86,15 +87,8 @@ func (e *Engine) RecentlyPaired(a, b string) bool {
 func (e *Engine) Radius(t *Ticket) float64 { return e.radius(t, e.now()) }
 
 func NewEngine(cfg Config, onMatch func(Match), onTimeout func(string)) *Engine {
-	if cfg.TickInterval <= 0 {
-		cfg.TickInterval = 2 * time.Second
-	}
-	if len(cfg.RadiusSteps) == 0 {
-		cfg.RadiusSteps = []RadiusStep{{After: 0, Km: 0}}
-	}
-	sort.Slice(cfg.RadiusSteps, func(i, j int) bool { return cfg.RadiusSteps[i].After < cfg.RadiusSteps[j].After })
 	return &Engine{
-		cfg:       cfg,
+		cfg:       live.New(Normalize(cfg)),
 		now:       time.Now,
 		waiting:   map[string]*Ticket{},
 		recent:    map[string][]string{},
@@ -102,6 +96,23 @@ func NewEngine(cfg Config, onMatch func(Match), onTimeout func(string)) *Engine 
 		onTimeout: onTimeout,
 	}
 }
+
+// Normalize fills defaults and sorts the radius steps.
+func Normalize(cfg Config) Config {
+	if cfg.TickInterval <= 0 {
+		cfg.TickInterval = 2 * time.Second
+	}
+	cfg.RadiusSteps = append([]RadiusStep(nil), cfg.RadiusSteps...)
+	if len(cfg.RadiusSteps) == 0 {
+		cfg.RadiusSteps = []RadiusStep{{After: 0, Km: 0}}
+	}
+	sort.Slice(cfg.RadiusSteps, func(i, j int) bool { return cfg.RadiusSteps[i].After < cfg.RadiusSteps[j].After })
+	return cfg
+}
+
+// SetConfig applies new settings from the next tick (the tick interval
+// itself only after a restart).
+func (e *Engine) SetConfig(cfg Config) { e.cfg.Set(Normalize(cfg)) }
 
 // Enqueue adds (or replaces) a user's ticket and tries to match it immediately.
 func (e *Engine) Enqueue(t *Ticket) error {
@@ -153,7 +164,7 @@ func (e *Engine) RecordPair(a, b string) {
 }
 
 func (e *Engine) pushRecent(u, peer string) {
-	n := e.cfg.RecentPeerWindow
+	n := e.cfg.Get().RecentPeerWindow
 	if n <= 0 {
 		return
 	}
@@ -167,7 +178,7 @@ func (e *Engine) pushRecent(u, peer string) {
 // Run re-tries matching on every tick, as radii widen with wait time, and
 // expires tickets older than MaxWait.
 func (e *Engine) Run(ctx context.Context) {
-	t := time.NewTicker(e.cfg.TickInterval)
+	t := time.NewTicker(e.cfg.Get().TickInterval)
 	defer t.Stop()
 	for {
 		select {
@@ -196,7 +207,7 @@ func (e *Engine) Tick() {
 		if _, still := e.waiting[t.UserID]; !still {
 			continue // matched earlier in this tick
 		}
-		if e.cfg.MaxWait > 0 && now.Sub(t.EnqueuedAt) >= e.cfg.MaxWait {
+		if e.cfg.Get().MaxWait > 0 && now.Sub(t.EnqueuedAt) >= e.cfg.Get().MaxWait {
 			delete(e.waiting, t.UserID)
 			expired = append(expired, t.UserID)
 			continue
@@ -295,7 +306,7 @@ func (e *Engine) compatible(a, b *Ticket, now time.Time) ([]string, bool) {
 // graceOver: both have waited RecentPeerGrace, so a recent partner beats no match.
 // A grace of 0 never holds a recent partner back: they are only ranked last.
 func (e *Engine) graceOver(a, b *Ticket, now time.Time) bool {
-	g := e.cfg.RecentPeerGrace
+	g := e.cfg.Get().RecentPeerGrace
 	return g <= 0 || (now.Sub(a.EnqueuedAt) >= g && now.Sub(b.EnqueuedAt) >= g)
 }
 
@@ -319,8 +330,8 @@ func (e *Engine) radius(t *Ticket, now time.Time) float64 {
 		return 0
 	}
 	waited := now.Sub(t.EnqueuedAt)
-	r := e.cfg.RadiusSteps[0].Km
-	for _, s := range e.cfg.RadiusSteps {
+	r := e.cfg.Get().RadiusSteps[0].Km
+	for _, s := range e.cfg.Get().RadiusSteps {
 		if waited >= s.After {
 			r = s.Km
 		}

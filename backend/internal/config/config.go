@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/appcfg"
 	"os"
 	"strconv"
 	"strings"
@@ -42,15 +43,7 @@ type Config struct {
 		} `yaml:"google"`
 	} `yaml:"auth"`
 
-	Users struct {
-		MinAge                    int `yaml:"min_age"`
-		LocationPrecisionDecimals int `yaml:"location_precision_decimals"`
-		// How many public profiles one page of People holds.
-		PeoplePageSize int `yaml:"people_page_size"`
-		// Recently joined on Home: at most this many, signed up within NewPeopleWithin.
-		NewPeopleMax    int           `yaml:"new_people_max"`
-		NewPeopleWithin time.Duration `yaml:"new_people_within"`
-	} `yaml:"users"`
+	Users appcfg.Users `yaml:"users"`
 
 	Matching matching.Config `yaml:"matching"`
 
@@ -261,31 +254,11 @@ func (c *Config) validate() error {
 	if c.LiveKit.URL != "" && (c.LiveKit.APIKey == "" || len(c.LiveKit.APISecret) < 32) {
 		return fmt.Errorf("livekit: api_key and an api_secret of 32+ characters are required with a url")
 	}
-	if r := &c.Rooms; true {
-		r.MaxSpeakers = max(r.MaxSpeakers, 2)
-		r.MaxMembers = max(r.MaxMembers, r.MaxSpeakers)
-		if r.HostGrace <= 0 {
-			r.HostGrace = time.Minute
-		}
-		if r.Tick <= 0 {
-			r.Tick = 5 * time.Second
-		}
-	}
+	c.Rooms.Normalize()
 	if c.Calls.LongCallSeconds <= 0 {
 		c.Calls.LongCallSeconds = 600
 	}
-	if c.Users.MinAge <= 0 {
-		c.Users.MinAge = 18
-	}
-	if c.Users.PeoplePageSize <= 0 {
-		c.Users.PeoplePageSize = 20
-	}
-	if c.Users.NewPeopleMax <= 0 {
-		c.Users.NewPeopleMax = 10
-	}
-	if c.Users.NewPeopleWithin <= 0 {
-		c.Users.NewPeopleWithin = 30 * 24 * time.Hour
-	}
+	c.Users.Normalize()
 	if c.Terms.File == "" {
 		c.Terms.File = "config/terms.yaml"
 	}

@@ -1,5 +1,9 @@
 # Terms and conditions, shown before login and accepted there.
 #
+# Defaults only: admins edit the terms in the admin app (Settings > Terms
+# and conditions). Until an admin changes them there, this file wins on the
+# next deploy.
+#
 # - Edit the text freely: it reaches the app with the next deploy.
 # - Raise `version` when the change matters: everyone is asked to accept the
 #   new terms the next time they open the app.

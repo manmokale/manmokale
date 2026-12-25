@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,7 +13,7 @@ import (
 
 // Ledger reads wallets and writes ledger entries.
 type Ledger struct {
-	Cfg  Config
+	Cfg  *live.Value[Config]
 	Pool *pgxpool.Pool
 }
 
@@ -54,14 +55,14 @@ func (l *Ledger) Balance(ctx context.Context, userID string) (int64, error) {
 
 // Authorize checks a user may start a call and returns their max call length (0 = unlimited).
 func (l *Ledger) Authorize(ctx context.Context, userID, gender string) (int64, error) {
-	if !l.Cfg.Enabled || !l.Cfg.IsPayer(gender) {
+	if !l.Cfg.Get().Enabled || !l.Cfg.Get().IsPayer(gender) {
 		return 0, nil
 	}
 	bal, err := l.Balance(ctx, userID)
 	if err != nil {
 		return 0, err
 	}
-	return l.Cfg.MaxCallSeconds(gender, bal)
+	return l.Cfg.Get().MaxCallSeconds(gender, bal)
 }
 
 // Balances returns both wallets: deposit and earnings.

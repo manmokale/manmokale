@@ -11,7 +11,7 @@ import (
 // RoomPriceAllowed reports whether a room can charge this: a one-time fee
 // is one of the paid-media prices, a per-minute fee one of the talk rates.
 func (s *Service) RoomPriceAllowed(kind string, fee int64) bool {
-	c := s.Cfg
+	c := s.Cfg()
 	switch kind {
 	case "free":
 		return fee == 0
@@ -28,7 +28,7 @@ func (s *Service) RoomPriceAllowed(kind string, fee int64) bool {
 // it happen once: charging the same key again changes nothing and returns
 // the balance. ErrInsufficientFunds: they can't pay it.
 func (s *Service) ChargeRoom(ctx context.Context, roomID, payer, host string, amount int64, key string) (int64, error) {
-	if !s.Cfg.Enabled {
+	if !s.Cfg().Enabled {
 		return 0, ErrDisabled
 	}
 	if amount <= 0 {
@@ -51,7 +51,7 @@ func (s *Service) ChargeRoom(ctx context.Context, roomID, payer, host string, am
 		if bal < amount {
 			return ErrInsufficientFunds
 		}
-		net, cut := Split(amount, s.Cfg.Talk.PlatformCutBps)
+		net, cut := Split(amount, s.Cfg().Talk.PlatformCutBps)
 		meta := map[string]any{"room_id": roomID}
 		if err := billing.Post(ctx, tx, payer, nil, "room_fee", -amount, key+":fee", with(meta, "to", host)); err != nil {
 			return err

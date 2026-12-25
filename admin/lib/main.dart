@@ -7,6 +7,7 @@ import 'pages/dashboard.dart';
 import 'pages/payouts.dart';
 import 'pages/reports.dart';
 import 'pages/rooms.dart';
+import 'pages/settings.dart';
 import 'pages/users.dart';
 import 'ui.dart';
 
@@ -229,6 +230,7 @@ class _ShellState extends State<Shell> {
     (Icons.flag_rounded, 'Reports'),
     (Icons.payments_rounded, 'Payouts'),
     (Icons.podcasts_rounded, 'Rooms'),
+    (Icons.tune_rounded, 'Settings'),
   ];
 
   Widget _page() => switch (_i) {
@@ -236,7 +238,8 @@ class _ShellState extends State<Shell> {
     1 => UsersPage(api: widget.api),
     2 => ReportsPage(api: widget.api),
     3 => PayoutsPage(api: widget.api),
-    _ => RoomsPage(api: widget.api),
+    4 => RoomsPage(api: widget.api),
+    _ => SettingsPage(api: widget.api),
   };
 
   @override

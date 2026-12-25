@@ -27,7 +27,7 @@ func (s *Service) ChargeMinute(ctx context.Context, callID, payer, host string, 
 		if err != nil {
 			return err
 		}
-		net, cut := Split(rate, s.Cfg.Talk.PlatformCutBps)
+		net, cut := Split(rate, s.Cfg().Talk.PlatformCutBps)
 		var done bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM ledger_entries WHERE idempotency_key=$1)`,
 			key+":charge").Scan(&done); err != nil {

@@ -1,4 +1,12 @@
 # Manmokale backend configuration.
+#
+# Admin-edited settings: users, matching, calls (long_call_seconds), billing,
+# wallet (but payments and payouts.admin_token), topics, themes, rooms,
+# auth.otp (but dev_mode) and storage's max_*_bytes are only DEFAULTS here.
+# The server copies them into the database (table settings) and admins edit
+# them in the admin app (Settings), live. A section an admin never changed
+# follows this file on the next deploy; one an admin changed keeps their
+# value until they press "Reset to default" there.
 # Any value can be overridden with env vars (see internal/config/config.go):
 #   PORT, DATABASE_URL, JWT_SECRET, APP_ENV, TURN_URL, TURN_USERNAME, TURN_PASSWORD, BILLING_ENABLED
 

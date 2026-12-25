@@ -199,7 +199,7 @@ func (h *Handler) prepareRing(ctx context.Context, uid, to string, video bool) (
 
 // talkRate is what calling them costs per minute now (0 = free).
 func (h *Handler) talkRate(them *user.PublicProfile, video bool) int64 {
-	if h.Wallet == nil || !h.Wallet.Cfg.Enabled || !h.Wallet.Cfg.Talk.Enabled {
+	if h.Wallet == nil || !h.Wallet.Cfg().Enabled || !h.Wallet.Cfg().Talk.Enabled {
 		return 0
 	}
 	if video {

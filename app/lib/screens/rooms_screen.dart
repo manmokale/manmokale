@@ -73,8 +73,8 @@ class _RoomsScreenState extends State<RoomsScreen> {
       height: 50,
       onPressed: () => startRoom(context),
     );
-    // Heading and button side by side; stacked only when the button would
-    // leave the heading too little room.
+    // Phones: the button on its own line under the heading. Wider: side by
+    // side, unless the button would leave the heading too little room.
     final header = rooms.disabled
         ? title
         : LayoutBuilder(
@@ -92,7 +92,8 @@ class _RoomsScreenState extends State<RoomsScreen> {
               )..layout();
               // Padding, icon and gap around the label.
               final button = label.width + 20 + 24 + 10 + 20 + 2;
-              if (c.maxWidth - button - 16 < 150) {
+              if (MediaQuery.sizeOf(context).width < 600 ||
+                  c.maxWidth - button - 16 < 150) {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [title, const SizedBox(height: 16), start],

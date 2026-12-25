@@ -48,6 +48,13 @@ type OTPStore struct {
 	pending map[string]*otpEntry
 }
 
+// SetLimits changes the code length and limits (admins edit them live).
+func (s *OTPStore) SetLimits(length int, ttl, cooldown time.Duration, maxAttempts int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Length, s.TTL, s.Cooldown, s.MaxAttempts = length, ttl, cooldown, maxAttempts
+}
+
 func (s *OTPStore) Request(phone string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

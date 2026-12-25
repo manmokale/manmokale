@@ -5,6 +5,7 @@ package call
 import (
 	"context"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,7 +16,7 @@ import (
 
 type Repo struct {
 	Pool    *pgxpool.Pool
-	Billing billing.Config
+	Billing *live.Value[billing.Config]
 }
 
 // Create records a new call; payer is "" for a free call.
@@ -139,7 +140,7 @@ func (r *Repo) End(ctx context.Context, p EndParams) error {
 				return fmt.Errorf("update stats: %w", err)
 			}
 			eligible := eligibleAt != nil
-			if !eligible && r.Billing.Eligible(u.Gender, s) {
+			if !eligible && r.Billing.Get().Eligible(u.Gender, s) {
 				if _, err := tx.Exec(ctx, `UPDATE user_talk_stats SET earner_eligible_at=now() WHERE user_id=$1`, u.UserID); err != nil {
 					return err
 				}
@@ -148,20 +149,20 @@ func (r *Repo) End(ctx context.Context, p EndParams) error {
 			parties[i] = billing.Party{UserID: u.UserID, Gender: u.Gender, Eligible: eligible}
 		}
 
-		if !r.Billing.Enabled || p.Paid {
+		if !r.Billing.Get().Enabled || p.Paid {
 			return nil
 		}
 		for i := range parties {
-			if r.Billing.IsPayer(parties[i].Gender) {
+			if r.Billing.Get().IsPayer(parties[i].Gender) {
 				if parties[i].Balance, err = billing.BalanceTx(ctx, tx, parties[i].UserID); err != nil {
 					return err
 				}
 			}
 		}
 		callID := p.CallID
-		for _, e := range r.Billing.Settle(p.DurationSeconds, parties[0], parties[1]) {
+		for _, e := range r.Billing.Get().Settle(p.DurationSeconds, parties[0], parties[1]) {
 			key := fmt.Sprintf("call:%s:%s:%s", p.CallID, e.Kind, e.UserID)
-			meta := map[string]any{"duration_seconds": p.DurationSeconds, "rate_per_minute": r.Billing.RatePerMinute}
+			meta := map[string]any{"duration_seconds": p.DurationSeconds, "rate_per_minute": r.Billing.Get().RatePerMinute}
 			if err := billing.Post(ctx, tx, e.UserID, &callID, e.Kind, e.Amount, key, meta); err != nil {
 				return err
 			}

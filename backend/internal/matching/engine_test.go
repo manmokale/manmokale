@@ -189,7 +189,9 @@ func TestRecentPartnerOnlyAfterGrace(t *testing.T) {
 
 func TestRecentPartnerMatchesAtOnceWithoutGrace(t *testing.T) {
 	e, _, m, _ := newTestEngine(t)
-	e.cfg.RecentPeerGrace = 0
+	c := *e.cfg.Get()
+	c.RecentPeerGrace = 0
+	e.SetConfig(c)
 	e.RecordPair("c", "d")
 	_ = e.Enqueue(tk("c", Male, Any, &pune, "en"))
 	_ = e.Enqueue(tk("d", Female, Any, &pune, "en"))

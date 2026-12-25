@@ -1,5 +1,6 @@
-// Package i18n serves the app's languages and UI strings from config/strings.yaml.
-// Adding a language or fixing a translation is a config change: no app release.
+// Package i18n serves the app's languages and UI strings. config/strings.yaml
+// holds the defaults; the database holds what the app is served (admins edit
+// it), and a changed string reaches the app without a release.
 package i18n
 
 import (
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
 	"gopkg.in/yaml.v3"
@@ -24,49 +26,78 @@ type Language struct {
 	Talk   bool   `yaml:"talk" json:"talk"`
 }
 
-type Catalog struct {
+// File is strings.yaml: the languages and, per language, key → text.
+type File struct {
 	Languages []Language                   `yaml:"languages"`
 	Strings   map[string]map[string]string `yaml:"strings"`
-
-	def     string
-	merged  map[string]map[string]string // each UI language with fallbacks filled in
-	version map[string]string            // ETag per language
 }
 
-func Load(path, defaultLang string) (*Catalog, error) {
+// ReadFile reads strings.yaml.
+func ReadFile(path string) (*File, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	var c Catalog
-	if err := yaml.Unmarshal(b, &c); err != nil {
+	var f File
+	if err := yaml.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if _, ok := c.Strings[defaultLang]; !ok {
-		return nil, fmt.Errorf("default language %q has no strings", defaultLang)
-	}
-	c.def = defaultLang
-	c.merged = map[string]map[string]string{}
-	c.version = map[string]string{}
-	for lang := range c.Strings {
-		m := map[string]string{}
-		for k, v := range c.Strings[defaultLang] {
-			m[k] = v
-		}
-		for k, v := range c.Strings[lang] {
-			m[k] = v
-		}
-		c.merged[lang] = m
-		j, _ := json.Marshal(m)
-		sum := sha256.Sum256(j)
-		c.version[lang] = hex.EncodeToString(sum[:8])
-	}
-	return &c, nil
+	return &f, nil
 }
 
-// IsTalkLanguage reports whether code is a language users can be matched in.
+// Catalog is what the app is served. Replace swaps it whole, so readers
+// never see half an update.
+type Catalog struct {
+	def string
+	cur atomic.Pointer[data]
+}
+
+type data struct {
+	languages []Language
+	merged    map[string]map[string]string // each UI language with fallbacks filled in
+	version   map[string]string            // ETag per language
+}
+
+// New makes a catalog from languages and strings.
+func New(defaultLang string, langs []Language, strs map[string]map[string]string) (*Catalog, error) {
+	c := &Catalog{def: defaultLang}
+	return c, c.Replace(langs, strs)
+}
+
+// Default is the fallback language.
+func (c *Catalog) Default() string { return c.def }
+
+// Replace serves new languages and strings from now on.
+func (c *Catalog) Replace(langs []Language, strs map[string]map[string]string) error {
+	if _, ok := strs[c.def]; !ok {
+		return fmt.Errorf("default language %q has no strings", c.def)
+	}
+	d := &data{languages: langs, merged: map[string]map[string]string{}, version: map[string]string{}}
+	for lang := range strs {
+		m := map[string]string{}
+		for k, v := range strs[c.def] {
+			m[k] = v
+		}
+		for k, v := range strs[lang] {
+			if v != "" {
+				m[k] = v
+			}
+		}
+		d.merged[lang] = m
+		j, _ := json.Marshal(m)
+		sum := sha256.Sum256(j)
+		d.version[lang] = hex.EncodeToString(sum[:8])
+	}
+	c.cur.Store(d)
+	return nil
+}
+
+// Languages are the known languages.
+func (c *Catalog) Languages() []Language { return c.cur.Load().languages }
+
+// IsTalkLanguage: can users pick code as a language to talk in?
 func (c *Catalog) IsTalkLanguage(code string) bool {
-	for _, l := range c.Languages {
+	for _, l := range c.cur.Load().languages {
 		if l.Code == code && l.Talk {
 			return true
 		}
@@ -74,28 +105,29 @@ func (c *Catalog) IsTalkLanguage(code string) bool {
 	return false
 }
 
+// IsUILanguage: can the app be shown in code?
 func (c *Catalog) IsUILanguage(code string) bool {
-	_, ok := c.merged[code]
+	_, ok := c.cur.Load().merged[code]
 	return ok
 }
 
-// HandleLanguages: GET /v1/i18n/languages
+// HandleLanguages: GET /v1/i18n/languages.
 func (c *Catalog) HandleLanguages(w http.ResponseWriter, r *http.Request) {
-	httpx.JSON(w, http.StatusOK, map[string]any{"default": c.def, "languages": c.Languages})
+	httpx.JSON(w, http.StatusOK, map[string]any{"default": c.def, "languages": c.cur.Load().languages})
 }
 
-// HandleStrings: GET /v1/i18n/strings/{lang}. Unknown languages get the default.
-// Supports If-None-Match so the app can cache strings.
+// HandleStrings: GET /v1/i18n/strings/{lang}, with an ETag.
 func (c *Catalog) HandleStrings(w http.ResponseWriter, r *http.Request) {
+	d := c.cur.Load()
 	lang := chi.URLParam(r, "lang")
-	if !c.IsUILanguage(lang) {
+	if _, ok := d.merged[lang]; !ok {
 		lang = c.def
 	}
-	etag := `"` + c.version[lang] + `"`
+	etag := `"` + d.version[lang] + `"`
 	w.Header().Set("ETag", etag)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"lang": lang, "version": c.version[lang], "strings": c.merged[lang]})
+	httpx.JSON(w, http.StatusOK, map[string]any{"lang": lang, "version": d.version[lang], "strings": d.merged[lang]})
 }

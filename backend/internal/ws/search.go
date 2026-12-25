@@ -149,7 +149,7 @@ func (h *Handler) offerReceiver(ctx context.Context, t *matching.Ticket) {
 }
 
 func (h *Handler) talkEnabled() bool {
-	return h.Wallet != nil && h.Wallet.Cfg.Enabled && h.Wallet.Cfg.Talk.Enabled
+	return h.Wallet != nil && h.Wallet.Cfg().Enabled && h.Wallet.Cfg().Talk.Enabled
 }
 
 // makeOffer asks searcher t whether to call "to" at rate per minute.

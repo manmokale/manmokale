@@ -123,7 +123,7 @@ func (s *Service) People(ctx context.Context, me, cursor string) (page []Person,
 			return nil, "", ErrBadCursor
 		}
 	}
-	size := s.PeoplePageSize
+	size := s.Limits.Get().PeoplePageSize
 	if size <= 0 {
 		size = 20
 	}
@@ -267,7 +267,7 @@ func (s *Service) Suggested(ctx context.Context, me string) ([]Person, error) {
 
 // NewPeople lists public profiles that signed up lately, newest first.
 func (s *Service) NewPeople(ctx context.Context, me string) ([]Person, error) {
-	within, max := s.NewPeopleWithin, s.NewPeopleMax
+	within, max := s.Limits.Get().NewPeopleWithin, s.Limits.Get().NewPeopleMax
 	if within <= 0 {
 		within = 30 * 24 * time.Hour
 	}

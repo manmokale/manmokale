@@ -29,7 +29,7 @@ type PairRecorder interface {
 }
 
 type Options struct {
-	LongCallSeconds int
+	LongCallSeconds func() int
 	ICEServers      any
 	// How long the pair has to get audio flowing after a match.
 	ConnectTimeout time.Duration
@@ -517,7 +517,7 @@ func (m *Manager) End(callID, by, reason string) {
 	defer cancel()
 	if err := m.repo.End(ctx, EndParams{
 		CallID: callID, A: s.a, B: s.b, EndedAt: endedAt, DurationSeconds: dur,
-		Reason: reason, EndedBy: endedBy, LongCallSeconds: m.opt.LongCallSeconds, Paid: s.rate > 0,
+		Reason: reason, EndedBy: endedBy, LongCallSeconds: m.opt.LongCallSeconds(), Paid: s.rate > 0,
 	}); err != nil {
 		slog.Error("end call", "call", callID, "err", err)
 	}

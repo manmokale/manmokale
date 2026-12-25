@@ -37,7 +37,7 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 		httpx.Internal(w, r, err)
 		return
 	}
-	c := h.Svc.Cfg
+	c := h.Svc.Cfg()
 	provider := ""
 	if h.Svc.Gateway != nil {
 		provider = h.Svc.Gateway.Name()

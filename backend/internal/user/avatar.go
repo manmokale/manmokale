@@ -20,7 +20,7 @@ func (h *Handler) UploadAvatar(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := httpx.UserID(r.Context())
-	data, ct, ext, ok := ReadImage(w, r, h.MaxAvatarBytes)
+	data, ct, ext, ok := ReadImage(w, r, h.Uploads.Get().MaxAvatarBytes)
 	if !ok {
 		return
 	}

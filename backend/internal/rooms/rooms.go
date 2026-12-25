@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"log/slog"
 	"strings"
 	"time"
@@ -68,6 +69,18 @@ type Config struct {
 	Tick        time.Duration `yaml:"tick"`         // how often presence and per-minute fees are checked
 }
 
+// Normalize fills in defaults and keeps the limits sensible.
+func (c *Config) Normalize() {
+	c.MaxSpeakers = max(c.MaxSpeakers, 2)
+	c.MaxMembers = max(c.MaxMembers, c.MaxSpeakers)
+	if c.HostGrace <= 0 {
+		c.HostGrace = time.Minute
+	}
+	if c.Tick <= 0 {
+		c.Tick = 5 * time.Second
+	}
+}
+
 // MaxTitleRunes caps a room's title.
 const MaxTitleRunes = 80
 
@@ -93,7 +106,7 @@ type Service struct {
 	Wallet     Wallet
 	Notify     Notifier
 	AvatarBase string // prefix of avatar keys (the public photo store)
-	Cfg        Config
+	Cfg        *live.Value[Config]
 }
 
 // Person is someone in a room, as others see them.
@@ -149,7 +162,7 @@ type Joined struct {
 }
 
 func (s *Service) on() error {
-	if !s.Cfg.Enabled || s.LK == nil {
+	if !s.Cfg.Get().Enabled || s.LK == nil {
 		return ErrDisabled
 	}
 	return nil
@@ -251,7 +264,7 @@ func (s *Service) List(ctx context.Context) ([]Room, error) {
 			&r.Host.ID, &r.Host.Name, &key, &r.Count); err != nil {
 			return nil, err
 		}
-		r.Max = s.Cfg.MaxMembers
+		r.Max = s.Cfg.Get().MaxMembers
 		r.Host.AvatarURL = s.avatar(key)
 		out = append(out, r)
 	}
@@ -292,7 +305,7 @@ func (s *Service) Get(ctx context.Context, id string) (*Room, error) {
 		return nil, err
 	}
 	r.Host.AvatarURL = s.avatar(key)
-	r.Max = s.Cfg.MaxMembers
+	r.Max = s.Cfg.Get().MaxMembers
 	if r.Members, err = s.members(ctx, id); err != nil {
 		return nil, err
 	}
@@ -401,7 +414,7 @@ func (s *Service) Join(ctx context.Context, me, id string, fee int64) (*Joined, 
 		if err := s.Pool.QueryRow(ctx, `SELECT count(*) FROM room_members WHERE room_id=$1 AND present`, id).Scan(&n); err != nil {
 			return nil, err
 		}
-		if n >= s.Cfg.MaxMembers {
+		if n >= s.Cfg.Get().MaxMembers {
 			return nil, ErrFull
 		}
 	}
@@ -654,7 +667,7 @@ func (s *Service) SetRole(ctx context.Context, me, id, who, role string) error {
 				Scan(&n); err != nil {
 				return err
 			}
-			if n >= s.Cfg.MaxSpeakers {
+			if n >= s.Cfg.Get().MaxSpeakers {
 				return ErrTooManySpeakers
 			}
 		}
@@ -738,7 +751,7 @@ func (s *Service) Run(ctx context.Context) {
 	if s.on() != nil {
 		return
 	}
-	t := time.NewTicker(s.Cfg.Tick)
+	t := time.NewTicker(s.Cfg.Get().Tick)
 	defer t.Stop()
 	for {
 		select {
@@ -817,7 +830,7 @@ func (s *Service) sweepRoom(ctx context.Context, id, host, kind string, fee int6
 		WHERE room_id=$1 AND present AND NOT (user_id = ANY($2::uuid[])) AND role <> 'host'
 		  AND ((role <> 'cohost' AND joined_at < now() - make_interval(secs => $3))
 		    OR (role = 'cohost' AND greatest(joined_at, coalesce(seen_at, joined_at)) < now() - make_interval(secs => $4)))`,
-		id, ids, connectGrace.Seconds(), (s.Cfg.HostGrace + connectGrace).Seconds())
+		id, ids, connectGrace.Seconds(), (s.Cfg.Get().HostGrace + connectGrace).Seconds())
 	if err != nil {
 		return err
 	}
@@ -836,7 +849,7 @@ func (s *Service) sweepRoom(ctx context.Context, id, host, kind string, fee int6
 		Scan(&last, &hostPresent); err != nil {
 		return err
 	}
-	if !cohosts && !in[host] && (!hostPresent || time.Since(last) > s.Cfg.HostGrace+connectGrace) {
+	if !cohosts && !in[host] && (!hostPresent || time.Since(last) > s.Cfg.Get().HostGrace+connectGrace) {
 		return s.end(ctx, id, "host_left")
 	}
 	if kind == FeeMinute {
@@ -893,7 +906,7 @@ func (s *Service) chargeMinutes(ctx context.Context, id, host string, fee int64)
 		}
 		// The next minute follows on from the last one (no gap while they stay).
 		from := time.Now()
-		if d.until != nil && d.until.After(from.Add(-s.Cfg.Tick*2)) {
+		if d.until != nil && d.until.After(from.Add(-s.Cfg.Get().Tick*2)) {
 			from = *d.until
 		}
 		until := from.Add(time.Minute)

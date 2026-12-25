@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"gopkg.in/yaml.v3"
 
@@ -45,18 +46,27 @@ func Load(path string, vars map[string]string) (*Terms, error) {
 	if err != nil {
 		return nil, err
 	}
+	t, err := Parse(b, vars)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return t, nil
+}
+
+// Parse reads terms YAML (as in terms.yaml) and fills in vars.
+func Parse(b []byte, vars map[string]string) (*Terms, error) {
 	var t Terms
 	if err := yaml.Unmarshal(b, &t); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", path, err)
+		return nil, fmt.Errorf("parse: %w", err)
 	}
 	if t.Version <= 0 {
-		return nil, fmt.Errorf("%s: version must be 1 or more", path)
+		return nil, fmt.Errorf("version must be 1 or more")
 	}
 	if t.Default == "" {
 		t.Default = "en"
 	}
 	if _, ok := t.Languages[t.Default]; !ok {
-		return nil, fmt.Errorf("%s: no terms in the default language %q", path, t.Default)
+		return nil, fmt.Errorf("no terms in the default language %q", t.Default)
 	}
 	pairs := []string{}
 	for k, v := range vars {
@@ -125,3 +135,18 @@ func (t *Terms) Handle(w http.ResponseWriter, r *http.Request) {
 		"title": d.Title, "intro": d.Intro, "sections": d.Sections,
 	})
 }
+
+// Live is the terms being served; admins replace them while the server runs.
+type Live struct{ p atomic.Pointer[Terms] }
+
+// Set serves t from now on.
+func (l *Live) Set(t *Terms) { l.p.Store(t) }
+
+// Get is the terms being served.
+func (l *Live) Get() *Terms { return l.p.Load() }
+
+// Version is the current terms version.
+func (l *Live) Version() int { return l.p.Load().Version }
+
+// Handle: GET /v1/terms.
+func (l *Live) Handle(w http.ResponseWriter, r *http.Request) { l.p.Load().Handle(w, r) }

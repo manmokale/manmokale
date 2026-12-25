@@ -6,6 +6,8 @@ package social
 import (
 	"context"
 	"errors"
+	"github.com/pavanyewale/manmokale/backend/internal/appcfg"
+	"github.com/pavanyewale/manmokale/backend/internal/live"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -49,11 +51,8 @@ type Service struct {
 	Paid PaidMedia
 	// MediaSecret signs the expiring links to paid media.
 	MediaSecret []byte
-	// PeoplePageSize: public profiles per page of People (config).
-	PeoplePageSize int
-	// Recently joined: at most NewPeopleMax, signed up within NewPeopleWithin (config).
-	NewPeopleMax    int
-	NewPeopleWithin time.Duration
+	// Limits: People page size and Recently joined limits (live settings).
+	Limits *live.Value[appcfg.Users]
 }
 
 // Status of the relationship as seen by "me".

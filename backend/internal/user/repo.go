@@ -79,7 +79,7 @@ type Repo struct {
 	// AvatarBase turns a stored object key into a public URL ("" = no avatars).
 	AvatarBase string
 	// TermsVersion is the current terms and conditions version.
-	TermsVersion int
+	TermsVersion func() int
 	// Places spells out city ids.
 	Places *places.Data
 }
@@ -160,8 +160,8 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	if cityID != nil {
 		p.City = r.Places.Place(*cityID)
 	}
-	p.TermsCurrent = r.TermsVersion
-	p.TermsAccepted = p.TermsVersion >= r.TermsVersion
+	p.TermsCurrent = r.TermsVersion()
+	p.TermsAccepted = p.TermsVersion >= r.TermsVersion()
 	return &p, nil
 }
 
