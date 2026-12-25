@@ -457,7 +457,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (widget.tab && !_editing) {
       return Scaffold(
         backgroundColor: Colors.transparent,
-        body: _view(i18n, text, avatar(96)),
+        body: _view(i18n, text, avatar(112)),
       );
     }
     // The Profile tab saves as you go: no buttons, a way back and a status.
@@ -586,59 +586,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
     ].join(' · ');
 
     final summaryCard = GlassCard(
-      child: Row(
-        children: [
-          photo,
-          const SizedBox(width: 18),
-          Expanded(
-            child: Padding(
-              // Room for the pencil in the top-right corner.
-              padding: const EdgeInsets.only(right: 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    me.displayName,
-                    style: text.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (subtitle.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
-                    ),
-                  ],
-                  if (me.bio.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      me.bio,
-                      style: text.bodyMedium?.copyWith(
-                        color: AppColors.ink,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
-                  if (me.city != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      '📍 ${me.city!.label}',
-                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
-                    ),
-                  ],
-                  if (me.languages.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      me.languages.map(i18n.languageName).join(' · '),
-                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
-                    ),
-                  ],
-                ],
-              ),
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          children: [
+            const SizedBox(height: 8),
+            photo,
+            const SizedBox(height: 16),
+            Text(
+              me.displayName,
+              textAlign: TextAlign.center,
+              style: text.titleLarge?.copyWith(fontWeight: FontWeight.w800),
             ),
-          ),
-        ],
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: AppColors.muted),
+              ),
+            ],
+            if (me.city != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '📍 ${me.city!.label}',
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: AppColors.muted),
+              ),
+            ],
+            if (me.bio.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                me.bio,
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(
+                  color: AppColors.ink,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+            if (me.languages.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                me.languages.map(i18n.languageName).join(' · '),
+                textAlign: TextAlign.center,
+                style: text.bodyMedium?.copyWith(color: AppColors.muted),
+              ),
+            ],
+          ],
+        ),
       ),
     );
     final summary = Stack(
@@ -759,9 +755,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       summary,
                       const SizedBox(height: 16),
-                      const MyTopicsCard(),
-                      const SizedBox(height: 16),
                       const MyStoriesCard(),
+                      const SizedBox(height: 16),
+                      const MyTopicsCard(),
                     ],
                   ),
                 ),
@@ -790,9 +786,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
         children: [
           summary,
           const SizedBox(height: 16),
-          const MyTopicsCard(),
-          const SizedBox(height: 16),
           const MyStoriesCard(),
+          const SizedBox(height: 16),
+          const MyTopicsCard(),
           const SizedBox(height: 16),
           const TalkCard(),
           const SizedBox(height: 16),
