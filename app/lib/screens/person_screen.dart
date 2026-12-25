@@ -19,6 +19,7 @@ import '../widgets/people_section.dart' show CallButtons, presenceColor;
 import '../widgets/photo_viewer.dart';
 import '../widgets/story_viewer.dart';
 import '../widgets/top_bar.dart';
+import '../widgets/topics.dart';
 import 'chat_screen.dart';
 import '../widgets/shimmer.dart';
 import '../widgets/confirm.dart';
@@ -297,6 +298,15 @@ class _PersonScreenState extends State<PersonScreen> {
                         style: text.bodyMedium?.copyWith(
                           color: AppColors.muted,
                         ),
+                      ),
+                    ],
+                    if (p.topics.isNotEmpty) ...[
+                      const SizedBox(height: 14),
+                      TopicChips(
+                        ids: p.topics,
+                        center: true,
+                        // Topics we both like stand out.
+                        shared: {...?context.watch<Session>().me?.topics},
                       ),
                     ],
                     const SizedBox(height: 18),

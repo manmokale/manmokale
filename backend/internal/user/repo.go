@@ -14,13 +14,15 @@ import (
 var ErrNotFound = errors.New("user not found")
 
 type Profile struct {
-	ID              string   `json:"id"`
-	Phone           string   `json:"phone"`
-	DisplayName     string   `json:"display_name"`
-	Gender          string   `json:"gender"`
-	BirthYear       int      `json:"birth_year"`
-	UILanguage      string   `json:"ui_language"`
-	Languages       []string `json:"languages"`
+	ID          string   `json:"id"`
+	Phone       string   `json:"phone"`
+	DisplayName string   `json:"display_name"`
+	Gender      string   `json:"gender"`
+	BirthYear   int      `json:"birth_year"`
+	UILanguage  string   `json:"ui_language"`
+	Languages   []string `json:"languages"`
+	// Topics I like to talk about (config ids).
+	Topics          []string `json:"topics"`
 	HasLocation     bool     `json:"has_location"`
 	Status          string   `json:"status"`
 	ProfileComplete bool     `json:"profile_complete"`
@@ -129,12 +131,12 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var birth *int
 	err := r.Pool.QueryRow(ctx, `
 		SELECT u.id, COALESCE(u.phone, ''), u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
-		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute, u.terms_version,
+		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute, u.terms_version, u.topics,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
 		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar,
-			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.TermsVersion, &p.Languages)
+			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.TermsVersion, &p.Topics, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -186,6 +188,12 @@ func (r *Repo) UpdateProfile(ctx context.Context, id string, u ProfileUpdate) er
 		}
 		return nil
 	})
+}
+
+// SetTopics replaces the topics id likes to talk about.
+func (r *Repo) SetTopics(ctx context.Context, id string, topics []string) error {
+	_, err := r.Pool.Exec(ctx, `UPDATE users SET topics=$2, updated_at=now() WHERE id=$1`, id, topics)
+	return err
 }
 
 // UpdateLocation stores a rounded coordinate: enough for "nearby", not a home address.

@@ -18,6 +18,9 @@ class Me {
       List<String>.from(json['languages'] ?? const []);
   bool get profileComplete => json['profile_complete'] == true;
 
+  /// Topics I like to talk about (ids from the topic list).
+  List<String> get topics => List<String>.from(json['topics'] ?? const []);
+
   /// The terms version I accepted (0: none), and whether it's the current
   /// one (an older server doesn't say: then there's nothing to accept).
   int get termsVersion => (json['terms_version'] as num?)?.toInt() ?? 0;
@@ -135,6 +138,12 @@ class Session extends ChangeNotifier {
         'ui_language': uiLanguage,
       }),
     );
+    notifyListeners();
+  }
+
+  /// The topics I like to talk about (an empty list clears them).
+  Future<void> saveTopics(List<String> topics) async {
+    me = Me(await api.put('/v1/me/topics', {'topics': topics}));
     notifyListeners();
   }
 

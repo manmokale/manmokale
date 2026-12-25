@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
+	"github.com/pavanyewale/manmokale/backend/internal/topics"
 )
 
 // ErrPrivate: the profile is neither public nor a friend's.
@@ -22,12 +23,14 @@ var ErrBadCursor = errors.New("bad_cursor")
 // Person is a profile as others see it: in the People directory (public
 // profiles) and on the profile page (public, or a friend's).
 type Person struct {
-	ID            string   `json:"id"`
-	DisplayName   string   `json:"display_name"`
-	Gender        string   `json:"gender"`
-	Age           int      `json:"age"`
-	AvatarURL     string   `json:"avatar_url,omitempty"`
-	Languages     []string `json:"languages"`
+	ID          string   `json:"id"`
+	DisplayName string   `json:"display_name"`
+	Gender      string   `json:"gender"`
+	Age         int      `json:"age"`
+	AvatarURL   string   `json:"avatar_url,omitempty"`
+	Languages   []string `json:"languages"`
+	// What they like to talk about (config ids).
+	Topics        []string `json:"topics"`
 	Bio           string   `json:"bio"`
 	RatePerMinute int64    `json:"rate_per_minute"`
 	// Video calls: whether they take them, and their own rate.
@@ -50,7 +53,7 @@ type Person struct {
 func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([]Person, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT u.id, u.display_name, COALESCE(u.gender, ''), COALESCE(u.birth_year, 0), u.avatar_key, u.bio,
-		       u.rate_per_minute, u.video_calls, u.video_rate_per_minute, u.friend_calls, u.public_profile,
+		       u.rate_per_minute, u.video_calls, u.video_rate_per_minute, u.friend_calls, u.public_profile, u.topics,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}'),
 		       EXISTS (SELECT 1 FROM friendships f WHERE f.status='accepted' AND
 		               ((f.user_a=$1 AND f.user_b=u.id) OR (f.user_b=$1 AND f.user_a=u.id))),
@@ -78,7 +81,7 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 		var birth int
 		var open bool
 		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Gender, &birth, &avatar, &p.Bio, &p.RatePerMinute, &p.VideoCalls, &p.VideoRatePerMinute, &open,
-			&p.Public, &p.Languages, &p.Friend, &p.Stories, &p.Unseen, &p.JoinedAt); err != nil {
+			&p.Public, &p.Topics, &p.Languages, &p.Friend, &p.Stories, &p.Unseen, &p.JoinedAt); err != nil {
 			return nil, err
 		}
 		if birth > 0 {
@@ -98,7 +101,8 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 const maxPeople = 5000
 
 // People returns one page of public profiles, the ones you can call now
-// first, from cursor ("" = the start). next is the cursor of the page after,
+// first and, among those, the ones sharing more of my topics, from cursor
+// ("" = the start). next is the cursor of the page after,
 // "" at the end.
 //
 // The order comes from live presence, which the database doesn't hold: a
@@ -116,8 +120,12 @@ func (s *Service) People(ctx context.Context, me, cursor string) (page []Person,
 	if size <= 0 {
 		size = 20
 	}
+	mine, err := s.myTopics(ctx, me)
+	if err != nil {
+		return nil, "", err
+	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT u.id, u.friend_calls FROM users u
+		SELECT u.id, u.friend_calls, u.topics FROM users u
 		WHERE u.status='active' AND u.id <> $1 AND u.display_name <> '' AND u.public_profile
 		  AND NOT EXISTS (SELECT 1 FROM blocks b WHERE
 		        (b.blocker_id=$1 AND b.blocked_id=u.id) OR (b.blocker_id=u.id AND b.blocked_id=$1))
@@ -127,14 +135,16 @@ func (s *Service) People(ctx context.Context, me, cursor string) (page []Person,
 		return nil, "", err
 	}
 	type entry struct {
-		id   string
-		rank int
+		id     string
+		rank   int
+		common int
 	}
 	var all []entry
 	for rows.Next() {
 		var e entry
 		var open bool
-		if err := rows.Scan(&e.id, &open); err != nil {
+		var theirs []string
+		if err := rows.Scan(&e.id, &open, &theirs); err != nil {
 			rows.Close()
 			return nil, "", err
 		}
@@ -146,13 +156,19 @@ func (s *Service) People(ctx context.Context, me, cursor string) (page []Person,
 		default:
 			e.rank = 2
 		}
+		e.common = topics.Common(mine, theirs)
 		all = append(all, e)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].rank < all[j].rank })
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].rank != all[j].rank {
+			return all[i].rank < all[j].rank
+		}
+		return all[i].common > all[j].common
+	})
 	if from >= len(all) {
 		return []Person{}, "", nil
 	}
@@ -185,11 +201,61 @@ func (s *Service) People(ctx context.Context, me, cursor string) (page []Person,
 		}
 		return 2
 	}
-	sort.SliceStable(page, func(i, j int) bool { return rank(page[i]) < rank(page[j]) })
+	sort.SliceStable(page, func(i, j int) bool {
+		if ri, rj := rank(page[i]), rank(page[j]); ri != rj {
+			return ri < rj
+		}
+		return topics.Common(mine, page[i].Topics) > topics.Common(mine, page[j].Topics)
+	})
 	if to < len(all) {
 		next = strconv.Itoa(to)
 	}
 	return page, next, nil
+}
+
+// myTopics reads the topics me picked.
+func (s *Service) myTopics(ctx context.Context, me string) ([]string, error) {
+	var t []string
+	err := s.Pool.QueryRow(ctx, `SELECT topics FROM users WHERE id=$1`, me).Scan(&t)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return t, err
+}
+
+// suggestMax caps "Suggested for you".
+const suggestMax = 20
+
+// Suggested lists public profiles that share my topics: most shared first,
+// then the ones I can call now. Empty when I picked none.
+func (s *Service) Suggested(ctx context.Context, me string) ([]Person, error) {
+	mine, err := s.myTopics(ctx, me)
+	if err != nil || len(mine) == 0 {
+		return []Person{}, err
+	}
+	out, err := s.persons(ctx, me, "u.public_profile AND u.topics && $2::text[]", mine)
+	if err != nil {
+		return nil, err
+	}
+	rank := func(p Person) int {
+		switch {
+		case p.Available:
+			return 0
+		case p.Online:
+			return 1
+		}
+		return 2
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if ci, cj := topics.Common(mine, out[i].Topics), topics.Common(mine, out[j].Topics); ci != cj {
+			return ci > cj
+		}
+		return rank(out[i]) < rank(out[j])
+	})
+	if len(out) > suggestMax {
+		out = out[:suggestMax]
+	}
+	return out, nil
 }
 
 // NewPeople lists public profiles that signed up lately, newest first.
@@ -259,6 +325,16 @@ func (h *Handler) People(w http.ResponseWriter, r *http.Request) {
 		resp["next"] = next
 	}
 	httpx.JSON(w, http.StatusOK, resp)
+}
+
+// Suggested: GET /v1/people/suggested
+func (h *Handler) Suggested(w http.ResponseWriter, r *http.Request) {
+	out, err := h.Svc.Suggested(r.Context(), httpx.UserID(r.Context()))
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"people": out})
 }
 
 // NewPeople: GET /v1/people/new

@@ -15,17 +15,14 @@ import '../widgets/my_stories.dart';
 import '../widgets/photo_viewer.dart';
 import '../widgets/talk_card.dart';
 import '../widgets/top_bar.dart';
+import '../widgets/topics.dart';
 import 'crop_screen.dart';
 import 'language_screen.dart';
 import 'terms_screen.dart';
 
 /// First-time setup (and later editing): name, gender, birth year, languages.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({
-    super.key,
-    this.popOnDone = false,
-    this.tab = false,
-  });
+  const ProfileScreen({super.key, this.popOnDone = false, this.tab = false});
   final bool popOnDone;
 
   /// Shown as the Profile tab of the bottom bar (editing, not first setup).
@@ -727,6 +724,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     children: [
                       summary,
                       const SizedBox(height: 16),
+                      const MyTopicsCard(),
+                      const SizedBox(height: 16),
                       const MyStoriesCard(),
                     ],
                   ),
@@ -755,6 +754,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         padding: const EdgeInsets.fromLTRB(0, 8, 0, 32),
         children: [
           summary,
+          const SizedBox(height: 16),
+          const MyTopicsCard(),
           const SizedBox(height: 16),
           const MyStoriesCard(),
           const SizedBox(height: 16),

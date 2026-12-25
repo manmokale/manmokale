@@ -14,6 +14,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
 	"github.com/pavanyewale/manmokale/backend/internal/rooms"
 	"github.com/pavanyewale/manmokale/backend/internal/themes"
+	"github.com/pavanyewale/manmokale/backend/internal/topics"
 	"github.com/pavanyewale/manmokale/backend/internal/wallet"
 )
 
@@ -78,6 +79,9 @@ type Config struct {
 
 	// Themes: festive looks the app shows between their dates.
 	Themes themes.Config `yaml:"themes"`
+
+	// Topics: what people like to talk about, used to suggest people.
+	Topics topics.Config `yaml:"topics"`
 
 	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
 	// Empty endpoint = uploads disabled.
@@ -209,6 +213,9 @@ func (c *Config) IsProd() bool { return c.Server.Env == "prod" }
 
 func (c *Config) validate() error {
 	if err := c.Themes.Validate(); err != nil {
+		return err
+	}
+	if err := c.Topics.Validate(); err != nil {
 		return err
 	}
 	if c.IsProd() {

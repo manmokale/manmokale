@@ -56,6 +56,7 @@ class ProfileView {
   String? get avatarUrl => json['avatar_url'];
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
+  List<String> get topics => List<String>.from(json['topics'] ?? const []);
   String get bio => json['bio'] ?? '';
   int get rate => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
   bool get online => json['online'] == true;

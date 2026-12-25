@@ -133,6 +133,34 @@ wallet:
     platform_cut_bps: 3000   # platform keeps 30%, the sender gets 70%
     prices: [1000, 2000, 5000, 10000, 20000, 50000]   # 20 40 100 200 400 1,000 coins
 
+# Topics people like to talk about. Each person picks up to max; People and
+# "Suggested for you" put those who share more topics first. The name shown
+# is the strings.yaml key topic_<id> (add it in every language). Removing a
+# topic hides it from profiles; nobody has to pick again.
+topics:
+  max: 5
+  list:
+    - {id: music,         emoji: "🎵"}
+    - {id: movies,        emoji: "🎬"}
+    - {id: cricket,       emoji: "🏏"}
+    - {id: sports,        emoji: "⚽"}
+    - {id: travel,        emoji: "✈️"}
+    - {id: food,          emoji: "🍲"}
+    - {id: fitness,       emoji: "💪"}
+    - {id: books,         emoji: "📚"}
+    - {id: gaming,        emoji: "🎮"}
+    - {id: tech,          emoji: "💻"}
+    - {id: business,      emoji: "💼"}
+    - {id: studies,       emoji: "🎓"}
+    - {id: spirituality,  emoji: "🙏"}
+    - {id: relationships, emoji: "💞"}
+    - {id: fashion,       emoji: "👗"}
+    - {id: art,           emoji: "🎨"}
+    - {id: comedy,        emoji: "😂"}
+    - {id: pets,          emoji: "🐾"}
+    - {id: dance,         emoji: "💃"}
+    - {id: photography,   emoji: "📷"}
+
 # Festive looks: between from and to the app shows the greeting (a key in
 # strings.yaml) on Home, tints its background and draws the effect (snow).
 # Add an entry and redeploy the backend; no app release is needed.

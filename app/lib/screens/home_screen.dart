@@ -37,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _people = GlobalKey<PeopleSectionState>();
   final _recent = GlobalKey<RecentCallsRowState>();
   final _new = GlobalKey<NewPeopleRowState>();
+  final _suggested = GlobalKey<NewPeopleRowState>();
 
   static const _nearbyKm = 50.0;
 
@@ -94,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ?_people.currentState?.reload(reorder: true),
         ?_recent.currentState?.reload(),
         ?_new.currentState?.reload(),
+        ?_suggested.currentState?.reload(),
       ]);
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(i18n.error(e))));
@@ -262,6 +264,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                SuggestedPeople(rowKey: _suggested),
                 NewPeopleRow(key: _new),
                 PeopleSection(key: _people, wide: true),
               ],
@@ -282,6 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(height: 28),
                 find,
                 RecentCallsRow(key: _recent),
+                SuggestedPeople(rowKey: _suggested),
                 NewPeopleRow(key: _new),
                 PeopleSection(key: _people),
               ],

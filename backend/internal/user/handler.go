@@ -11,6 +11,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
+	"github.com/pavanyewale/manmokale/backend/internal/topics"
 )
 
 type Handler struct {
@@ -26,6 +27,28 @@ type Handler struct {
 	RateAllowed func(rate int64) bool
 	// The same for the video rate.
 	VideoRateAllowed func(rate int64) bool
+	// Topics people may pick, and how many.
+	Topics topics.Config
+}
+
+// UpdateTopics: PUT /v1/me/topics {topics: [ids]}; an empty list clears them.
+func (h *Handler) UpdateTopics(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Topics []string `json:"topics"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	ids, err := h.Topics.Clean(req.Topics)
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid_topics", "pick up to the allowed number of listed topics")
+		return
+	}
+	if err := h.Repo.SetTopics(r.Context(), httpx.UserID(r.Context()), ids); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	h.GetMe(w, r)
 }
 
 // MaxBioRunes caps the intro shown on a public profile.

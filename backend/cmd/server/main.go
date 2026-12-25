@@ -170,7 +170,8 @@ func run(cfgPath string) error {
 	userH := &user.Handler{Repo: users, Store: store, MaxAvatarBytes: cfg.Storage.MaxAvatarBytes, Catalog: catalog, Billing: cfg.Billing, Ledger: ledger,
 		MinAge: cfg.Users.MinAge, LocationDecimals: cfg.Users.LocationPrecisionDecimals,
 		RateAllowed:      func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.Allowed(rate) },
-		VideoRateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.AllowedVideo(rate) }}
+		VideoRateAllowed: func(rate int64) bool { return cfg.Wallet.Enabled && cfg.Wallet.Talk.AllowedVideo(rate) },
+		Topics:           cfg.Topics}
 	safetyH := &safety.Handler{Pool: pool}
 	presence := ws.PresenceSource(func() ws.Presence {
 		return ws.Presence{Online: hub.Online(), Talking: calls.ActiveCount() * 2, Searching: engine.WaitingCount()}
@@ -218,6 +219,7 @@ func run(cfgPath string) error {
 		r.Get("/i18n/strings/{lang}", catalog.HandleStrings)
 		r.Get("/terms", tc.Handle)
 		r.Get("/theme", cfg.Themes.Handle)
+		r.Get("/topics", cfg.Topics.Handle)
 		r.Post("/auth/otp/request", authH.RequestOTP)
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
 		r.Post("/auth/google", authH.GoogleLogin)
@@ -239,8 +241,10 @@ func run(cfgPath string) error {
 			r.Post("/me/terms", userH.AcceptTerms)
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Put("/me/talk", userH.UpdateTalk)
+			r.Put("/me/topics", userH.UpdateTopics)
 			r.Get("/people", socialH.People)
 			r.Get("/people/new", socialH.NewPeople)
+			r.Get("/people/suggested", socialH.Suggested)
 			r.Get("/me/recent-calls", socialH.RecentCalls)
 			r.Get("/users/{id}/profile", socialH.Profile)
 			r.Get("/me/stories", storyH.Mine)

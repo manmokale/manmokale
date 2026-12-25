@@ -25,6 +25,7 @@ class PublicPerson {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   String get bio => json['bio'] ?? '';
+  List<String> get topics => List<String>.from(json['topics'] ?? const []);
   int get rate => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
   bool get videoCalls => json['video_calls'] == true;
   int get videoRate => (json['video_rate_per_minute'] as num?)?.toInt() ?? 0;
