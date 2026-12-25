@@ -7,8 +7,8 @@ import '../services/festive.dart';
 import '../services/i18n.dart';
 import '../theme.dart';
 
-/// Draws the festive effect (snow) over [child] while a theme is on and the
-/// person hasn't hidden it. Taps go through to the page.
+/// Draws the festive effect (snow) over [child] while a theme is on; closing
+/// the banner doesn't stop it. Taps go through to the page.
 class FestiveLayer extends StatelessWidget {
   const FestiveLayer({super.key, required this.child});
   final Widget child;
@@ -17,25 +17,21 @@ class FestiveLayer extends StatelessWidget {
   Widget build(BuildContext context) {
     return ValueListenableBuilder<FestiveTheme?>(
       valueListenable: Festive.current,
-      builder: (context, theme, _) => ValueListenableBuilder<bool>(
-        valueListenable: Festive.hidden,
-        builder: (context, hidden, _) {
-          final on =
-              theme != null &&
-              theme.snow &&
-              !hidden &&
-              !MediaQuery.of(context).disableAnimations;
-          return Stack(
-            children: [
-              child,
-              if (on)
-                const Positioned.fill(
-                  child: IgnorePointer(child: RepaintBoundary(child: Snow())),
-                ),
-            ],
-          );
-        },
-      ),
+      builder: (context, theme, _) {
+        final on =
+            theme != null &&
+            theme.snow &&
+            !MediaQuery.of(context).disableAnimations;
+        return Stack(
+          children: [
+            child,
+            if (on)
+              const Positioned.fill(
+                child: IgnorePointer(child: RepaintBoundary(child: Snow())),
+              ),
+          ],
+        );
+      },
     );
   }
 }

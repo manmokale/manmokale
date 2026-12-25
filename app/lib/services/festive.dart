@@ -55,9 +55,26 @@ class FestiveTheme {
 class Festive {
   Festive._();
 
+  /// The look in use: the server's festive theme, unless switched off.
   static final current = ValueNotifier<FestiveTheme?>(null);
 
-  /// The person hid the banner and effect for this theme.
+  /// The festive theme the server has on now, used or not.
+  static final offered = ValueNotifier<FestiveTheme?>(null);
+
+  /// The person wants festive looks (Profile settings); off = the usual look.
+  static final enabled = ValueNotifier<bool>(true);
+  static const _enabledKey = 'festive_enabled';
+
+  static void _apply() => current.value = enabled.value ? offered.value : null;
+
+  static Future<void> setEnabled(bool on) async {
+    enabled.value = on;
+    _apply();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_enabledKey, on);
+  }
+
+  /// The person closed this theme's banner (the snow stays).
   static final hidden = ValueNotifier<bool>(false);
 
   static String _key(String name) => 'festive_hidden_$name';
@@ -67,13 +84,15 @@ class Festive {
     try {
       final res = await api.get('/v1/theme');
       final t = FestiveTheme.fromJson(res is Map ? res['theme'] : null);
+      final prefs = await SharedPreferences.getInstance();
+      enabled.value = prefs.getBool(_enabledKey) ?? true;
       if (t != null && t.to.isAfter(DateTime.now())) {
-        final prefs = await SharedPreferences.getInstance();
         hidden.value = prefs.getBool(_key(t.name)) ?? false;
-        current.value = t;
+        offered.value = t;
       } else {
-        current.value = null;
+        offered.value = null;
       }
+      _apply();
     } catch (e) {
       debugPrint('festive theme: $e');
     }

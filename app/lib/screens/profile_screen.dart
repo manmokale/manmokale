@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/festive.dart';
 import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/sounds.dart';
@@ -709,6 +710,58 @@ class _ProfileScreenState extends State<ProfileScreen> {
             i18n.t('sound_messages_hint'),
             Sounds.setMessageSounds,
             text,
+          ),
+          // Only while there's a festive theme to turn off.
+          ValueListenableBuilder<FestiveTheme?>(
+            valueListenable: Festive.offered,
+            builder: (context, theme, _) => theme == null
+                ? const SizedBox.shrink()
+                : Column(
+                    children: [
+                      divider,
+                      ValueListenableBuilder<bool>(
+                        valueListenable: Festive.enabled,
+                        builder: (context, on, _) => SwitchListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                          ),
+                          secondary: Container(
+                            width: 40,
+                            height: 40,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              color: AppColors.violet.withValues(alpha: 0.1),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: theme.emoji.isNotEmpty
+                                ? Text(
+                                    theme.emoji,
+                                    style: const TextStyle(fontSize: 20),
+                                  )
+                                : const Icon(
+                                    Icons.celebration_rounded,
+                                    size: 20,
+                                    color: AppColors.violet,
+                                  ),
+                          ),
+                          title: Text(
+                            i18n.t('festive_look'),
+                            style: text.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            i18n.t('festive_look_hint'),
+                            style: text.bodySmall?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          value: on,
+                          onChanged: Festive.setEnabled,
+                        ),
+                      ),
+                    ],
+                  ),
           ),
           divider,
           link(
