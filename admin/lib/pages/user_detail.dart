@@ -95,6 +95,31 @@ class _UserDetailPageState extends State<UserDetailPage> {
     }
   }
 
+  /// Asks the admin to type DELETE, then erases the account.
+  Future<void> _delete(BuildContext context, String name) async {
+    final typed = await askText(
+      context,
+      'Delete $name for good?',
+      'Type DELETE to confirm',
+      action: 'Delete account',
+    );
+    if (typed == null || !context.mounted) return;
+    if (typed != 'DELETE') {
+      toast(context, 'Not deleted: type DELETE in capitals');
+      return;
+    }
+    final nav = Navigator.of(context);
+    if (await run(
+      context,
+      () => widget.api.post('/v1/admin/users/${widget.userId}/delete', {
+        'confirm': 'DELETE',
+      }),
+      '$name was deleted',
+    )) {
+      nav.pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -180,66 +205,88 @@ class _UserDetailPageState extends State<UserDetailPage> {
                             ],
                           ),
                           const SizedBox(height: 16),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              if (status != 'active')
-                                FilledButton.icon(
-                                  onPressed: () => _setStatus(
-                                    context,
-                                    name,
-                                    'active',
-                                    reload,
+                          if (status == 'deleted')
+                            const Text(
+                              'This account was deleted: their details and content are gone. Its calls, gifts and money records remain.',
+                              style: TextStyle(color: C.muted),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (status != 'active')
+                                  FilledButton.icon(
+                                    onPressed: () => _setStatus(
+                                      context,
+                                      name,
+                                      'active',
+                                      reload,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.check_circle_rounded,
+                                    ),
+                                    label: const Text('Reactivate'),
                                   ),
-                                  icon: const Icon(Icons.check_circle_rounded),
-                                  label: const Text('Reactivate'),
-                                ),
-                              if (status != 'suspended')
-                                OutlinedButton.icon(
-                                  onPressed: () => _setStatus(
-                                    context,
-                                    name,
-                                    'suspended',
-                                    reload,
+                                if (status != 'suspended')
+                                  OutlinedButton.icon(
+                                    onPressed: () => _setStatus(
+                                      context,
+                                      name,
+                                      'suspended',
+                                      reload,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.pause_circle_rounded,
+                                    ),
+                                    label: const Text('Suspend'),
                                   ),
-                                  icon: const Icon(Icons.pause_circle_rounded),
-                                  label: const Text('Suspend'),
-                                ),
-                              if (status != 'banned')
-                                OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    foregroundColor: C.red,
+                                if (status != 'banned')
+                                  OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: C.red,
+                                    ),
+                                    onPressed: () => _setStatus(
+                                      context,
+                                      name,
+                                      'banned',
+                                      reload,
+                                    ),
+                                    icon: const Icon(Icons.block_rounded),
+                                    label: const Text('Ban'),
                                   ),
-                                  onPressed: () => _setStatus(
-                                    context,
-                                    name,
-                                    'banned',
-                                    reload,
+                                if (u['is_admin'] == true)
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        _setAdmin(context, name, false, reload),
+                                    icon: const Icon(
+                                      Icons.remove_moderator_rounded,
+                                    ),
+                                    label: const Text('Remove admin'),
+                                  )
+                                else if (status == 'active')
+                                  TextButton.icon(
+                                    onPressed: () =>
+                                        _setAdmin(context, name, true, reload),
+                                    icon: const Icon(
+                                      Icons.admin_panel_settings_rounded,
+                                    ),
+                                    label: const Text('Make admin'),
                                   ),
-                                  icon: const Icon(Icons.block_rounded),
-                                  label: const Text('Ban'),
-                                ),
-                              if (u['is_admin'] == true)
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      _setAdmin(context, name, false, reload),
-                                  icon: const Icon(
-                                    Icons.remove_moderator_rounded,
+                                // Admins lose their rights before they can go.
+                                if (u['is_admin'] != true)
+                                  TextButton.icon(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: C.red,
+                                    ),
+                                    onPressed: () => _delete(context, name),
+                                    icon: const Icon(
+                                      Icons.delete_forever_rounded,
+                                    ),
+                                    label: const Text('Delete account'),
                                   ),
-                                  label: const Text('Remove admin'),
-                                )
-                              else if (status == 'active')
-                                TextButton.icon(
-                                  onPressed: () =>
-                                      _setAdmin(context, name, true, reload),
-                                  icon: const Icon(
-                                    Icons.admin_panel_settings_rounded,
-                                  ),
-                                  label: const Text('Make admin'),
-                                ),
-                            ],
-                          ),
+                              ],
+                            ),
                           const Divider(height: 32),
                           fact('User id', u['id'] ?? ''),
                           fact('Phone', u['phone'] ?? ''),

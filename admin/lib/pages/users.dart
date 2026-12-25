@@ -79,6 +79,7 @@ class _UsersPageState extends State<UsersPage> {
                 ('active', 'Active'),
                 ('suspended', 'Suspended'),
                 ('banned', 'Banned'),
+                ('deleted', 'Deleted'),
               ])
                 ChoiceChip(
                   label: Text(label),

@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/auth"
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/rooms"
+	"github.com/pavanyewale/manmokale/backend/internal/storage"
 )
 
 // Live is what the server knows only in memory.
@@ -36,6 +38,7 @@ type Handler struct {
 	Blocked *auth.Blocklist
 	Kick    func(userID string)
 	Rooms   *rooms.Service
+	Store   *storage.Store // photos and media to remove with an account (nil = none)
 	Live    Live
 	// ScriptToken (the payouts admin token) also opens the API; "" = off.
 	ScriptToken string
@@ -386,7 +389,7 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	var uid string
 	err := h.Pool.QueryRow(r.Context(),
-		`UPDATE users SET status=$2, updated_at=now() WHERE id::text=$1 RETURNING id`, id, req.Status).Scan(&uid)
+		`UPDATE users SET status=$2, updated_at=now() WHERE id::text=$1 AND status <> 'deleted' RETURNING id`, id, req.Status).Scan(&uid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Error(w, http.StatusNotFound, "user_not_found", "no such user")
 		return
@@ -440,6 +443,139 @@ func (h *Handler) SetAdmin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"id": id, "is_admin": req.Admin})
+}
+
+// DeleteUser: POST /v1/admin/users/{id}/delete {confirm: "DELETE"}.
+//
+// Erases the person: their details (name, phone, email, Google link, photo,
+// intro, gender, birth year, location, languages, topics, city), stories,
+// chats with them (and their media), friendships, blocks, reports, room
+// memberships and talk stats. The account row stays as "Deleted user"
+// (status deleted) so calls, gifts, payments, the ledger and withdrawals
+// still add up; it can never sign in again, and the same phone or Google
+// account signs up as someone new. Can't be undone.
+func (h *Handler) DeleteUser(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Confirm string `json:"confirm"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	if req.Confirm != "DELETE" {
+		httpx.Error(w, http.StatusBadRequest, "confirm_needed", `send {"confirm":"DELETE"}`)
+		return
+	}
+	ctx := r.Context()
+	id := chi.URLParam(r, "id")
+	if id == httpx.UserID(ctx) {
+		httpx.Error(w, http.StatusBadRequest, "not_yourself", "you can't delete your own account")
+		return
+	}
+	var uid, status string
+	var admin bool
+	var avatar *string
+	err := h.Pool.QueryRow(ctx, `SELECT id, status, is_admin, avatar_key FROM users WHERE id::text=$1`, id).
+		Scan(&uid, &status, &admin, &avatar)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Error(w, http.StatusNotFound, "user_not_found", "no such user")
+		return
+	}
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	switch {
+	case status == "deleted":
+		httpx.Error(w, http.StatusBadRequest, "already_deleted", "this account is already deleted")
+		return
+	case admin:
+		httpx.Error(w, http.StatusBadRequest, "is_admin", "remove their admin rights first")
+		return
+	}
+	// Sign them out everywhere first, and close any room they host.
+	h.Blocked.Set(uid, true)
+	if h.Kick != nil {
+		h.Kick(uid)
+	}
+	if rows, err := h.Pool.Query(ctx, `SELECT id FROM rooms WHERE host_id=$1 AND status='live'`, uid); err == nil {
+		var live []string
+		for rows.Next() {
+			var rid string
+			if rows.Scan(&rid) == nil {
+				live = append(live, rid)
+			}
+		}
+		rows.Close()
+		for _, rid := range live {
+			_ = h.Rooms.AdminEnd(ctx, rid)
+		}
+	}
+
+	var files []string
+	if avatar != nil {
+		files = append(files, *avatar)
+	}
+	err = pgx.BeginFunc(ctx, h.Pool, func(tx pgx.Tx) error {
+		collect := func(q string) error {
+			rows, err := tx.Query(ctx, q, uid)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var k *string
+				if err := rows.Scan(&k); err != nil {
+					return err
+				}
+				if k != nil && *k != "" {
+					files = append(files, *k)
+				}
+			}
+			return rows.Err()
+		}
+		if err := collect(`DELETE FROM stories WHERE user_id=$1 RETURNING image_key`); err != nil {
+			return err
+		}
+		// Whole conversations with them, both sides, with their photos,
+		// videos and voice notes.
+		if err := collect(`DELETE FROM messages WHERE user_a=$1 OR user_b=$1 RETURNING media->>'key'`); err != nil {
+			return err
+		}
+		for _, q := range []string{
+			`DELETE FROM friendships WHERE user_a=$1 OR user_b=$1 OR requested_by=$1`,
+			`DELETE FROM blocks WHERE blocker_id=$1 OR blocked_id=$1`,
+			`DELETE FROM reports WHERE reporter_id=$1 OR reported_id=$1`,
+			`DELETE FROM story_views WHERE viewer_id=$1`,
+			`DELETE FROM story_unlocks WHERE user_id=$1`,
+			`DELETE FROM media_unlocks WHERE user_id=$1`,
+			`DELETE FROM room_requests WHERE user_id=$1`,
+			`DELETE FROM room_members WHERE user_id=$1`,
+			`DELETE FROM user_languages WHERE user_id=$1`,
+			`DELETE FROM user_talk_stats WHERE user_id=$1`,
+			`UPDATE users SET status='deleted', deleted_at=now(), updated_at=now(),
+			        display_name='Deleted user', phone=NULL, email=NULL, google_sub=NULL, avatar_key=NULL,
+			        bio='', gender=NULL, birth_year=NULL, lat=NULL, lng=NULL, location_updated_at=NULL,
+			        topics='{}', city_id=NULL, public_profile=false, friend_calls=false,
+			        rate_per_minute=0, video_calls=false, video_rate_per_minute=0, is_admin=false
+			 WHERE id=$1`,
+		} {
+			if _, err := tx.Exec(ctx, q, uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	for _, k := range files {
+		if err := h.Store.Remove(ctx, k); err != nil {
+			slog.Warn("admin delete: remove file", "key", k, "err", err) // orphaned object
+		}
+	}
+	slog.Info("admin deleted an account", "user", uid, "by", httpx.UserID(ctx), "files", len(files))
+	httpx.JSON(w, http.StatusOK, map[string]any{"id": uid, "status": "deleted"})
 }
 
 // Reports: GET /v1/admin/reports?status=open (default) | reviewed | actioned | dismissed | all

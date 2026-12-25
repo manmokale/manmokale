@@ -214,7 +214,7 @@ func run(cfgPath string) error {
 		slog.Info("livekit not configured: rooms are off")
 	}
 	roomH := &rooms.Handler{Svc: roomSvc}
-	adminH := &admin.Handler{Pool: pool, Tokens: tokens, Blocked: blocked, Kick: hub.Kick, Rooms: roomSvc,
+	adminH := &admin.Handler{Pool: pool, Tokens: tokens, Blocked: blocked, Kick: hub.Kick, Rooms: roomSvc, Store: store,
 		ScriptToken: cfg.Wallet.Payouts.AdminToken, AvatarBase: store.PublicBase(),
 		Emails: cfg.Admin.Emails, Phones: cfg.Admin.Phones,
 		Live: admin.Live{IsOnline: hub.IsOnline, Online: hub.Online, ActiveCalls: calls.ActiveCount, Searching: engine.WaitingCount}}
@@ -256,6 +256,7 @@ func run(cfgPath string) error {
 			r.Get("/users/{id}", adminH.UserDetail)
 			r.Post("/users/{id}/status", adminH.SetStatus)
 			r.Post("/users/{id}/admin", adminH.SetAdmin)
+			r.Post("/users/{id}/delete", adminH.DeleteUser)
 			r.Get("/reports", adminH.Reports)
 			r.Post("/reports/{id}", adminH.SetReport)
 			r.Get("/rooms", adminH.LiveRooms)
