@@ -965,6 +965,30 @@ class _RoomScreenState extends State<RoomScreen> {
     );
     final chatInput = _ChatInput(
       hint: i18n.t('room_chat_hint'),
+      // Phones: emojis and gift sit in the field until typing starts.
+      extras: wide
+          ? const []
+          : [
+              IconButton(
+                tooltip: i18n.t('room_emojis'),
+                onPressed: () => setState(() => _emojis = !_emojis),
+                icon: Icon(
+                  Icons.emoji_emotions_rounded,
+                  color: _emojis ? AppColors.mint : Colors.white70,
+                ),
+              ),
+              IconButton(
+                tooltip: i18n.t('send_gift'),
+                onPressed: _gift,
+                icon: const Icon(
+                  Icons.card_giftcard_rounded,
+                  color: Color(0xFFFFC94D),
+                ),
+              ),
+            ],
+      onTyping: () {
+        if (_emojis) setState(() => _emojis = false);
+      },
       onSend: (t) => _run(
         () => rooms.sendChat(
           t,
@@ -974,27 +998,17 @@ class _RoomScreenState extends State<RoomScreen> {
         ),
       ),
     );
-    final emojiButton = _RoundButton(
-      icon: Icons.emoji_emotions_rounded,
-      label: i18n.t('room_emojis'),
-      active: _emojis,
-      size: 48,
-      onTap: () => setState(() => _emojis = !_emojis),
-    );
-
     // Mic and camera (who can talk), and a hand for everyone.
-    final buttons = <Widget>[
+    final controls = <_Control>[
       if (rooms.canSpeak) ...[
-        if (rooms.camOn && !kIsWeb) ...[
-          _RoundButton(
+        if (rooms.camOn && !kIsWeb)
+          _Control(
             icon: Icons.cameraswitch_rounded,
             label: i18n.t('room_switch_camera'),
             active: false,
             onTap: () => _run(rooms.switchCamera),
           ),
-          const SizedBox(width: 10),
-        ],
-        _RoundButton(
+        _Control(
           icon: rooms.camOn
               ? Icons.videocam_rounded
               : Icons.videocam_off_rounded,
@@ -1002,18 +1016,16 @@ class _RoomScreenState extends State<RoomScreen> {
           active: rooms.camOn,
           onTap: () => _run(() => rooms.setCamera(!rooms.camOn)),
         ),
-        const SizedBox(width: 10),
-        _RoundButton(
+        _Control(
           icon: rooms.micOn ? Icons.mic_rounded : Icons.mic_off_rounded,
           label: i18n.t(rooms.micOn ? 'room_mute' : 'room_unmute'),
           active: rooms.micOn,
           onTap: () => _run(() => rooms.setMic(!rooms.micOn)),
         ),
-        const SizedBox(width: 10),
       ],
       // Anyone can raise a hand: listeners to ask to speak, the host and
       // speakers for attention.
-      _RoundButton(
+      _Control(
         icon: Icons.back_hand_rounded,
         label: i18n.t(
           mine?.handRaised == true ? 'room_lower_hand' : 'room_raise_hand',
@@ -1021,6 +1033,17 @@ class _RoomScreenState extends State<RoomScreen> {
         active: mine?.handRaised == true,
         onTap: () => _run(() => rooms.raiseHand(!(mine?.handRaised ?? false))),
       ),
+    ];
+    final buttons = <Widget>[
+      for (final (i, c) in controls.indexed) ...[
+        if (i > 0) const SizedBox(width: 10),
+        _RoundButton(
+          icon: c.icon,
+          label: c.label,
+          active: c.active,
+          onTap: c.onTap,
+        ),
+      ],
     ];
 
     final connectingNote = rooms.connecting
@@ -1129,6 +1152,20 @@ class _RoomScreenState extends State<RoomScreen> {
                       child: chatList,
                     ),
                   ),
+                  // Mic / camera / hand: one button to drag anywhere.
+                  Positioned.fill(
+                    child: _FloatingControls(
+                      controls: controls,
+                      icon: rooms.canSpeak
+                          ? (rooms.micOn
+                                ? Icons.mic_rounded
+                                : Icons.mic_off_rounded)
+                          : Icons.back_hand_rounded,
+                      active: rooms.canSpeak
+                          ? rooms.micOn
+                          : mine?.handRaised == true,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -1138,27 +1175,12 @@ class _RoomScreenState extends State<RoomScreen> {
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
               child: ReactionBar(onReact: rooms.react),
             ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(
-              children: [
-                Expanded(child: chatInput),
-                const SizedBox(width: 8),
-                emojiButton,
-                const SizedBox(width: 8),
-                GiftButton(onPressed: _gift),
-              ],
-            ),
-          ),
-          // Mic / camera / hand (leave and end are in the ⋮ menu).
+          // Leave and end are in the ⋮ menu.
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: buttons,
-              ),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+              child: chatInput,
             ),
           ),
           connectingNote,
@@ -1472,9 +1494,20 @@ class _ChatList extends StatelessWidget {
 
 /// Writing a chat message.
 class _ChatInput extends StatefulWidget {
-  const _ChatInput({required this.hint, required this.onSend});
+  const _ChatInput({
+    required this.hint,
+    required this.onSend,
+    this.extras = const [],
+    this.onTyping,
+  });
   final String hint;
   final ValueChanged<String> onSend;
+
+  /// Buttons shown in the field while it is empty, in place of send.
+  final List<Widget> extras;
+
+  /// Called when the first letter is typed.
+  final VoidCallback? onTyping;
 
   @override
   State<_ChatInput> createState() => _ChatInputState();
@@ -1482,6 +1515,18 @@ class _ChatInput extends StatefulWidget {
 
 class _ChatInputState extends State<_ChatInput> {
   final _c = TextEditingController();
+  bool _typing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(() {
+      final typing = _c.text.isNotEmpty;
+      if (typing == _typing) return;
+      setState(() => _typing = typing);
+      if (typing) widget.onTyping?.call();
+    });
+  }
 
   @override
   void dispose() {
@@ -1524,10 +1569,12 @@ class _ChatInputState extends State<_ChatInput> {
         borderRadius: BorderRadius.circular(24),
         borderSide: const BorderSide(color: Colors.white24),
       ),
-      suffixIcon: IconButton(
-        onPressed: _send,
-        icon: const Icon(Icons.send_rounded, color: AppColors.mint),
-      ),
+      suffixIcon: widget.extras.isNotEmpty && !_typing
+          ? Row(mainAxisSize: MainAxisSize.min, children: widget.extras)
+          : IconButton(
+              onPressed: _send,
+              icon: const Icon(Icons.send_rounded, color: AppColors.mint),
+            ),
     ),
   );
 }
@@ -1832,13 +1879,12 @@ class _RoundButton extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
-    this.size = 56,
   });
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
-  final double size;
+  static const size = 56.0;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -1857,4 +1903,171 @@ class _RoundButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// One mic / camera / hand action.
+class _Control {
+  const _Control({
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+}
+
+/// Phones: one round button over the stage that can be dragged anywhere;
+/// a tap opens its actions right beside it (toward the roomier side), a
+/// tap elsewhere closes them.
+class _FloatingControls extends StatefulWidget {
+  const _FloatingControls({
+    required this.controls,
+    required this.icon,
+    required this.active,
+  });
+  final List<_Control> controls;
+  final IconData icon;
+  final bool active;
+
+  @override
+  State<_FloatingControls> createState() => _FloatingControlsState();
+}
+
+class _FloatingControlsState extends State<_FloatingControls> {
+  /// Where it was left, as a fraction of the stage, for the rest of the run.
+  static Offset _spot = const Offset(1, 0.55);
+
+  static const _size = 56.0;
+  static const _item = 48.0;
+  static const _gap = 10.0;
+  static const _margin = 8.0;
+
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final w = max(c.maxWidth - _size - 2 * _margin, 0.0);
+      final h = max(c.maxHeight - _size - 2 * _margin, 0.0);
+      final x = _margin + _spot.dx.clamp(0.0, 1.0) * w;
+      final y = _margin + _spot.dy.clamp(0.0, 1.0) * h;
+      final right = x + _size / 2 > c.maxWidth / 2;
+      final up = y + _size / 2 > c.maxHeight / 2;
+      final n = widget.controls.length;
+
+      final menu = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: right
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: [
+          for (final (i, ctl) in widget.controls.indexed) ...[
+            if (i > 0) const SizedBox(height: _gap),
+            _MenuItem(control: ctl, labelFirst: right),
+          ],
+        ],
+      );
+
+      return Stack(
+        children: [
+          if (_open)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => setState(() => _open = false),
+              ),
+            ),
+          if (_open)
+            Positioned(
+              left: right ? null : x + (_size - _item) / 2,
+              right: right
+                  ? c.maxWidth - x - _size + (_size - _item) / 2
+                  : null,
+              top: up ? null : y + _size + _gap,
+              bottom: up ? c.maxHeight - y + _gap : null,
+              child: SizedBox(height: n * _item + (n - 1) * _gap, child: menu),
+            ),
+          Positioned(
+            left: x,
+            top: y,
+            child: GestureDetector(
+              onTap: () => setState(() => _open = !_open),
+              onPanUpdate: (d) => setState(() {
+                _spot = Offset(
+                  w == 0 ? 0 : ((x - _margin + d.delta.dx) / w).clamp(0, 1),
+                  h == 0 ? 0 : ((y - _margin + d.delta.dy) / h).clamp(0, 1),
+                );
+              }),
+              child: Material(
+                color: widget.active ? AppColors.mint : const Color(0xFF2E2850),
+                shape: const CircleBorder(
+                  side: BorderSide(color: Colors.white24),
+                ),
+                elevation: 8,
+                child: SizedBox(
+                  width: _size,
+                  height: _size,
+                  child: Icon(
+                    _open ? Icons.close_rounded : widget.icon,
+                    color: widget.active ? AppColors.night : Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// An action in the floating menu: its round button with a label beside.
+class _MenuItem extends StatelessWidget {
+  const _MenuItem({required this.control, required this.labelFirst});
+  final _Control control;
+  final bool labelFirst;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = GestureDetector(
+      onTap: control.onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          control.label,
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+        ),
+      ),
+    );
+    final button = Material(
+      color: control.active ? AppColors.mint : const Color(0xFF2E2850),
+      shape: const CircleBorder(),
+      elevation: 6,
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: control.onTap,
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Icon(
+            control.icon,
+            color: control.active ? AppColors.night : Colors.white,
+          ),
+        ),
+      ),
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: labelFirst
+          ? [label, const SizedBox(width: 8), button]
+          : [button, const SizedBox(width: 8), label],
+    );
+  }
 }
