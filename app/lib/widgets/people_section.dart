@@ -25,6 +25,9 @@ class PublicPerson {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   String get bio => json['bio'] ?? '';
+
+  /// Their city's name, or '' when they haven't set one.
+  String get city => (json['city'] as Map?)?['city'] as String? ?? '';
   List<String> get topics => List<String>.from(json['topics'] ?? const []);
   int get rate => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
   bool get videoCalls => json['video_calls'] == true;
@@ -329,13 +332,9 @@ class _PersonCard extends StatelessWidget {
     context.watch<WalletService>(); // call button prices use its currency
     final text = Theme.of(context).textTheme;
     final p = person;
-    return Material(
-      color: Colors.white.withValues(alpha: 0.78),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.9)),
-      ),
-      clipBehavior: Clip.antiAlias,
+    // Frosted like the "I want to talk to" card above.
+    return GlassCard(
+      padding: EdgeInsets.zero,
       child: InkWell(
         onTap: onTap,
         child: Padding(
@@ -373,10 +372,29 @@ class _PersonCard extends StatelessWidget {
                               ),
                           ],
                         ),
-                        if (p.languages.isNotEmpty) ...[
+                        // "Pune · Marathi · Hindi", the city in bold.
+                        if (p.city.isNotEmpty || p.languages.isNotEmpty) ...[
                           const SizedBox(height: 2),
-                          Text(
-                            p.languages.map(i18n.languageName).join(' · '),
+                          Text.rich(
+                            TextSpan(
+                              children: [
+                                if (p.city.isNotEmpty)
+                                  TextSpan(
+                                    text: p.city,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                                if (p.city.isNotEmpty && p.languages.isNotEmpty)
+                                  const TextSpan(text: ' · '),
+                                TextSpan(
+                                  text: p.languages
+                                      .map(i18n.languageName)
+                                      .join(' · '),
+                                ),
+                              ],
+                            ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: text.bodySmall?.copyWith(
@@ -393,7 +411,7 @@ class _PersonCard extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   p.bio,
-                  maxLines: 3,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: text.bodyMedium?.copyWith(color: AppColors.ink),
                 ),

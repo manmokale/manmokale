@@ -971,6 +971,7 @@ class _RoomScreenState extends State<RoomScreen> {
           : [
               IconButton(
                 tooltip: i18n.t('room_emojis'),
+                iconSize: 30,
                 onPressed: () => setState(() => _emojis = !_emojis),
                 icon: Icon(
                   Icons.emoji_emotions_rounded,
@@ -979,6 +980,7 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
               IconButton(
                 tooltip: i18n.t('send_gift'),
+                iconSize: 30,
                 onPressed: _gift,
                 icon: const Icon(
                   Icons.card_giftcard_rounded,
