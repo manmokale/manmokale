@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../config.dart';
 import 'api.dart';
+import 'places.dart';
 
 /// One photo story. [seen] is for the viewer; [views] only on my own.
 class StoryItem {
@@ -57,6 +58,7 @@ class ProfileView {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   List<String> get topics => List<String>.from(json['topics'] ?? const []);
+  Place? get city => Place.fromJson(json['city']);
   String get bio => json['bio'] ?? '';
   int get rate => (json['rate_per_minute'] as num?)?.toInt() ?? 0;
   bool get online => json['online'] == true;

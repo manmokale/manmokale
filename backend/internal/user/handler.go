@@ -10,6 +10,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/billing"
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
+	"github.com/pavanyewale/manmokale/backend/internal/places"
 	"github.com/pavanyewale/manmokale/backend/internal/storage"
 	"github.com/pavanyewale/manmokale/backend/internal/topics"
 )
@@ -29,6 +30,23 @@ type Handler struct {
 	VideoRateAllowed func(rate int64) bool
 	// Topics people may pick, and how many.
 	Topics topics.Config
+}
+
+// GuessCity: GET /v1/me/city-guess: the city nearest the location I shared,
+// to fill in the profile form. {"city": null} when there's none to go on.
+func (h *Handler) GuessCity(w http.ResponseWriter, r *http.Request) {
+	lat, lng, err := h.Repo.Coords(r.Context(), httpx.UserID(r.Context()))
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	var place *places.Place
+	if lat != nil && lng != nil && h.Repo.Places != nil {
+		if c := h.Repo.Places.Nearest(*lat, *lng, 75); c != nil {
+			place = h.Repo.Places.Place(c.ID)
+		}
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"city": place})
 }
 
 // UpdateTopics: PUT /v1/me/topics {topics: [ids]}; an empty list clears them.
@@ -147,6 +165,8 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 		BirthYear   int      `json:"birth_year"`
 		UILanguage  string   `json:"ui_language"`
 		Languages   []string `json:"languages"`
+		// A city id from /v1/places/cities; left out keeps the city.
+		CityID *int `json:"city_id"`
 	}
 	if !httpx.Decode(w, r, &req) {
 		return
@@ -178,13 +198,17 @@ func (h *Handler) UpdateMe(w http.ResponseWriter, r *http.Request) {
 			langs = append(langs, l)
 		}
 	}
+	if req.CityID != nil && h.Repo.Places.Place(*req.CityID) == nil {
+		httpx.Error(w, http.StatusBadRequest, "invalid_city", "pick a city from the list")
+		return
+	}
 	if !h.Catalog.IsUILanguage(req.UILanguage) {
 		req.UILanguage = "en"
 	}
 	uid := httpx.UserID(r.Context())
 	if err := h.Repo.UpdateProfile(r.Context(), uid, ProfileUpdate{
 		DisplayName: req.DisplayName, Gender: req.Gender, BirthYear: req.BirthYear,
-		UILanguage: req.UILanguage, Languages: langs,
+		UILanguage: req.UILanguage, Languages: langs, CityID: req.CityID,
 	}); err != nil {
 		httpx.Internal(w, r, err)
 		return

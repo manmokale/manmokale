@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/pavanyewale/manmokale/backend/internal/places"
 )
 
 var ErrNotFound = errors.New("user not found")
@@ -22,11 +24,13 @@ type Profile struct {
 	UILanguage  string   `json:"ui_language"`
 	Languages   []string `json:"languages"`
 	// Topics I like to talk about (config ids).
-	Topics          []string `json:"topics"`
-	HasLocation     bool     `json:"has_location"`
-	Status          string   `json:"status"`
-	ProfileComplete bool     `json:"profile_complete"`
-	AvatarURL       string   `json:"avatar_url,omitempty"`
+	Topics []string `json:"topics"`
+	// My city, with its state and country (nil = not picked yet).
+	City            *places.Place `json:"city"`
+	HasLocation     bool          `json:"has_location"`
+	Status          string        `json:"status"`
+	ProfileComplete bool          `json:"profile_complete"`
+	AvatarURL       string        `json:"avatar_url,omitempty"`
 	// Paid talk: listed for anyone to call, the rate callers pay, and an intro.
 	PublicProfile bool   `json:"public_profile"`
 	RatePerMinute int64  `json:"rate_per_minute"`
@@ -76,6 +80,8 @@ type Repo struct {
 	AvatarBase string
 	// TermsVersion is the current terms and conditions version.
 	TermsVersion int
+	// Places spells out city ids.
+	Places *places.Data
 }
 
 func (r *Repo) avatarURL(key *string) string {
@@ -128,15 +134,15 @@ func (r *Repo) Me(ctx context.Context, id string) (any, error) { return r.Profil
 func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	var p Profile
 	var gender, avatar *string
-	var birth *int
+	var birth, cityID *int
 	err := r.Pool.QueryRow(ctx, `
 		SELECT u.id, COALESCE(u.phone, ''), u.display_name, u.gender, u.birth_year, u.ui_language, u.lat IS NOT NULL, u.status, u.avatar_key,
-		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute, u.terms_version, u.topics,
+		       u.public_profile, u.rate_per_minute, u.bio, u.video_calls, u.video_rate_per_minute, u.terms_version, u.topics, u.city_id,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}')
 		FROM users u LEFT JOIN user_languages l ON l.user_id = u.id
 		WHERE u.id = $1 GROUP BY u.id`, id).
 		Scan(&p.ID, &p.Phone, &p.DisplayName, &gender, &birth, &p.UILanguage, &p.HasLocation, &p.Status, &avatar,
-			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.TermsVersion, &p.Topics, &p.Languages)
+			&p.PublicProfile, &p.RatePerMinute, &p.Bio, &p.VideoCalls, &p.VideoRatePerMinute, &p.TermsVersion, &p.Topics, &cityID, &p.Languages)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -151,6 +157,9 @@ func (r *Repo) Profile(ctx context.Context, id string) (*Profile, error) {
 	}
 	p.ProfileComplete = p.DisplayName != "" && p.Gender != "" && p.BirthYear > 0 && len(p.Languages) > 0
 	p.AvatarURL = r.avatarURL(avatar)
+	if cityID != nil {
+		p.City = r.Places.Place(*cityID)
+	}
 	p.TermsCurrent = r.TermsVersion
 	p.TermsAccepted = p.TermsVersion >= r.TermsVersion
 	return &p, nil
@@ -170,6 +179,8 @@ type ProfileUpdate struct {
 	BirthYear   int
 	UILanguage  string
 	Languages   []string
+	// CityID: nil keeps the city as it is.
+	CityID *int
 }
 
 func (r *Repo) UpdateProfile(ctx context.Context, id string, u ProfileUpdate) error {
@@ -177,6 +188,11 @@ func (r *Repo) UpdateProfile(ctx context.Context, id string, u ProfileUpdate) er
 		if _, err := tx.Exec(ctx, `UPDATE users SET display_name=$2, gender=$3, birth_year=$4, ui_language=$5, updated_at=now() WHERE id=$1`,
 			id, u.DisplayName, u.Gender, u.BirthYear, u.UILanguage); err != nil {
 			return err
+		}
+		if u.CityID != nil {
+			if _, err := tx.Exec(ctx, `UPDATE users SET city_id=$2 WHERE id=$1`, id, *u.CityID); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM user_languages WHERE user_id=$1`, id); err != nil {
 			return err
@@ -188,6 +204,12 @@ func (r *Repo) UpdateProfile(ctx context.Context, id string, u ProfileUpdate) er
 		}
 		return nil
 	})
+}
+
+// Coords is id's rounded location, if they shared one.
+func (r *Repo) Coords(ctx context.Context, id string) (lat, lng *float64, err error) {
+	err = r.Pool.QueryRow(ctx, `SELECT lat, lng FROM users WHERE id=$1`, id).Scan(&lat, &lng)
+	return lat, lng, err
 }
 
 // SetTopics replaces the topics id likes to talk about.

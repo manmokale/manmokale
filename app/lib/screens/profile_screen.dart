@@ -9,6 +9,8 @@ import '../services/i18n.dart';
 import '../services/session.dart';
 import '../services/sounds.dart';
 import '../theme.dart';
+import '../services/places.dart';
+import '../widgets/city_field.dart';
 import '../widgets/confirm.dart';
 import '../widgets/fancy.dart';
 import '../widgets/my_stories.dart';
@@ -38,6 +40,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _gender;
   int? _birthYear;
   final List<String> _langs = [];
+  Place? _city;
   bool _busy = false;
   bool _photoBusy = false;
 
@@ -54,6 +57,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _loadFields();
+    if (_city == null) _guessCity();
+  }
+
+  /// No city yet: start from the one nearest the location I shared.
+  Future<void> _guessCity() async {
+    try {
+      final guess = await PlacesApi(context.read<Session>().api).guess();
+      if (guess == null || !mounted || _city != null) return;
+      setState(() => _city = guess);
+    } catch (_) {
+      // Picking by hand still works.
+    }
   }
 
   @override
@@ -74,6 +89,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _langs
         ..clear()
         ..addAll(me.languages);
+      _city = me.city;
     }
   }
 
@@ -110,13 +126,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
       if (name != me.displayName ||
           _gender != me.gender ||
           _birthYear != me.birthYear ||
-          !listEquals(_langs, me.languages)) {
+          !listEquals(_langs, me.languages) ||
+          _city?.id != me.city?.id) {
         await session.saveProfile(
           name: name,
           gender: _gender!,
           birthYear: _birthYear!,
           languages: List.of(_langs),
           uiLanguage: i18n.lang ?? 'en',
+          cityId: _city?.id,
         );
       }
       final bio = _bio.text.trim();
@@ -155,7 +173,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _name.text.trim().isNotEmpty &&
       _gender != null &&
       _birthYear != null &&
-      _langs.isNotEmpty;
+      _langs.isNotEmpty &&
+      _city != null;
 
   Future<void> _save() async {
     final i18n = context.read<I18n>();
@@ -171,6 +190,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         birthYear: _birthYear!,
         languages: _langs,
         uiLanguage: i18n.lang ?? 'en',
+        cityId: _city?.id,
       );
       final me = session.me!;
       if (_bio.text.trim() != me.bio) {
@@ -385,6 +405,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               _changed();
             },
           ),
+          const SizedBox(height: 20),
+          CityField(
+            value: _city,
+            onChanged: (p) {
+              _city = p;
+              _changed();
+            },
+          ),
         ],
       ),
     );
@@ -590,6 +618,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         color: AppColors.ink,
                         fontStyle: FontStyle.italic,
                       ),
+                    ),
+                  ],
+                  if (me.city != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '📍 ${me.city!.label}',
+                      style: text.bodyMedium?.copyWith(color: AppColors.muted),
                     ),
                   ],
                   if (me.languages.isNotEmpty) ...[

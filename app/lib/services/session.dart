@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'google_auth.dart';
+import 'places.dart';
 
 class Me {
   Me(this.json);
@@ -17,6 +18,9 @@ class Me {
   List<String> get languages =>
       List<String>.from(json['languages'] ?? const []);
   bool get profileComplete => json['profile_complete'] == true;
+
+  /// My city, with state and country (null: not picked yet).
+  Place? get city => Place.fromJson(json['city']);
 
   /// Topics I like to talk about (ids from the topic list).
   List<String> get topics => List<String>.from(json['topics'] ?? const []);
@@ -130,6 +134,7 @@ class Session extends ChangeNotifier {
     required int birthYear,
     required List<String> languages,
     required String uiLanguage,
+    int? cityId,
   }) async {
     me = Me(
       await api.put('/v1/me', {
@@ -138,6 +143,7 @@ class Session extends ChangeNotifier {
         'birth_year': birthYear,
         'languages': languages,
         'ui_language': uiLanguage,
+        'city_id': ?cityId,
       }),
     );
     notifyListeners();

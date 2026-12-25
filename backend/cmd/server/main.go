@@ -25,6 +25,7 @@ import (
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
 	"github.com/pavanyewale/manmokale/backend/internal/i18n"
 	"github.com/pavanyewale/manmokale/backend/internal/matching"
+	"github.com/pavanyewale/manmokale/backend/internal/places"
 	"github.com/pavanyewale/manmokale/backend/internal/rooms"
 	"github.com/pavanyewale/manmokale/backend/internal/safety"
 	"github.com/pavanyewale/manmokale/backend/internal/social"
@@ -97,7 +98,12 @@ func run(cfgPath string) error {
 	if err != nil {
 		return err
 	}
-	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase(), TermsVersion: tc.Version}
+	placeData, err := places.Load()
+	if err != nil {
+		slog.Error("load places", "err", err)
+		os.Exit(1)
+	}
+	users := &user.Repo{Pool: pool, AvatarBase: store.PublicBase(), TermsVersion: tc.Version, Places: placeData}
 	ledger := &billing.Ledger{Cfg: cfg.Billing, Pool: pool}
 	callRepo := &call.Repo{Pool: pool, Billing: cfg.Billing}
 	if n, err := callRepo.FailOrphans(ctx); err != nil {
@@ -231,6 +237,9 @@ func run(cfgPath string) error {
 		r.Get("/terms", tc.Handle)
 		r.Get("/theme", cfg.Themes.Handle)
 		r.Get("/topics", cfg.Topics.Handle)
+		r.Get("/places/countries", placeData.HandleCountries)
+		r.Get("/places/states", placeData.HandleStates)
+		r.Get("/places/cities", placeData.HandleCities)
 		r.Post("/auth/otp/request", authH.RequestOTP)
 		r.Post("/auth/otp/verify", authH.VerifyOTP)
 		r.Post("/auth/google", authH.GoogleLogin)
@@ -263,6 +272,7 @@ func run(cfgPath string) error {
 			r.Put("/me/location", userH.UpdateLocation)
 			r.Put("/me/talk", userH.UpdateTalk)
 			r.Put("/me/topics", userH.UpdateTopics)
+			r.Get("/me/city-guess", userH.GuessCity)
 			r.Get("/people", socialH.People)
 			r.Get("/people/new", socialH.NewPeople)
 			r.Get("/people/suggested", socialH.Suggested)

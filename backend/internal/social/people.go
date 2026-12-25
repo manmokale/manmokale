@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pavanyewale/manmokale/backend/internal/httpx"
+	"github.com/pavanyewale/manmokale/backend/internal/places"
 	"github.com/pavanyewale/manmokale/backend/internal/topics"
 )
 
@@ -30,9 +31,11 @@ type Person struct {
 	AvatarURL   string   `json:"avatar_url,omitempty"`
 	Languages   []string `json:"languages"`
 	// What they like to talk about (config ids).
-	Topics        []string `json:"topics"`
-	Bio           string   `json:"bio"`
-	RatePerMinute int64    `json:"rate_per_minute"`
+	Topics []string `json:"topics"`
+	// Their city, with state and country (nil = not picked).
+	City          *places.Place `json:"city"`
+	Bio           string        `json:"bio"`
+	RatePerMinute int64         `json:"rate_per_minute"`
 	// Video calls: whether they take them, and their own rate.
 	VideoCalls         bool  `json:"video_calls"`
 	VideoRatePerMinute int64 `json:"video_rate_per_minute"`
@@ -53,7 +56,7 @@ type Person struct {
 func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([]Person, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT u.id, u.display_name, COALESCE(u.gender, ''), COALESCE(u.birth_year, 0), u.avatar_key, u.bio,
-		       u.rate_per_minute, u.video_calls, u.video_rate_per_minute, u.friend_calls, u.public_profile, u.topics,
+		       u.rate_per_minute, u.video_calls, u.video_rate_per_minute, u.friend_calls, u.public_profile, u.topics, u.city_id,
 		       COALESCE(array_agg(l.lang_code ORDER BY l.position) FILTER (WHERE l.lang_code IS NOT NULL), '{}'),
 		       EXISTS (SELECT 1 FROM friendships f WHERE f.status='accepted' AND
 		               ((f.user_a=$1 AND f.user_b=u.id) OR (f.user_b=$1 AND f.user_a=u.id))),
@@ -80,12 +83,16 @@ func (s *Service) persons(ctx context.Context, me, where string, args ...any) ([
 		var avatar *string
 		var birth int
 		var open bool
+		var cityID *int
 		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Gender, &birth, &avatar, &p.Bio, &p.RatePerMinute, &p.VideoCalls, &p.VideoRatePerMinute, &open,
-			&p.Public, &p.Topics, &p.Languages, &p.Friend, &p.Stories, &p.Unseen, &p.JoinedAt); err != nil {
+			&p.Public, &p.Topics, &cityID, &p.Languages, &p.Friend, &p.Stories, &p.Unseen, &p.JoinedAt); err != nil {
 			return nil, err
 		}
 		if birth > 0 {
 			p.Age = year - birth
+		}
+		if cityID != nil {
+			p.City = s.Users.Places.Place(*cityID)
 		}
 		if avatar != nil && *avatar != "" && s.Users.AvatarBase != "" {
 			p.AvatarURL = s.Users.AvatarBase + *avatar

@@ -279,6 +279,16 @@ class _PersonScreenState extends State<PersonScreen> {
                         ),
                       ),
                     ],
+                    if (p.city != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '📍 ${p.city!.label}',
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
                     if (p.bio.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -302,12 +312,7 @@ class _PersonScreenState extends State<PersonScreen> {
                     ],
                     if (p.topics.isNotEmpty) ...[
                       const SizedBox(height: 14),
-                      TopicChips(
-                        ids: p.topics,
-                        center: true,
-                        // Topics we both like stand out.
-                        shared: {...?context.watch<Session>().me?.topics},
-                      ),
+                      TopicChips(ids: p.topics, center: true),
                     ],
                     const SizedBox(height: 18),
                     CallButtons(
