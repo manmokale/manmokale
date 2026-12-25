@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Where the API is: API_BASE_URL at build time, else this page's own site
-/// (in production the admin app is served from preetoo.com/admin).
+/// (admin.preetoo.com passes /v1 to the backend).
 String apiBase() {
   const fromBuild = String.fromEnvironment('API_BASE_URL');
   if (fromBuild.isNotEmpty) return fromBuild.replaceFirst(RegExp(r'/+$'), '');
@@ -21,25 +21,39 @@ class ApiException implements Exception {
   String toString() => message.isEmpty ? code : message;
 }
 
-/// The admin API. The token is the Preetoo app's own sign-in: on the same
-/// site both apps share it, so signing in to Preetoo signs in here too.
+/// The Preetoo web app, where admins sign in (it hands the sign-in back).
+const mainSite = String.fromEnvironment(
+  'MAIN_URL',
+  defaultValue: 'https://preetoo.com',
+);
+
+/// The admin API, with a Preetoo account's sign-in token.
 class Api extends ChangeNotifier {
   String? token;
 
-  /// The Preetoo app keeps its sign-in under this key.
-  static const _key = 'token';
+  static const _key = 'admin_token';
 
-  Future<void> load() async {
+  /// [handedOff]: a token preetoo.com just sent back in the URL, if any.
+  Future<void> load({String? handedOff}) async {
     final prefs = await SharedPreferences.getInstance();
+    if (handedOff != null && handedOff.isNotEmpty) {
+      await prefs.setString(_key, handedOff);
+    }
     token = prefs.getString(_key);
   }
 
-  /// Uses a pasted token (for local development, where the two apps run on
-  /// different ports and so don't share storage).
+  /// Uses a pasted token (local development).
   Future<void> useToken(String t) async {
     token = t.trim();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_key, token!);
+    notifyListeners();
+  }
+
+  Future<void> signOut() async {
+    token = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_key);
     notifyListeners();
   }
 

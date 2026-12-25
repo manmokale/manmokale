@@ -210,6 +210,7 @@ func run(cfgPath string) error {
 	roomH := &rooms.Handler{Svc: roomSvc}
 	adminH := &admin.Handler{Pool: pool, Tokens: tokens, Blocked: blocked, Kick: hub.Kick, Rooms: roomSvc,
 		ScriptToken: cfg.Wallet.Payouts.AdminToken, AvatarBase: store.PublicBase(),
+		Emails: cfg.Admin.Emails, Phones: cfg.Admin.Phones,
 		Live: admin.Live{IsOnline: hub.IsOnline, Online: hub.Online, ActiveCalls: calls.ActiveCount, Searching: engine.WaitingCount}}
 
 	r := chi.NewRouter()
@@ -245,6 +246,7 @@ func run(cfgPath string) error {
 			r.Get("/users", adminH.Users)
 			r.Get("/users/{id}", adminH.UserDetail)
 			r.Post("/users/{id}/status", adminH.SetStatus)
+			r.Post("/users/{id}/admin", adminH.SetAdmin)
 			r.Get("/reports", adminH.Reports)
 			r.Post("/reports/{id}", adminH.SetReport)
 			r.Get("/rooms", adminH.LiveRooms)

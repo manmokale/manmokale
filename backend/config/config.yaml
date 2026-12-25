@@ -111,7 +111,7 @@ wallet:
   #   GET  /v1/admin/payouts?status=requested
   #   POST /v1/admin/payouts/{id}  {"status":"paid","reference":"<UTR>"}
   # both with "Authorization: Bearer <admin_token>", or from the admin app
-  # (preetoo.com/admin) signed in as an admin account (users.is_admin).
+  # (admin.preetoo.com) signed in as an admin account (users.is_admin).
   payouts:
     enabled: true
     min_amount: 10000        # 200 coins (₹100)
@@ -161,6 +161,14 @@ topics:
     - {id: pets,          emoji: "🐾"}
     - {id: dance,         emoji: "💃"}
     - {id: photography,   emoji: "📷"}
+
+# Admins: these accounts are always admins of the admin app
+# (admin.preetoo.com); other admins are made from the app itself. Production
+# sets them by env ADMIN_EMAILS / ADMIN_PHONES (comma separated), outside
+# this repo.
+admin:
+  emails: []
+  phones: []
 
 # Festive looks: between from and to the app shows the greeting (a key in
 # strings.yaml) on Home, tints its background and draws the effect (snow).

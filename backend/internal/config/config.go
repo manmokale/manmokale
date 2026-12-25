@@ -83,6 +83,14 @@ type Config struct {
 	// Topics: what people like to talk about, used to suggest people.
 	Topics topics.Config `yaml:"topics"`
 
+	// Admin: accounts that are always admins (the first admins); more are
+	// made from the admin app. Usually set by env ADMIN_EMAILS, ADMIN_PHONES
+	// (comma separated), kept out of the repo.
+	Admin struct {
+		Emails []string `yaml:"emails"`
+		Phones []string `yaml:"phones"`
+	} `yaml:"admin"`
+
 	// Storage is an S3-compatible bucket (MinIO) for profile pictures.
 	// Empty endpoint = uploads disabled.
 	Storage Storage `yaml:"storage"`
@@ -144,6 +152,17 @@ func Load(path string) (*Config, error) {
 	return &c, nil
 }
 
+// splitList reads "a, b,c" as [a b c].
+func splitList(v string) []string {
+	var out []string
+	for _, s := range strings.Split(v, ",") {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 func (c *Config) applyEnv() {
 	if v := os.Getenv("PORT"); v != "" {
 		c.Server.Addr = ":" + v
@@ -171,6 +190,12 @@ func (c *Config) applyEnv() {
 	}
 	if v := os.Getenv("PAYOUT_ADMIN_TOKEN"); v != "" {
 		c.Wallet.Payouts.AdminToken = v
+	}
+	if v := os.Getenv("ADMIN_EMAILS"); v != "" {
+		c.Admin.Emails = splitList(v)
+	}
+	if v := os.Getenv("ADMIN_PHONES"); v != "" {
+		c.Admin.Phones = splitList(v)
 	}
 	if v := os.Getenv("PAYMENT_DUMMY_SECRET"); v != "" {
 		c.Wallet.Payments.DummySecret = v

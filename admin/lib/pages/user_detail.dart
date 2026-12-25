@@ -66,6 +66,35 @@ class _UserDetailPageState extends State<UserDetailPage> {
     }
   }
 
+  Future<void> _setAdmin(
+    BuildContext context,
+    String name,
+    bool admin,
+    VoidCallback reload,
+  ) async {
+    if (!await confirmAction(
+      context,
+      admin ? 'Make $name an admin?' : 'Remove $name as admin?',
+      admin
+          ? 'They can see everyone’s details, suspend and ban accounts, mark payouts paid and end rooms.'
+          : 'They lose access to the admin app at once.',
+      action: admin ? 'Make admin' : 'Remove admin',
+      danger: admin,
+    )) {
+      return;
+    }
+    if (!context.mounted) return;
+    if (await run(
+      context,
+      () => widget.api.post('/v1/admin/users/${widget.userId}/admin', {
+        'admin': admin,
+      }),
+      admin ? '$name is now an admin' : '$name is no longer an admin',
+    )) {
+      reload();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -190,6 +219,24 @@ class _UserDetailPageState extends State<UserDetailPage> {
                                   ),
                                   icon: const Icon(Icons.block_rounded),
                                   label: const Text('Ban'),
+                                ),
+                              if (u['is_admin'] == true)
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _setAdmin(context, name, false, reload),
+                                  icon: const Icon(
+                                    Icons.remove_moderator_rounded,
+                                  ),
+                                  label: const Text('Remove admin'),
+                                )
+                              else if (status == 'active')
+                                TextButton.icon(
+                                  onPressed: () =>
+                                      _setAdmin(context, name, true, reload),
+                                  icon: const Icon(
+                                    Icons.admin_panel_settings_rounded,
+                                  ),
+                                  label: const Text('Make admin'),
                                 ),
                             ],
                           ),

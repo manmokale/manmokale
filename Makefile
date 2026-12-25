@@ -15,8 +15,10 @@
 #   make stop           stop the local backend stack
 #   make test           Go unit tests + Flutter analyze
 #   make e2e            end-to-end tests (always the local backend, never prod)
-#   make admin          local backend + the admin app in Chrome (paste the
-#                       token $(PAYOUT_ADMIN_TOKEN) on its sign-in page)
+#   make admin          local backend + the admin app in Chrome on
+#                       http://localhost:$(ADMIN_PORT); sign in through
+#                       `make dev` (running too), or paste the token
+#                       $(PAYOUT_ADMIN_TOKEN) under "Use a token instead"
 #
 #   make android LOCAL=1       against the local backend (starts it first)
 #   make android DEVICE=<id>   pick a phone when several are connected
@@ -54,7 +56,7 @@ endif
 
 dev: backend
 	@echo "App -> $(LOCAL_API)"
-	cd app && flutter run -d chrome --web-port=$(WEB_PORT) --dart-define=API_BASE_URL=$(LOCAL_API)
+	cd app && flutter run -d chrome --web-port=$(WEB_PORT) --dart-define=API_BASE_URL=$(LOCAL_API) --dart-define=ADMIN_URL=http://localhost:$(ADMIN_PORT)
 
 # The first Android phone `flutter devices` sees (USB debugging on), in debug
 # mode with hot reload. With LOCAL=1 the phone reaches the Mac's backend
@@ -106,10 +108,10 @@ lan: $(NEEDS)
 	@echo "On your phone open http://$(LAN_IP):$(WEB_PORT)  (Ctrl-C to stop)"
 	cd app/build/web && python3 -m http.server $(WEB_PORT) --bind 0.0.0.0
 
-# The admin app runs on its own port here, so it can't share the Preetoo
-# app's sign-in: use the local admin token (or a real admin's token).
+# The admin app signs in through `make dev`'s app, like admin.preetoo.com
+# does through preetoo.com.
 admin: backend
-	cd admin && flutter run -d chrome --web-port=$(ADMIN_PORT) --dart-define=API_BASE_URL=$(LOCAL_API)
+	cd admin && flutter run -d chrome --web-port=$(ADMIN_PORT) --dart-define=API_BASE_URL=$(LOCAL_API) --dart-define=MAIN_URL=http://localhost:$(WEB_PORT)
 
 backend:
 	$(COMPOSE) up -d --build

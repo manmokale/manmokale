@@ -6,9 +6,12 @@ import 'screens/home_shell.dart';
 import 'screens/language_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/profile_screen.dart';
+import 'config.dart';
 import 'services/api.dart';
 import 'services/call_service.dart';
 import 'services/friends.dart';
+import 'services/handoff/handoff_stub.dart'
+    if (dart.library.js_interop) 'services/handoff/handoff_web.dart';
 import 'services/festive.dart';
 import 'services/topics.dart';
 import 'services/i18n.dart';
@@ -114,6 +117,13 @@ class RootGate extends StatelessWidget {
     if (!session.loggedIn) {
       rt.disconnect();
       return const LoginScreen();
+    }
+    // Signing in for the admin app: send the sign-in back to it.
+    if (adminHandoffPending()) {
+      adminHandoff(AppConfig.adminUrl, session.api.token!);
+      return const Scaffold(
+        body: AuroraBackground(child: Center(child: BrandLockup())),
+      );
     }
     if (!session.me!.termsAccepted) return const TermsGate();
     if (!session.me!.profileComplete) return const ProfileScreen();

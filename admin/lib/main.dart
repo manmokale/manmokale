@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:web/web.dart' as web;
 
 import 'api.dart';
 import 'pages/dashboard.dart';
@@ -12,8 +13,17 @@ import 'ui.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final api = Api();
-  await api.load();
+  await api.load(handedOff: _takeHandedOffToken());
   runApp(AdminApp(api: api));
+}
+
+/// preetoo.com/admin-signin sends admins back as /#token=...: take it and
+/// remove it from the address bar and history at once.
+String? _takeHandedOffToken() {
+  final frag = Uri.base.fragment;
+  if (!frag.startsWith('token=')) return null;
+  web.window.history.replaceState(null, '', '/');
+  return Uri.decodeComponent(frag.substring('token='.length));
 }
 
 class AdminApp extends StatelessWidget {
@@ -85,7 +95,16 @@ class _GateState extends State<Gate> {
     if (_checking) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    if (_name != null) return Shell(api: widget.api, name: _name!);
+    if (_name != null) {
+      return Shell(
+        api: widget.api,
+        name: _name!,
+        onSignOut: () async {
+          await widget.api.signOut();
+          setState(() => _name = null);
+        },
+      );
+    }
     return SignIn(api: widget.api, problem: _problem, onRetry: _check);
   }
 }
@@ -134,7 +153,7 @@ class _SignInState extends State<SignIn> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Sign in to Preetoo with an admin account, then come back here.',
+                    'Sign in with your Preetoo admin account. You’ll come straight back here.',
                     style: text.bodyMedium?.copyWith(color: C.muted),
                   ),
                   if (widget.problem.isNotEmpty) ...[
@@ -144,17 +163,11 @@ class _SignInState extends State<SignIn> {
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: () => launchUrl(
-                      Uri.parse('${apiBase()}/'),
+                      Uri.parse('$mainSite/admin-signin'),
                       webOnlyWindowName: '_self',
                     ),
                     icon: const Icon(Icons.login_rounded),
-                    label: const Text('Open Preetoo to sign in'),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: widget.onRetry,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('I’ve signed in, check again'),
+                    label: const Text('Sign in with Preetoo'),
                   ),
                   const SizedBox(height: 8),
                   TextButton(
@@ -193,9 +206,15 @@ class _SignInState extends State<SignIn> {
 
 /// The admin's pages: a side rail on wide screens, a bottom bar on phones.
 class Shell extends StatefulWidget {
-  const Shell({super.key, required this.api, required this.name});
+  const Shell({
+    super.key,
+    required this.api,
+    required this.name,
+    required this.onSignOut,
+  });
   final Api api;
   final String name;
+  final VoidCallback onSignOut;
 
   @override
   State<Shell> createState() => _ShellState();
@@ -226,7 +245,16 @@ class _ShellState extends State<Shell> {
     final page = KeyedSubtree(key: ValueKey(_i), child: _page());
     if (!wide) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Preetoo admin')),
+        appBar: AppBar(
+          title: const Text('Preetoo admin'),
+          actions: [
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: widget.onSignOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
+        ),
         body: page,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _i,
@@ -262,6 +290,19 @@ class _ShellState extends State<Shell> {
                     style: const TextStyle(color: C.muted, fontSize: 12),
                   ),
                 ],
+              ),
+            ),
+            trailing: Expanded(
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: IconButton(
+                    tooltip: 'Sign out',
+                    onPressed: widget.onSignOut,
+                    icon: const Icon(Icons.logout_rounded),
+                  ),
+                ),
               ),
             ),
             destinations: [

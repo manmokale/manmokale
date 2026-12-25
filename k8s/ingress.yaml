@@ -47,6 +47,40 @@ spec:
                 port:
                   name: http
 ---
+# admin.preetoo.com: the admin app (served by the web image, see
+# app/nginx.conf) and the API at /v1 on the same host, so no CORS. Also in
+# infra's coredns_hairpin_hosts for cert-manager's HTTP-01 self-check.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: manmokale-admin
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - admin.preetoo.com
+      secretName: admin-preetoo-com-tls
+  rules:
+    - host: admin.preetoo.com
+      http:
+        paths:
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  name: http
+---
 # The old hostname, manmokale.zshala.com. App builds made before the move call
 # its API, so /v1 and /healthz keep working here; the web app redirects to
 # preetoo.com (next Ingress). Remove both once those builds are gone.

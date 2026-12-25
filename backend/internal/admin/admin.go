@@ -1,4 +1,4 @@
-// Package admin is the API behind the admin app (preetoo.com/admin):
+// Package admin is the API behind the admin app (admin.preetoo.com):
 // dashboard figures, users and reports, live rooms. Payouts reuse the
 // wallet's admin handlers. Every route needs an admin account (users.is_admin)
 // or, for scripts, the payouts admin token.
@@ -40,6 +40,24 @@ type Handler struct {
 	// ScriptToken (the payouts admin token) also opens the API; "" = off.
 	ScriptToken string
 	AvatarBase  string
+	// Accounts that are always admins (config): emails (any case) and phones.
+	Emails []string
+	Phones []string
+}
+
+// listed reports whether the account is one config names as an admin.
+func (h *Handler) listed(email, phone string) bool {
+	for _, e := range h.Emails {
+		if email != "" && strings.EqualFold(e, email) {
+			return true
+		}
+	}
+	for _, p := range h.Phones {
+		if phone != "" && p == phone {
+			return true
+		}
+	}
+	return false
 }
 
 // Guard lets in admins (and the script token) and answers 404 to anyone
@@ -56,10 +74,24 @@ func (h *Handler) Guard(next http.Handler) http.Handler {
 			httpx.Error(w, http.StatusNotFound, "not_found", "not found")
 			return
 		}
-		var ok bool
-		err = h.Pool.QueryRow(r.Context(),
-			`SELECT is_admin AND status='active' FROM users WHERE id=$1`, uid).Scan(&ok)
-		if err != nil || !ok {
+		var isAdmin, active bool
+		var email, phone string
+		err = h.Pool.QueryRow(r.Context(), `
+			SELECT is_admin, status='active', COALESCE(email,''), COALESCE(phone,'')
+			FROM users WHERE id=$1`, uid).Scan(&isAdmin, &active, &email, &phone)
+		if err != nil || !active {
+			httpx.Error(w, http.StatusNotFound, "not_found", "not found")
+			return
+		}
+		if !isAdmin && h.listed(email, phone) {
+			// A first admin named in config: record it, so lists show it.
+			if _, err := h.Pool.Exec(r.Context(), `UPDATE users SET is_admin=true WHERE id=$1`, uid); err != nil {
+				httpx.Internal(w, r, err)
+				return
+			}
+			isAdmin = true
+		}
+		if !isAdmin {
 			httpx.Error(w, http.StatusNotFound, "not_found", "not found")
 			return
 		}
@@ -368,6 +400,46 @@ func (h *Handler) SetStatus(w http.ResponseWriter, r *http.Request) {
 		h.Kick(uid)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"id": uid, "status": req.Status})
+}
+
+// SetAdmin: POST /v1/admin/users/{id}/admin {admin: bool}: make someone an
+// admin or take it away. Not for yourself, nor for an admin config names.
+func (h *Handler) SetAdmin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Admin bool `json:"admin"`
+	}
+	if !httpx.Decode(w, r, &req) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if id == httpx.UserID(r.Context()) {
+		httpx.Error(w, http.StatusBadRequest, "not_yourself", "you can't change your own account")
+		return
+	}
+	var email, phone, status string
+	err := h.Pool.QueryRow(r.Context(),
+		`SELECT COALESCE(email,''), COALESCE(phone,''), status FROM users WHERE id::text=$1`, id).Scan(&email, &phone, &status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Error(w, http.StatusNotFound, "user_not_found", "no such user")
+		return
+	}
+	if err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	if !req.Admin && h.listed(email, phone) {
+		httpx.Error(w, http.StatusBadRequest, "admin_in_config", "this admin is set in the server config")
+		return
+	}
+	if req.Admin && status != "active" {
+		httpx.Error(w, http.StatusBadRequest, "not_active", "reactivate the account first")
+		return
+	}
+	if _, err := h.Pool.Exec(r.Context(), `UPDATE users SET is_admin=$2 WHERE id::text=$1`, id, req.Admin); err != nil {
+		httpx.Internal(w, r, err)
+		return
+	}
+	httpx.JSON(w, http.StatusOK, map[string]any{"id": id, "is_admin": req.Admin})
 }
 
 // Reports: GET /v1/admin/reports?status=open (default) | reviewed | actioned | dismissed | all

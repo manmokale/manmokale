@@ -25,6 +25,12 @@ class AppConfig {
       const bool.fromEnvironment('PHONE_LOGIN') ||
       !apiBaseUrl.startsWith('https://');
 
+  /// The admin app, which signs in through this one (see services/handoff).
+  static const adminUrl = String.fromEnvironment(
+    'ADMIN_URL',
+    defaultValue: 'https://admin.preetoo.com',
+  );
+
   static Uri http(String path) => Uri.parse('$apiBaseUrl$path');
 
   /// A link to a page of the web app, to share: the site this page came
